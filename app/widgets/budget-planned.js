@@ -10,9 +10,9 @@
  * budget app and pushes back the budget app's whole list; nothing is kept
  * on the TV, so what shows here is always what the budget app has.
  *
- * The list: one row per buy, in the owner's order (the budget app's). Top
- * line: the label and the amount; under it the day and its state: "Fri,
- * Dec 4 · in 6 days", "No date", "Mon, Dec 7 · after card day" (later: not
+ * The list: one row per buy, in the owner's order (the budget app's), but
+ * buys with no date last. Top line: the label and the amount; under it the
+ * day and its state: "Fri, Dec 4 · in 6 days", "No date", "Mon, Dec 7 · after card day" (later: not
  * counted yet), "Nov 22 · overdue" (coral), "Bought Nov 23 at Lamp Shop ·
  * $34.50" (matched: green, a check mark, the planned amount struck). The
  * line under the heading says bought ones stay out of the daily goal. The
@@ -209,12 +209,22 @@
     return r;
   }
 
+  // The owner's order (the budget app's), with the buys that have no date
+  // moved to the bottom, in the same order among themselves. Plain loops so
+  // it stays stable on the TV's old engine.
+  function dated(all) {
+    var yes = [];
+    var no = [];
+    for (var i = 0; i < all.length; i++) (all[i].date ? yes : no).push(all[i]);
+    return yes.concat(no);
+  }
+
   function drawList(box, s) {
     var today = todayIso();
     var focus = [];
     var sub = el('div', 'bl-msub bp-sub', box, STRINGS.sub);
     sub.setAttribute('data-short', STRINGS.subShort);
-    var items = s.items; // the owner's order, as the budget app keeps it
+    var items = dated(s.items);
     if (!items.length) el('div', 'bp-none', box, STRINGS.none);
     for (var i = 0; i < items.length; i++) {
       var it = items[i];
