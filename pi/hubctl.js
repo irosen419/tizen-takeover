@@ -1355,7 +1355,7 @@ async function ambienceCommand(args) {
 const MOODS_UPDATE = 'This server does not know Moods yet (it needs an update): run git pull, then restart the hub (hubup).';
 const MOODS_USE = 'Use one of: moods, moods list, moods set <id> [--bri 60] [--night 3] [--no-pair] [--dry-run], moods off, ' +
   'moods bri <10-100> [--id <id>], moods night <1-8>, moods event thunder [1-6], moods probe, moods tune <id> [--cycle 40] [--spans 2] [--gamma off] [--clear], ' +
-  'moods wall set <file.json|->, moods wall reset. Run ./hub help for examples.';
+  'moods halo [list|reset|all <design>|guitar <design> ...] [--dry-run], moods wall set <file.json|->, moods wall reset. Run ./hub help for examples.';
 
 function moodsPath(p) {
   return p === 'pi-drawn' ? 'Pi-drawn' : 'effects form';
@@ -1466,6 +1466,32 @@ function moodsProbeLines(r) {
   return out;
 }
 
+const HALO_NAMES = { guitar: 'guitar', drum: 'drums', mic: 'mic' };
+
+// ./hub moods halo list: the designs, then what is picked per painting.
+function moodsHaloLines(r) {
+  const ds = (r && r.haloDesigns) || [];
+  const h = (r && r.halos) || {};
+  const nameOfD = (id) => (id === 'dark' ? 'dark' : (ds.filter((d) => d.id === id)[0] || {}).name || id);
+  const picks = Object.keys(HALO_NAMES).map((p) => HALO_NAMES[p] + ' ' + (h[p] ? nameOfD(h[p]) : 'as the mood has it'));
+  const out = ['Halos (' + plain(ds.length, 'design') + '; any painting, any mood; dark turns a painting off, mood goes back to the mood\'s own): ' + picks.join(', ') + '.'];
+  ds.forEach((d) => out.push('  ' + d.id + '  ' + d.name + (d.mic ? '  (listens to sound)' : '')));
+  return out;
+}
+
+function moodsHaloText(r) {
+  if (r.dry && r.ok === false) return 'Dry run: those halos FAIL the safety checks' + (r.plan && r.plan.checks && r.plan.checks.length ? ' (' + r.plan.checks.join('; ') + ')' : '') + '. Nothing was sent or saved.';
+  if (r.dry) return 'Dry run, nothing sent: halos would be ' + moodsHaloPicks(r.halos) + (r.plan && r.plan.wled && r.plan.wled.length ? '; ' + plain(r.plan.wled.length, 'change') + ' for the wall' : '; no mood is on, so nothing would be drawn yet') + '.';
+  const on = r.applied ? ' The mood on now was sent again (lamp and bars left alone).' : ' No mood is on; they show from the next one.';
+  if (r.result === 'partial') return 'Halos saved (' + moodsHaloPicks(r.halos) + '), but the wall stopped answering part way. Run the command again.';
+  return 'Halos: ' + moodsHaloPicks(r.halos) + '.' + on;
+}
+
+function moodsHaloPicks(h) {
+  const k = Object.keys(HALO_NAMES).filter((p) => h && h[p]);
+  return k.length ? k.map((p) => HALO_NAMES[p] + ' ' + h[p]).join(', ') : 'as each mood has them';
+}
+
 function moodsTuneText(r) {
   const k = Object.keys(r.tune || {});
   if (r.dry) return 'Dry run, nothing saved: ' + r.id + (k.length ? ' would use ' + k.map((x) => x + ' ' + r.tune[x]).join(', ') : ' would go back to the defaults') + '.';
@@ -1544,6 +1570,23 @@ async function moodsCommand(args) {
     if (a.words[1] !== undefined) body.n = moodsNum(a.words[1], 'n', 1, 6, true);
     const r = await call('POST', '/api/moods/event', body);
     say(moodsEventText(r, name.charAt(0).toUpperCase() + name.slice(1)));
+    return;
+  }
+  if (sub === 'halo') {
+    if (!a.words.length || a.words[0] === 'list') { moodsHaloLines(await status() || {}).forEach(say); return; }
+    const body = {};
+    if (a.words[0] === 'reset') body.reset = true;
+    else {
+      const w = a.words;
+      for (let i = 0; i < w.length; i += 2) {
+        if (['guitar', 'drum', 'mic', 'all'].indexOf(w[i]) < 0 || !w[i + 1]) stop('Say which painting and design, for example: ./hub moods halo guitar h-comet drum dark mic mood  (or: halo all h-ocean; halo list shows the designs).');
+        body[w[i]] = w[i + 1];
+      }
+    }
+    if (a.opts['dry-run']) body.dry = true;
+    const r = await call('POST', '/api/moods/halo', body);
+    done(moodsHaloText(r), r);
+    if (r.dry && r.plan && r.plan.wled && r.plan.wled.length) say(JSON.stringify(r.plan, null, 1));
     return;
   }
   if (sub === 'probe') { moodsProbeLines(await call('POST', '/api/moods/probe', {})).forEach(say); return; }
@@ -1897,6 +1940,7 @@ const HELP = [
   '  ./hub moods night 3        Hanukkah night (1 to 8) for the Menorah mood on now',
   '  ./hub moods event thunder  a thunder cue (Rainforest storm); automatic thunder pauses 5 minutes',
   '  ./hub moods probe          read-only check of the wall: effects, palettes, power, segments',
+  '  ./hub moods halo guitar h-comet drum dark mic mood   a halo design per painting, kept for every mood (halo list, halo all h-ocean, halo reset, --dry-run)',
   '  ./hub moods tune rainforest --cycle 65.5 --spans 1   the Pi-drawn drift (--gamma off, --clear)',
   '  ./hub moods wall set fix.json   a Pi-only fix of the wall map (./hub moods wall reset removes it)',
   '  ./hub lights               music lights: on or off, palette, dials, what the engine is doing',
@@ -2315,6 +2359,8 @@ module.exports = {
   moodsProbeLines: moodsProbeLines,
   moodsDryFailed: moodsDryFailed,
   moodsTuneText: moodsTuneText,
+  moodsHaloLines: moodsHaloLines,
+  moodsHaloText: moodsHaloText,
   moodsWallText: moodsWallText,
   moodsDryText: moodsDryText,
   lightsStatusLines: lightsStatusLines,
