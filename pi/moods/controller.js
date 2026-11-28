@@ -199,6 +199,7 @@ function loadState(file) {
       govee: typeof c.govee === 'string' ? c.govee : '', approx: Array.isArray(c.approx) ? c.approx.filter((x) => typeof x === 'string') : []
     };
     if (Number.isInteger(c.lit) && c.lit >= 0 && c.lit <= 8) st.current.lit = c.lit;
+    if (c.lightStop === 'candles' || c.lightStop === 'interrupted') st.current.lightStop = c.lightStop;
   }
   const np = raw.nightPicked;
   if (isObj(np) && Number.isInteger(np.n) && np.n >= 1 && np.n <= 8 && typeof np.date === 'string' && /^\d{4}-\d\d-\d\d$/.test(np.date) &&
@@ -240,8 +241,11 @@ function createController(opts) {
   let st = stateFile ? loadState(stateFile) : emptyState();
   // Menorah lighting cut short by a restart: say so until the mood is set again
   // (nothing is sent: the hub stays passive at start).
-  if (st.current && Number.isInteger(st.current.lit) && Number.isInteger(st.current.night) && st.current.lit < st.current.night) {
-    st.last = { result: 'partial', at: st.last ? st.last.at : 0, why: 'interrupted' };
+  // Only a sequence that was still going: not one that had already stopped
+  // short (lightStop 'candles') or whose set did not fully land.
+  if (st.current && Number.isInteger(st.current.lit) && Number.isInteger(st.current.night) && st.current.lit < st.current.night &&
+    !st.current.lightStop && (!st.last || st.last.result === 'ok')) {
+    st.current.lightStop = 'interrupted';
     log('moods: candle lighting was interrupted by a restart; set the mood again to finish it');
   }
   let closed = false;
@@ -364,6 +368,12 @@ function createController(opts) {
   const dayKey = (d) => (d && Number.isInteger(d.y) ? d.y + '-' + pad2(d.m) + '-' + pad2(d.d) : '');
   // Menorah moods share a picked night: the family's id (else the mood's own).
   const nightKey = (mood) => mood.family || mood.id;
+  // The night a person picked today for this mood's family, else 0.
+  function pickedToday(mood) {
+    const pk = st.nightPicked;
+    const p = mood.param && mood.param.night;
+    return p && pk && pk.key === nightKey(mood) && pk.date === dayKey(today()) && pk.n >= p.min && pk.n <= p.max ? pk.n : 0;
+  }
 
   const isPreset = (mood) => !!(mood && mood.wled && Number.isInteger(mood.wled.preset));
 
@@ -552,6 +562,7 @@ function createController(opts) {
           if (kind === 'step') { log('moods: the wall did not take a candle, trying once more'); run(k, 'retry'); return; }
           if (kind === 'retry' && k < last) { log('moods: the wall did not take a candle again, lighting them all at once'); run(last, 'final'); return; }
           log('moods: the wall did not take the candles, lighting stopped');
+          st.current.lightStop = 'candles';
           st.last = { result: 'partial', at: now(), why: 'candles' };
           save();
           push();
@@ -634,21 +645,23 @@ function createController(opts) {
     return t;
   }
 
-  // The list the screens draw. Menorah's preview and its automatic night
-  // follow the day, so the list is built again when the date changes.
+  // The list the screens draw. Menorah's preview and its night follow the day
+  // and the night picked today, so the list is built again when either changes.
   function moodList() {
-    const day = JSON.stringify(today());
+    const day = JSON.stringify([today(), st.nightPicked]);
     if (listCache && day === listDay) return listCache;
     if (!catalog) return [];
     listDay = day;
     listCache = C.visibleMoods(catalog).map((m) => {
-      const ctx = ctxFor(m);
+      const ctx = ctxFor(m, { night: pickedToday(m) || undefined });
       let comp = null;
       let pv = null;
       try { comp = W.compileWled(m, ctx); } catch (e) { comp = null; }
       try { pv = P.previewOf(m, ctx); } catch (e) { pv = null; }
       const param = m.param ? copy(m.param) : null;
-      if (param && param.night) param.night.tonight = W.nightOf(m, ctx); // tonight's night (8 outside Hanukkah)
+      // What a tap lights: the night picked today for the family, else tonight's
+      // (8 outside Hanukkah). Screens show it on every Menorah card.
+      if (param && param.night) param.night.tonight = pickedToday(m) || W.nightOf(m, ctx);
       return {
         id: m.id, name: m.name, es: m.es, desc: m.desc, descEs: m.descEs, group: m.group, sw: (m.sw || []).slice(0, 4),
         bri: m.bri, tags: tagsOf(m, comp), param, pv, family: m.family || null
@@ -683,7 +696,7 @@ function createController(opts) {
   function build() {
     let state = 'ok';
     let problem = '';
-    if (catProblem) { state = 'error'; problem = catProblem; } else if (!cfg.wledUrl) { state = 'notset'; problem = cfg.wledProblem || 'nowled'; } else if (st.last && st.last.result === 'failed') { state = 'error'; problem = st.last.why || 'noanswer'; } else if (st.last && st.last.result === 'partial' && st.current && (st.last.why === 'interrupted' || st.last.why === 'candles')) problem = st.last.why;
+    if (catProblem) { state = 'error'; problem = catProblem; } else if (!cfg.wledUrl) { state = 'notset'; problem = cfg.wledProblem || 'nowled'; } else if (st.last && st.last.result === 'failed') { state = 'error'; problem = st.last.why || 'noanswer'; } else if (st.current && st.current.lightStop) problem = st.current.lightStop; // Menorah lighting stopped short (a brightness change keeps it)
     const moods = moodList().map((m) => Object.assign({}, m, { bri: st.briByMood[m.id] || m.bri }));
     return { state, problem, now: nowOf(), moods, wall: wallView(), last: st.last ? { result: st.last.result, at: st.last.at } : null };
   }
@@ -721,9 +734,7 @@ function createController(opts) {
     // on the same civil date only; else tonight's (nightFor), else 8 (compile's
     // nightOf does those two). A computed night is never carried to another day.
     let night = Number.isInteger(x.night) ? x.night : undefined;
-    const pk = st.nightPicked;
-    if (night === undefined && mood.param && mood.param.night && pk && pk.key === nightKey(mood) && pk.date === dayKey(today()) &&
-      pk.n >= mood.param.night.min && pk.n <= mood.param.night.max) night = pk.n;
+    if (night === undefined) night = pickedToday(mood) || undefined;
     const ctx = ctxFor(mood, { briPct: pct, night });
     const comp = W.compileWled(mood, ctx);
     const light = lightingOf(mood, ctx);
@@ -822,6 +833,7 @@ function createController(opts) {
       look: gWord === 'set' ? govee.id : '', govee: gWord, approx: comp.approx.slice()
     };
     if (light) st.current.lit = 0;
+    if (light && result === 'partial') st.current.lightStop = 'candles';
     st.offAt = 0;
     // Menorah lighting cut short at the set: the shamash may be alone, no candles follow.
     st.last = { result, at: now(), why: result === 'partial' && light ? 'candles' : '' };

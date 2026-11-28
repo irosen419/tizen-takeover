@@ -727,10 +727,11 @@ async function main() {
     const posts = [];
     const calls = [];
     const ok = (json) => Promise.resolve({ status: 200, json });
-    const fw = { posts, calls, st, release: null };
+    const fw = { posts, calls, st, release: null, failNext: 0 };
     fw.request = (method, url, body) => {
       const p = url.slice(FAKE_URL.length);
       calls.push({ method, path: p, body });
+      if (method === 'POST' && fw.failNext > 0) { fw.failNext -= 1; return Promise.resolve({ status: 500, json: null }); }
       if (method === 'POST') {
         posts.push(body);
         if (Number.isInteger(body.ps)) st.ps = body.ps;
@@ -1078,12 +1079,71 @@ async function main() {
     const res = c.start();
     assert.strictEqual(fw.calls.length, k, 'nothing sent or read at start');
     assert.strictEqual(res.problem, 'interrupted');
-    assert.strictEqual(res.last.result, 'partial');
+    assert.strictEqual(res.state, 'ok', 'the wall answered every step it got');
     assert.match(hubctl.moodsLine(Object.assign({ configured: true }, c.status())), /Candle lighting was interrupted by a restart/);
     assert.ok(logs.some((l) => l === 'moods: candle lighting was interrupted by a restart; set the mood again to finish it'));
     await c.set('menorah-lighting', { pair: false });
     assert.strictEqual(c.resource().problem, '', 'set again: the note goes');
     assert.strictEqual(c.resource().last.result, 'ok');
+    await c.close();
+  });
+
+  await check('screens see the night a tap lights: today\'s pick for the family on every Menorah card, never yesterday\'s night left on', async () => {
+    let day = { y: 2026, m: 12, d: 8 }; // night 5
+    const fw = fakeWled();
+    const c = fakeCtl(fw, { today: () => day });
+    c.start();
+    const tonight = (id) => c.resource().moods.find((m) => m.id === id).param.night.tonight;
+    // A: pick night 3, Off, then every Menorah card says 3 and Menorah glow lights 3.
+    await c.screenSet({ id: 'menorah' });
+    await c.screenSet({ id: 'menorah', night: 3, step: true });
+    await c.screenSet({ off: true });
+    ['menorah', 'menorah-glow', 'menorah-lighting', 'menorah-silver'].forEach((id) => assert.strictEqual(tonight(id), 3, id + ': the night picked today'));
+    const pv = c.resource().moods.find((m) => m.id === 'menorah-glow').pv;
+    assert.ok(pv, 'the preview is still drawn');
+    await c.screenSet({ id: 'menorah-glow' });
+    assert.strictEqual(c.nowFlat().night, 3, 'the card and the wall agree');
+    // B: Menorah left on overnight with the computed night 6, nothing picked that day.
+    await c.screenSet({ off: true });
+    day = { y: 2026, m: 12, d: 9 };
+    await c.screenSet({ id: 'menorah' });
+    assert.strictEqual(c.nowFlat().night, 6);
+    assert.strictEqual(tonight('menorah'), 6);
+    day = { y: 2026, m: 12, d: 10 };
+    assert.strictEqual(tonight('menorah'), 7, 'the next evening the card shows tonight\'s night (the list is built again)');
+    assert.strictEqual(c.nowFlat().night, 6, 'now still says what the wall has lit');
+    await c.screenSet({ id: 'menorah' });
+    assert.strictEqual(c.nowFlat().night, 7, 'and a tap lights what the card showed');
+    await c.close();
+  });
+
+  await check('Menorah lighting stopped short: "candles" survives a brightness change and a restart (never turned into "interrupted"); a new set clears it', async () => {
+    const fw = fakeWled();
+    const dataDir = tmpDir();
+    const tm = fakeTimers();
+    let c = fakeCtl(fw, { dataDir, timers: tm });
+    c.start();
+    await c.set('menorah-lighting', { pair: false, night: 3 });
+    fw.failNext = 3;
+    for (let i = 0; i < 3; i++) { tm.run(); await sleep(20); }
+    assert.strictEqual(c.resource().problem, 'candles');
+    await c.bri(50);
+    assert.strictEqual(c.resource().problem, 'candles', 'a brightness change lights no candle: the note stays');
+    await c.close();
+    const before = logs.filter((l) => /interrupted by a restart/.test(l)).length;
+    c = fakeCtl(fw, { dataDir, timers: tm });
+    assert.strictEqual(c.start().problem, 'candles', 'after a restart: still candles, not interrupted');
+    assert.strictEqual(logs.filter((l) => /interrupted by a restart/.test(l)).length, before);
+    await c.set('menorah-lighting', { pair: false });
+    assert.strictEqual(c.resource().problem, '');
+    // A sequence cut by a restart: interrupted, and a brightness change keeps the note.
+    tm.run();
+    await sleep(20);
+    await c.close();
+    c = fakeCtl(fw, { dataDir, timers: tm });
+    assert.strictEqual(c.start().problem, 'interrupted');
+    await c.bri(40);
+    assert.strictEqual(c.resource().problem, 'interrupted', 'brightness does not clear it');
     await c.close();
   });
 

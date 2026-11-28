@@ -350,6 +350,8 @@
     'moods.backPreview': 'Atrás muestra lo activo',
     'moods.changed': 'Cambiado desde otro lugar',
     'moods.partial': 'Una parte de la pared no respondió',
+    'moods.lightInterrupted': 'Se interrumpió el encendido de las velas. Elígelo de nuevo.',
+    'moods.lightCandles': 'No se encendieron todas las velas. Elígelo de nuevo.',
     'moods.wallAway': 'La pared no responde',
     'moods.badge.setUp': 'Configurar',
     'moods.badge.away': 'No responde',

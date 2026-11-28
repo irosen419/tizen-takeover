@@ -197,11 +197,10 @@
   function nightOf(m) {
     if (!m || !m.night) return null;
     if (localNight) return Math.max(m.night.min, Math.min(m.night.max, localNight));
-    var n = data && data.now;
-    // Not on: the night of the Menorah mood on now (the family shares it), else
-    // tonight's from the Pi (8 outside Hanukkah), what it sets when none is sent.
-    var on = n && typeof n.night === 'number' && (n.id === m.id || sameFamily(find(moodsOf(data), n.id), m));
-    var v = on ? n.night : (m.night.tonight || m.night.max);
+    // The Pi's night for today on every Menorah card, the one on too: the night
+    // picked today for the family, else tonight's (8 outside Hanukkah). That is
+    // what a tap lights; a mood left on from yesterday never shows yesterday's.
+    var v = m.night.tonight || m.night.max;
     return Math.max(m.night.min, Math.min(m.night.max, Math.round(v)));
   }
 
@@ -248,6 +247,12 @@
     } else if (d.now && d.now.stale === true && !pending) {
       v.changed = true;
       v.note = T('changed', 'Changed somewhere else');
+      v.noteKind = 'warn';
+    } else if (d.problem === 'interrupted' && v.cur) {
+      v.note = T('lightInterrupted', 'Candle lighting was interrupted. Pick the mood again.');
+      v.noteKind = 'warn';
+    } else if (d.problem === 'candles' && v.cur) {
+      v.note = T('lightCandles', 'Not every candle lit. Pick the mood again.');
       v.noteKind = 'warn';
     } else if (d.last && d.last.result === 'partial' && v.cur) {
       v.note = T('partial', 'Part of the wall didn’t answer');

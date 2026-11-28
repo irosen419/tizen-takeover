@@ -1045,8 +1045,8 @@
    "id": "menorah",
    "name": "Menorah",
    "es": "Menorá",
-   "desc": "Gold candles flicker on a blue wall. Pick the night; candles light from the right.",
-   "descEs": "Velas doradas parpadean sobre una pared azul. Elige la noche; las velas se encienden desde la derecha.",
+   "desc": "Gold candles flicker on a blue wall. Pick the night; candles are added from the right.",
+   "descEs": "Velas doradas parpadean sobre una pared azul. Elige la noche; las velas se añaden desde la derecha.",
    "group": "wall",
    "sw": [
     "#1d4fe0",

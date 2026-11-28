@@ -80,12 +80,9 @@
     function pairOn(d) { if (st.pair !== null) return st.pair; var n = d && d.now; return !(n && n.pair === false); }
     function nightOf(d, m) {
       if (!m || !m.night) return null;
-      var n = d && d.now;
-      // Not on: the night of the Menorah mood on now (the family shares it), else
-      // tonight's from the Pi (8 outside Hanukkah), what it sets when none is sent.
-      var was = n ? find(moodsOf(d), n.id) : null;
-      var fam = was && was.night && was.family && was.family === m.family;
-      var v = st.night !== null ? st.night : (n && (n.id === m.id || fam) && typeof n.night === 'number' ? n.night : (m.night.tonight || m.night.max));
+      // The Pi's night for today on every Menorah card, the one on too: the
+      // night picked today for the family, else tonight's (8 outside Hanukkah).
+      var v = st.night !== null ? st.night : (m.night.tonight || m.night.max);
       return Math.max(m.night.min, Math.min(m.night.max, Math.round(v)));
     }
 
@@ -142,7 +139,7 @@
 
     function draw(force) {
       var d = ctx.data();
-      var sig = JSON.stringify([ctx.lang(), ctx.status(), d && d.now, d && d.state, st.pending && st.pending.id, st.note && st.note.text, st.bri, st.night, st.pair]);
+      var sig = JSON.stringify([ctx.lang(), ctx.status(), d && d.now, d && d.state, d && d.problem, st.pending && st.pending.id, st.note && st.note.text, st.bri, st.night, st.pair]);
       if (!force && (sig === st.sig || st.dragging)) return;
       st.sig = sig;
       // The Pi's state confirms what was on its way.
@@ -182,6 +179,8 @@
       var noteText = st.note ? st.note.text : '', noteKind = st.note ? st.note.kind : '';
       if (!noteText && d.state === 'error') { noteText = T('wallAway', 'The wall isn’t answering'); noteKind = 'bad'; }
       else if (!noteText && d.now && d.now.stale) { noteText = T('changed', 'Changed somewhere else'); noteKind = 'warn'; }
+      else if (!noteText && d.problem === 'interrupted' && nowId(d)) { noteText = T('lightInterrupted', 'Candle lighting was interrupted. Pick the mood again.'); noteKind = 'warn'; }
+      else if (!noteText && d.problem === 'candles' && nowId(d)) { noteText = T('lightCandles', 'Not every candle lit. Pick the mood again.'); noteKind = 'warn'; }
       if (noteText) el('div', 'mt-note' + (noteKind ? ' is-' + noteKind : ''), cap, noteText);
 
       var ctls = el('div', 'mt-ctls', root);

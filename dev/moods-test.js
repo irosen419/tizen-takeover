@@ -81,6 +81,9 @@ function fakePi(opts) {
   if (opts.state) res.state = opts.state;
   if (opts.problem) res.problem = opts.problem;
   if (opts.now) res.now = Object.assign({}, res.now, opts.now);
+  // Like the Pi: a night picked today is every Menorah card's night (param.night.tonight).
+  const pickNight = (n) => res.moods.forEach((m) => { if (m.param && m.param.night && m.family === 'menorah') m.param.night.tonight = n; });
+  if (opts.now && typeof opts.now.night === 'number') pickNight(opts.now.night);
   if (opts.grow) {
     res.moods.forEach((m) => {
       ['es', 'descEs'].forEach((k) => { const add = Math.ceil(m[k].length / 4); let pad = ' ÁÉñíóú'; while (pad.length < add) pad += 'ÁÉñíóú'; m[k] = m[k] + pad.slice(0, add); });
@@ -112,7 +115,7 @@ function fakePi(opts) {
       res.now = { id: body.id, bri: m ? m.bri : 100, path: 'wled-effects', approx: [], night: null, pair: n.pair !== false, govee: 'set', stale: false, at: 0 };
     }
     if (typeof body.bri === 'number') res.now.bri = body.bri;
-    if (typeof body.night === 'number') res.now.night = body.night;
+    if (typeof body.night === 'number') { res.now.night = body.night; pickNight(body.night); }
     if (typeof body.pair === 'boolean') res.now.pair = body.pair;
     res.last = { result: 'ok', at: 0 };
     setTimeout(bump, 150);
@@ -309,7 +312,7 @@ async function startRealPi(o) {
     log: (s) => lines.push(String(s)),
     ambienceEnv: { HA_URL: o.ha.url, HA_TOKEN: o.ha.token, WLED_URL: o.wall.url }, ambience: { timeoutMs: 700, screenMs: 1500, idleMs: 1500 },
     moodsEnv: o.wled === false ? {} : { WLED_URL: o.wall.url },
-    moods: { engine: fakeEngine, today: () => TODAY }
+    moods: { engine: fakeEngine, today: () => (o.today ? o.today() : TODAY) }
   });
   await server.ready;
   return {
@@ -567,6 +570,17 @@ async function startRealPi(o) {
       s = await p.evaluate(survey, 'tile');
       assert(/Changed somewhere else/.test(s.text), s.text);
       await p.ctx.close();
+      // Menorah lighting stopped short: its own words, not "Part of the wall didn't answer".
+      p = await open({ fake: { problem: 'interrupted', now: { id: 'menorah-lighting', night: 3 } } });
+      await H.openPanel(p, 'moods');
+      q = await panelInfo(p);
+      assert(/Candle lighting was interrupted/.test(q.sub) && /md-sub-warn/.test(q.subCls), JSON.stringify(q));
+      await p.ctx.close();
+      p = await open({ fake: { problem: 'candles', now: { id: 'menorah-lighting', night: 3 } } });
+      await H.openPanel(p, 'moods');
+      q = await panelInfo(p);
+      assert(/Not every candle lit/.test(q.sub) && !/Part of the wall/.test(q.sub), JSON.stringify(q));
+      await p.ctx.close();
     });
     await check('waiting for the Pi: the tile waits quietly (hub-dormant)', async () => {
       const p = await env.newPage({ layout: TEST.layout, at: Date.now(), live: 'http://127.0.0.1:9', waitLive: false });
@@ -640,7 +654,8 @@ async function startRealPi(o) {
 
     env.wall = await require('./mock-wall').start();
     env.ha = await require('./mock-lights').start({});
-    env.real = await startRealPi({ page: env.PAGE, wall: env.wall, ha: env.ha });
+    let realDay = TODAY; // the real Pi's date (injected, never the clock)
+    env.real = await startRealPi({ page: env.PAGE, wall: env.wall, ha: env.ha, today: () => realDay });
     const W0 = env.wall.state();
     async function openReal(pi, o) {
       o = o || {};
@@ -771,6 +786,32 @@ async function startRealPi(o) {
       assert((await env.real.api('GET', '/api/moods/now')).body.night === 1, 'the family keeps night 1');
       assert(same(got, bodiesFor('menorah-glow', { night: 1 })), 'menorah-glow night 1 bodies');
       assert((await panelInfo(rp)).candles === 1, 'candles');
+      rp.sent.length = 0;
+      // A: Off, then Menorah silver: its card shows the night picked today (1) and the wall lights 1.
+      mark = wallPosts().length;
+      await goCard(rp, 'off');
+      await H.key(rp, 'Enter');
+      await confirmed(rp, 'off', mark);
+      rp.sent.length = 0;
+      mark = wallPosts().length;
+      await goCard(rp, 'menorah-silver');
+      await H.key(rp, 'Enter');
+      got = await confirmed(rp, 'menorah-silver', mark);
+      assert(same(rp.sent, [{ id: 'menorah-silver' }]), JSON.stringify(rp.sent));
+      assert((await panelInfo(rp)).candles === 1, 'the card says 1');
+      assert((await env.real.api('GET', '/api/moods/now')).body.night === 1, 'the wall lights 1');
+      rp.sent.length = 0;
+      // B: left on overnight; the next day (11-29, outside Hanukkah) the card shows tonight's 8, not yesterday's 1.
+      realDay = { y: 2026, m: 11, d: 29 };
+      await env.real.server.ambience.poll(); // the Pi's next read rebuilds the list for the new day
+      await H.until(async () => (await panelInfo(rp)).candles === 8, 5000, 'the card still shows yesterday\'s night');
+      assert((await env.real.api('GET', '/api/moods/now')).body.night === 1, 'the wall has not changed by itself');
+      mark = wallPosts().length;
+      await goCard(rp, 'menorah-glow');
+      await H.key(rp, 'Enter');
+      got = await confirmed(rp, 'menorah-glow', mark);
+      assert(same(got, bodiesFor('menorah-glow', { night: 8 })), 'a tap lights what the card showed (8)');
+      realDay = TODAY;
       rp.sent.length = 0;
     });
 
