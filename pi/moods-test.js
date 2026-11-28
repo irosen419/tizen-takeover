@@ -671,7 +671,7 @@ async function main() {
     assert.deepStrictEqual(r.body.halos, { guitar: 'h-comet', drum: 'dark', mic: 'h-ocean' });
     const want2 = withHalos('dinner-party', { guitar: 'h-comet', drum: null, mic: 'h-ocean' });
     assert.deepStrictEqual(wall.posts(), W.compileWled(want2, baseCtx(want2, { briPct: 100 })).bodies);
-    assert.strictEqual(JSON.stringify(await lightsSt()), lightsBefore);
+    { const a = JSON.parse(lightsBefore), b = await lightsSt(); [a, b].forEach((x) => { delete x.engine; }); assert.deepStrictEqual(b, a, 'lamp and bars settings untouched'); }
     assert.strictEqual((await nowOf()).id, 'dinner-party');
     // A dry run sends and keeps nothing.
     wall.reset();
@@ -689,6 +689,32 @@ async function main() {
     wall.reset();
     await api('POST', '/api/moods/set', { id: 'dinner-party', pair: false });
     assert.deepStrictEqual(wall.posts(), W.compileWled(moodBy('dinner-party'), baseCtx(moodBy('dinner-party'), { briPct: 100 })).bodies, 'back to the mood\'s own halos');
+  });
+
+  await check('halos: a change keeps the lamp and bars pairing, brightness and look (Off still clears it); quiet moods keep dark halos', async () => {
+    await api('POST', '/api/moods/off', {});
+    await api('POST', '/api/moods/halo', { reset: true });
+    wall.reset();
+    await api('POST', '/api/moods/set', { id: 'christmas', pair: true });
+    const before = stateFile();
+    assert.strictEqual(before.pair, true);
+    const lookBefore = before.current.look;
+    assert.ok(lookBefore, 'paired look on');
+    const lights0 = JSON.stringify(await lightsSt());
+    const r = await api('POST', '/api/moods/halo', { guitar: 'h-comet' });
+    assert.strictEqual(r.body.applied, true);
+    const after = stateFile();
+    assert.strictEqual(after.pair, true, 'pairing stays on');
+    assert.strictEqual(after.current.look, lookBefore);
+    assert.strictEqual(after.current.govee, before.current.govee);
+    assert.deepStrictEqual(after.briByMood, before.briByMood, 'no brightness pinned');
+    { const a = JSON.parse(lights0), b = await lightsSt(); [a, b].forEach((x) => { delete x.engine; }); assert.deepStrictEqual(b, a, 'lamp and bars not touched'); }
+    // Quiet moods stay dark.
+    wall.reset();
+    await api('POST', '/api/moods/set', { id: 'goodnight', pair: false });
+    assert.deepStrictEqual(wall.posts(), W.compileWled(moodBy('goodnight'), baseCtx(moodBy('goodnight'), { briPct: 100 })).bodies, 'goodnight ignores the picks');
+    await api('POST', '/api/moods/halo', { reset: true });
+    await api('POST', '/api/moods/off', {});
   });
 
   await check('halos: a beat design moves the mood to its effects form, a wash mood keeps its own, bad asks are refused', async () => {

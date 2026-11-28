@@ -47,6 +47,7 @@
   var localHalo = {};      // painting -> halo choice shown at once, until the Pi says
   var haloTarget = 'guitar'; // which painting the halo row sets: guitar, drum, mic or all
   var sendTimer = null;
+  var haloTimer = null;
   var note = null;         // { text, kind, at } in the panel head
   var noteTimer = null;
   var lastTap = null;      // { node, at }: the last click inside the panel (tablet pips)
@@ -576,12 +577,18 @@
     var list = haloTarget === 'all' ? PAINTS : [haloTarget];
     for (var i = 0; i < list.length; i++) localHalo[list[i]] = next;
     repaintControls();
-    // Every painting changed since the last send goes in one message.
-    sendLater(function () {
+    // Every painting changed since the last send goes in one message (its own timer: a pending brightness or night send is left alone).
+    if (haloTimer) clearTimeout(haloTimer);
+    haloTimer = setTimeout(function () {
+      haloTimer = null;
       var h = {}, any = false;
       for (var k in localHalo) if (localHalo.hasOwnProperty(k)) { h[k] = localHalo[k]; any = true; }
-      return any ? { halo: h } : null;
-    }, safe(function (err) { if (err) localHalo = {}; }));
+      if (!any) return;
+      post({ halo: h }, safe(function (err, r, code) {
+        if (err) { localHalo = {}; setNote(failText(err, code), 'bad'); } else adopt(r);
+        redraw();
+      }));
+    }, SEND_MS);
   }
 
   function drawControls(box, v) {

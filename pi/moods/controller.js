@@ -365,9 +365,16 @@ function createController(opts) {
   // own, per painting. A wash mood (no vases) has no halos to swap. A design that
   // listens to the board mic moves the whole mood to its effects form: the
   // Pi-drawn engine never streams the mic, so the effects form is the one that reacts.
+  function haloOk(v) {
+    if (v === 'dark') return true;
+    const d = typeof v === 'string' && catalog ? C.designById(catalog, v) : null;
+    return !!d && d.for === 'halo' && !d.hidden;
+  }
+
   function withHalos(m) {
-    const picks = C.PAINTINGS.filter((p) => st.halos[p] && (st.halos[p] === 'dark' || C.designById(catalog, st.halos[p])));
-    if (!picks.length || m.wash || !m.vases) return m;
+    const picks = C.PAINTINGS.filter((p) => haloOk(st.halos[p]));
+    // Quiet moods (halos at 0: Movie night, TV glow, Goodnight) keep their halos dark.
+    if (!picks.length || m.wash || !m.vases || (m.halos && m.halos.bri === 0)) return m;
     const c = copy(m);
     const own = c.halos || { bri: 0, guitar: null, drum: null, mic: null };
     c.halos = { bri: own.bri, guitar: own.guitar, drum: own.drum, mic: own.mic };
@@ -774,12 +781,16 @@ function createController(opts) {
     // family (screens send it only when stepped; HA, ./hub and the mailbox too),
     // on the same civil date only; else tonight's (nightFor), else 8 (compile's
     // nightOf does those two). A computed night is never carried to another day.
+    // x.resend (internal, a halo change): the mood on now again as it is: its night,
+    // its brightness, the lamp and bars left as they were, no candle lighting replayed.
+    const resend = x.resend === true && !!st.current && st.current.id === mood.id;
     let night = Number.isInteger(x.night) ? x.night : undefined;
+    if (night === undefined && resend && Number.isInteger(st.current.night) && mood.param && mood.param.night) night = st.current.night;
     if (night === undefined) night = pickedToday(mood) || undefined;
     const ctx = ctxFor(mood, { briPct: pct, night });
     const comp = W.compileWled(mood, ctx);
     const light = lightingOf(mood, ctx);
-    const first = light ? light.steps[0] : comp.bodies;
+    const first = light ? (resend ? light.steps[light.steps.length - 1] : light.steps[0]) : comp.bodies;
     let checks = checksOf(comp.bodies);
     if (light) light.steps.forEach((b) => { checks = checks.concat(checksOf(b)); });
     const plan = mood.render && mood.render.type === 'pi-drawn' ? R.compileRender(mood, ctx) : null;
@@ -787,7 +798,8 @@ function createController(opts) {
     const tune = st.tune[mood.id] || {};
     const pairOn = typeof x.pair === 'boolean' ? x.pair : st.pair;
     let govee = { word: 'off' };
-    if (pairOn) {
+    if (resend) govee = { word: 'keep' };
+    else if (pairOn) {
       const lk = lookOfMood(mood);
       if (!lk || !lights) govee = { word: 'none' };
       else if (lights.settings().on) govee = { word: 'music' };
@@ -844,9 +856,9 @@ function createController(opts) {
     } else if (gWord === 'music') {
       log('moods: lamp and bars left alone, music lights are on');
     }
-    if (typeof x.pair === 'boolean') st.pair = x.pair;
-    if (Number.isInteger(x.bri)) st.briByMood[mood.id] = x.bri;
-    if (Number.isInteger(x.night)) st.nightPicked = { n: x.night, date: dayKey(today()), key: nightKey(mood) };
+    if (!resend && typeof x.pair === 'boolean') st.pair = x.pair;
+    if (!resend && Number.isInteger(x.bri)) st.briByMood[mood.id] = x.bri;
+    if (!resend && Number.isInteger(x.night)) st.nightPicked = { n: x.night, date: dayKey(today()), key: nightKey(mood) };
 
     let pathWord = 'wled-effects';
     let engineOut = null;
@@ -869,26 +881,28 @@ function createController(opts) {
         log('moods: renderer refused, the wall plays the effects form');
       }
     }
+    const prev = st.current || {};
     st.current = {
       id: mood.id, at: now(), path: pathWord, bri: pct, night: W.nightOf(mood, ctx), master: masterOf(comp.bodies),
       look: gWord === 'set' ? govee.id : '', govee: gWord, approx: comp.approx.slice()
     };
-    if (light) st.current.lit = 0;
-    if (light && result === 'partial') st.current.lightStop = 'candles';
+    if (resend) { st.current.look = prev.look; st.current.govee = prev.govee; gWord = prev.govee; }
+    if (light) st.current.lit = resend ? st.current.night : 0;
+    if (light && result === 'partial' && !resend) st.current.lightStop = 'candles';
     st.offAt = 0;
     // Menorah lighting cut short at the set: the shamash may be alone, no candles follow.
     st.last = { result, at: now(), why: result === 'partial' && light ? 'candles' : '' };
     const seen = wledSeen();
     seenAtSet = seen ? JSON.stringify(seen) : null;
     startDirector(mood);
-    if (light && result === 'ok') startLighting(mood, light);
+    if (light && result === 'ok' && !resend) startLighting(mood, light);
     save();
     push();
     log('moods: mood set (' + sent.n + ' of ' + plural(first.length, 'body') + ' sent, ' + (pathWord === 'pi-drawn' ? 'Pi-drawn' : 'effects form') + ')');
     const out = { ok: true, result, now: nowOf(), budget: comp.budget, approx: comp.approx, govee: gWord };
     if (engineOut) out.engine = engineOut;
-    if (light) out.sequence = { stepMs: light.stepMs, steps: light.steps.length - 1 };
-    if (light && result === 'partial') out.message = 'Only part of it reached the wall (the shamash may be alone), so the candles were not lit. Set it again.';
+    if (light && !resend) out.sequence = { stepMs: light.stepMs, steps: light.steps.length - 1 };
+    if (light && result === 'partial' && !resend) out.message = 'Only part of it reached the wall (the shamash may be alone), so the candles were not lit. Set it again.';
     if (engineOut && !engineOut.ok) out.message = 'The Pi-drawn form did not start (' + engineOut.why + '); the wall plays the effects form.';
     return out;
   }
@@ -922,22 +936,39 @@ function createController(opts) {
     const before = st.halos;
     st.halos = next;
     const cur = st.current;
+    // Every mood must still compile and pass the safety checks with these picks.
+    const unsafe = [];
+    C.visibleMoods(catalog).forEach((m0) => {
+      const m = withHalos(m0);
+      try {
+        const cx = ctxFor(m, { briPct: m.bri });
+        const comp0 = W.compileWled(m, cx);
+        const li = lightingOf(m, cx);
+        let ck = checksOf(comp0.bodies);
+        if (li) li.steps.forEach((b) => { ck = ck.concat(checksOf(b)); });
+        ck.forEach((c) => unsafe.push(c));
+      } catch (e) { unsafe.push('a mood could not be compiled with these halos'); }
+    });
+    if (unsafe.length) {
+      st.halos = before;
+      listCache = null;
+      throw err(500, 'those halos did not pass the safety checks; nothing was sent or saved', { checks: unsafe.slice(0, 5) });
+    }
     try {
       if (dry) {
         log('moods: dry run, nothing sent');
         if (!cur) return { ok: true, dry: true, halos: haloView(), plan: { wled: [], applied: false } };
-        const r = await doSet(cur.id, { pair: false, dry: true, bri: cur.bri });
+        const r = await doSet(cur.id, { resend: true, dry: true, bri: cur.bri });
         return Object.assign({ halos: haloView() }, r);
       }
       listCache = null;
       let out = { ok: true, result: 'ok', applied: false, now: nowOf() };
       if (cur) {
         try {
-          out = Object.assign({ applied: true }, await doSet(cur.id, { pair: false, bri: cur.bri }));
+          out = Object.assign({ applied: true }, await doSet(cur.id, { resend: true, bri: cur.bri }));
         } catch (e) {
-          // The picks stay for the next mood set; the wall keeps what it had.
-          save();
-          push();
+          // The wall did not answer: the picks stay for the next mood set. Anything else: back to what it was.
+          if (e && (e.status === 502 || e.status === 503)) { save(); push(); } else { st.halos = before; listCache = null; }
           throw e;
         }
       }
