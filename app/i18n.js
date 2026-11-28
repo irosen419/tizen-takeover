@@ -323,6 +323,7 @@
     'moods.moodOn': '{name} está activo',
     'moods.rowWall': 'Toda la pared',
     'moods.rowVases': 'Jarrones',
+    'moods.family': 'Familia {name}',
     'moods.bri': 'Brillo',
     'moods.pct': '{n} %',
     'moods.pair': 'Lámpara y barras',

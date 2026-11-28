@@ -142,6 +142,7 @@
       out.push({
         id: m.id, name: str(m.name, 48) || m.id, es: str(m.es, 60), desc: str(m.desc, 140), descEs: str(m.descEs, 170),
         group: m.group === 'vases' ? 'vases' : 'wall', sw: sw, tags: tags,
+        family: typeof m.family === 'string' && /^[a-z0-9-]{1,40}$/.test(m.family) ? m.family : '',
         bri: typeof m.bri === 'number' ? Math.max(10, Math.min(100, Math.round(m.bri))) : 100,
         night: night ? { min: Math.max(1, night.min | 0 || 1), max: Math.min(8, night.max | 0 || 8), tonight: night.tonight | 0 || 0 } : null,
         pv: m.pv && typeof m.pv === 'object' ? m.pv : null
@@ -153,6 +154,14 @@
   function find(arr, id) {
     for (var i = 0; i < arr.length; i++) if (arr[i].id === id) return arr[i];
     return null;
+  }
+
+  // A family's label (the Menorah moods): "Menorah family", from the name of
+  // the mood whose id is the family's.
+  function famOf(m, all) {
+    if (!m || !m.family) return '';
+    var head = find(all, m.family);
+    return head ? T('family', '{name} family', { name: nameOf(head) }) : '';
   }
 
   function nameOf(m) { return !m ? T('off', 'Off') : lang() === 'es' && m.es ? m.es : m.name; }
@@ -487,6 +496,11 @@
     var top = el('div', 'md-card-top', node);
     if (m) swatches(top, m, 'md-sw-card');
     else glyph('power', 'md-card-power', top);
+    var fam = famOf(m, v.moods);
+    if (fam) {
+      el('span', 'md-fam', top, fam);
+      node.className += ' is-fam';
+    }
     el('div', 'md-card-name', node, nameOf(m));
     el('div', 'md-card-desc', node, descOf(m));
     var foot = el('div', 'md-tags md-card-foot', node);

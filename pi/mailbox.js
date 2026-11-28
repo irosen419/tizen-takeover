@@ -1098,6 +1098,17 @@ const COMMANDS = {
       return { message: hubctl.moodsBriText(r, a.pct), data: { result: r.result, applied: !!r.applied, now: r.now } };
     }
   },
+  'moods.night': {
+    args: { night: [V.int(1, 8), true], dry: [V.bool(), false] },
+    run: async (a, ctx) => {
+      const body = { night: a.night };
+      if (a.dry) body.dry = true;
+      const r = await ctx.call('POST', '/api/moods/night', body);
+      const out = { message: hubctl.moodsNightText(r, a.night), data: r.dry ? { dry: true, plan: r.plan } : { result: r.result, now: r.now } };
+      if (r.result === 'partial' || (r.dry && r.ok === false)) out.ok = false;
+      return out;
+    }
+  },
   'moods.event': {
     args: { name: [V.oneOf(['thunder']), true], n: [V.int(1, 6), false] },
     run: async (a, ctx) => {

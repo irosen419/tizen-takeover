@@ -20,6 +20,8 @@
  *   { "id": "off" }             the wall as it was     (POST /api/moods/off)
  *   { "bri": 60 }               brightness, no id      (POST /api/moods/bri)
  *   { "event": "thunder" }      one thunder cue        (POST /api/moods/event)
+ *   { "night": 3 }              Hanukkah night for the Menorah mood on now (POST /api/moods/night;
+ *                               refused when no Menorah mood is on)
  * Thunder and brightness ride on the same command so that no new rest_command
  * is ever generated (stage A must need no HA file change).
  *
@@ -51,7 +53,7 @@ function exposed(catalog) {
     .sort((a, b) => a.n - b.n);
 }
 
-function button(ind, name, icon, data) {
+function button(ind, name, icon, data, cols) {
   const p = ' '.repeat(ind);
   return [
     p + '- type: button',
@@ -65,7 +67,7 @@ function button(ind, name, icon, data) {
     p + '      type: mood',
     p + '      data: ' + JSON.stringify(data),
     p + '  grid_options:',
-    p + '    columns: 4',
+    p + '    columns: ' + (cols || 4),
     p + '    rows: 2'
   ];
 }
@@ -110,7 +112,8 @@ function dashboardYaml(catalog, opt) {
     'Every button calls the existing rest_command.hub_command with type "mood":',
     '  {"id": "<mood>"} sets a mood, {"id": "off"} puts the wall back as it was,',
     '  {"bri": 60} changes the brightness of the mood on now, {"event": "thunder"}',
-    '  sends one thunder cue (the hub decides what the mood on now does with it).',
+    '  sends one thunder cue (the hub decides what the mood on now does with it),',
+    '  {"night": 3} sets the Hanukkah night of the Menorah mood on now (refused otherwise).',
     'No new rest_command: Thunder and brightness use the same command on purpose.',
     stage === 'a'
       ? 'Stage A needs no HA file change and no restart.'
@@ -125,7 +128,7 @@ function dashboardYaml(catalog, opt) {
   out.push('    type: sections');
   out.push('    max_columns: 3');
   out.push('    sections:');
-  // Controls: (Now and the select), Off, Thunder, brightness.
+  // Controls: (Now and the select), Off, Thunder, brightness, Hanukkah night.
   out.push('      - type: grid');
   out.push('        cards:');
   Array.prototype.push.apply(out, heading(10, 'Plant wall'));
@@ -136,6 +139,11 @@ function dashboardYaml(catalog, opt) {
   BRIGHTNESS.forEach((b, i) => {
     Array.prototype.push.apply(out, button(10, b + '%', BRI_ICONS[i], { bri: b }));
   });
+  // Hanukkah night 1 to 8, for the Menorah mood on now (any of the family).
+  if (moods.some((m) => m.param && m.param.night)) {
+    Array.prototype.push.apply(out, heading(10, 'Hanukkah night'));
+    for (let n = 1; n <= 8; n++) Array.prototype.push.apply(out, button(10, 'Night ' + n, 'mdi:numeric-' + n + '-circle', { night: n }, 3));
+  }
   GROUPS.forEach((g) => {
     const list = moods.filter((m) => m.group === g[0]);
     if (!list.length) return;

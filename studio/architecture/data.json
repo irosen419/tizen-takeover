@@ -3251,7 +3251,7 @@
      "status": "unverified",
      "summary": "Turns a mood id from the TV, the phone, ./hub, the mailbox or Home Assistant into a checked, transient WLED state for the plant wall, pairs the lamp and bars, and puts the wall back on Off.",
      "details": [
-      "One source of truth: pi/moods/moods.json (22 moods plus a hidden first-light check, designs, palettes, effects) and pi/moods/wall.json (bulb ranges, frame sides, candles, power). A Pi-only fix in data/moods-wall.json wins, so a wrong bulb number is fixed without a merge.",
+      "One source of truth: pi/moods/moods.json (25 moods, among them the four-mood Menorah family, plus a hidden first-light check, designs, palettes, effects; Menorah's night from a pure Hebrew calendar, pi/moods/hebrew.js) and pi/moods/wall.json (bulb ranges, frame sides, candles, power). A Pi-only fix in data/moods-wall.json wins, so a wrong bulb number is fixed without a merge.",
       "Passive: nothing is sent to WLED until a person sets a mood or runs a probe. The first mood saves a snapshot of the wall's state; Off sends it back (fallback: the live preset). A mood is one POST /json/state, checked first (ids, ranges, keys): it can select preset 2 but never saves or deletes a preset, playlist or config.",
       "Power: every body is fitted under an 800 mA budget with one fixed scale, flashes capped again. The bulb current is assumed (55 mA) until moods probe reads it, so palette moods may look dim.",
       "The lamp and bars change through the music lights store (a hidden look per mood), skipped while music lights are on. Thunder for the effects form dims the drum frame and returns; automatic thunder pauses 5 minutes after an outside cue.",

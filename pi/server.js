@@ -140,7 +140,7 @@
  *   POST /api/ambience/config  replace them, { config }, or { config: null } for the defaults
  *   GET  /api/moods      plant wall moods (moods/controller.js): list, now, engine, probe
  *   GET  /api/moods/now  flat, for Home Assistant: { ok, id, name, on, bri, path, stale, night, pair, since }
- *   POST /api/moods/set|off|bri|event|probe|tune|wall   see pi/moods/controller.js;
+ *   POST /api/moods/set|off|bri|night|event|probe|tune|wall   see pi/moods/controller.js;
  *                        POST /api/command { type: "mood" } is handled here, never sent to screens
  *   GET  /api/lights     music lights: settings, palettes, what the engine does (lights/store.js)
  *   POST /api/lights     { on?, palette?, vibrancy?, beat?, preset?, quietMin? }
@@ -639,7 +639,7 @@ function normalizeCommand(body) {
   throw bad('unknown command type (use show, home, say, play, stop, reload, layout, scene, visualizer or mood)');
 }
 
-// { id } | { id: "off" } | { bri } | { event, n? }, with pair, night and bri beside an id.
+// { id } | { id: "off" } | { bri } | { night } (the Menorah mood on now) | { event, n? }, with pair, night and bri beside an id.
 function normalizeMood(data) {
   const out = {};
   const int = (k, lo, hi) => {
@@ -664,7 +664,9 @@ function normalizeMood(data) {
     if (typeof data.pair !== 'boolean') throw bad('"pair" must be true or false');
     out.pair = data.pair;
   }
-  if (out.id === undefined && out.event === undefined && out.bri === undefined) throw bad('"mood" needs an id, bri or event');
+  if (out.id === undefined && out.event === undefined && out.bri === undefined && out.night === undefined) throw bad('"mood" needs an id, bri, night or event');
+  // { night } alone: the Menorah mood on now (Home Assistant's Night buttons).
+  if (out.night !== undefined && out.id === undefined && Object.keys(out).length > 1) throw bad('without an id, "night" goes alone');
   if (out.id === 'off' && (out.bri !== undefined || out.night !== undefined || out.pair !== undefined)) throw bad('"off" takes nothing else');
   if (out.n !== undefined && out.event === undefined) throw bad('"n" goes with an event');
   return out;
@@ -2023,6 +2025,7 @@ function start(options) {
     '/api/moods/set': ['POST'],
     '/api/moods/off': ['POST'],
     '/api/moods/bri': ['POST'],
+    '/api/moods/night': ['POST'],
     '/api/moods/event': ['POST'],
     '/api/moods/probe': ['POST'],
     '/api/moods/tune': ['POST'],

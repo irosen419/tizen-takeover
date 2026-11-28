@@ -39,6 +39,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const Hebrew = require('./hebrew');
 
 const DIR = __dirname;
 const MOODS_FILE = path.join(DIR, 'moods.json');
@@ -287,19 +288,25 @@ function goveeLook(mood) {
   return Object.assign({ id: 'mood-' + mood.id, name: mood.name, es: mood.es }, l);
 }
 
-// Night of Hanukkah for a date given as numbers (m 1-12), or null. The table
-// holds each year's first evening ("MM-DD"); night 1 is that date. Pure: the
-// date is passed in, never read from a clock.
+// Night of Hanukkah for a date given as numbers (m 1-12), or null: the night
+// whose candles are lit on the evening of that civil date (night 1 on the date
+// of 24 Kislev, the evening before the first day). Worked out from the Hebrew
+// calendar (hebrew.js), so no year table is needed; catalog.hanukkah may still
+// name a year's first evening ("YYYY": "MM-DD") to override the computed date.
+// Pure: the date is passed in, never read from a clock.
 function nightFor(date, catalog) {
   const tbl = (catalog && catalog.hanukkah) || {};
   if (!date || !Number.isInteger(date.y) || !Number.isInteger(date.m) || !Number.isInteger(date.d)) return null;
-  const day = Date.UTC(date.y, date.m - 1, date.d) / 86400000;
+  if (date.m < 1 || date.m > 12 || date.d < 1 || date.d > 31) return null;
+  const day = Hebrew.fixedFromGregorian(date);
+  // This autumn's Hanukkah, or last autumn's when it runs into January.
   const years = [date.y, date.y - 1];
   for (let i = 0; i < years.length; i++) {
     const s = tbl[String(years[i])];
-    if (typeof s !== 'string' || !/^\d\d-\d\d$/.test(s)) continue;
-    const start = Date.UTC(years[i], +s.slice(0, 2) - 1, +s.slice(3, 5)) / 86400000;
-    const n = day - start + 1;
+    let first;
+    if (typeof s === 'string' && /^\d\d-\d\d$/.test(s)) first = Hebrew.fixedFromGregorian({ y: years[i], m: +s.slice(0, 2), d: +s.slice(3, 5) });
+    else first = Hebrew.fixedFromGregorian(Hebrew.kislev25(years[i])) - 1;
+    const n = day - first + 1;
     if (n >= 1 && n <= 8) return n;
   }
   return null;
@@ -417,6 +424,7 @@ function checkWledDesign(d, id, catalog, p) {
       if (!isObj(s) || !fxByKey(catalog, s.fx) || !Array.isArray(s.col)) { p(what + ' menorah ' + r); return; }
       s.col.forEach((c) => checkColour(c, what + ' menorah', p));
       ['sx', 'ix', 'briMin'].forEach((k) => { if (s[k] !== undefined && !isByte(s[k])) p(what + ' menorah ' + r + ' ' + k); });
+      if (s.pal !== undefined && (!isByte(s.pal) || !palByNumber(catalog, s.pal))) p(what + ' menorah ' + r + ' pal ' + s.pal + ' is not in pals');
     });
   }
 }
@@ -453,7 +461,7 @@ function validateCatalog(catalog, wall, opt, problems) {
     if (!isByte(f.id) || typeof f.name !== 'string') p('pal ' + k + ' needs id 0-255 and name');
     if (f.steps !== undefined && !(catalog.palettes || {})[f.steps]) p('pal ' + k + ' steps ' + f.steps + ' is not in palettes');
   });
-  const H = catalog.hanukkah;
+  const H = catalog.hanukkah === undefined ? {} : catalog.hanukkah; // optional overrides of the computed dates
   if (!isObj(H) || Object.keys(H).some((y) => !/^\d{4}$/.test(y) || !/^(0[1-9]|1[0-2])-([0-2]\d|3[01])$/.test(H[y]))) p('hanukkah must map "YYYY" to "MM-DD"');
 
   const designs = catalog.designs || {};
@@ -560,6 +568,15 @@ function validateCatalog(catalog, wall, opt, problems) {
     if (m.sound !== null && !(isObj(m.sound) && typeof m.sound.kind === 'string' && typeof m.sound.hint === 'string' && typeof m.sound.hintEs === 'string')) p(what + ' sound needs kind, hint, hintEs');
     if (!isObj(m.ha) || typeof m.ha.expose !== 'boolean') p(what + ' ha needs expose');
     if (m.hidden && m.ha && m.ha.expose) p(what + ' is hidden but exposed to Home Assistant');
+    // A family (the Menorah moods): the moods shown together, named by one of them.
+    if (m.family !== undefined && !(typeof m.family === 'string' && moods.some((x) => x && x.id === m.family && x.family === m.family))) p(what + ' family must be the id of a mood in that family');
+    // The lighting-up sequence: candles lit one by one through WLED, never faster than 3 s a step.
+    if (m.sequence !== undefined) {
+      const q = m.sequence;
+      if (!isObj(q) || Object.keys(q).sort().join() !== 'kind,stepSeconds' || q.kind !== 'light-candles' || !(typeof q.stepSeconds === 'number' && q.stepSeconds >= 3 && q.stepSeconds <= 30)) p(what + ' sequence must be { kind: "light-candles", stepSeconds: 3 to 30 }');
+      if (!(m.param && m.param.night)) p(what + ' sequence needs the Menorah night');
+      if (!m.render || m.render.type !== 'wled-effects') p(what + ' sequence plays through WLED (render type wled-effects)');
+    }
     if (m.extras !== undefined) {
       if (m.id !== 'check') p(what + ' only the check mood has extras');
       Object.keys(m.extras || {}).forEach((k) => checkColour(m.extras[k], what + ' extras', p));

@@ -45,13 +45,15 @@ function forestRender() {
   return null;
 }
 
-// The 22 visible moods of plan section 2.3, in order, with the artifact preset each comes from.
+// The 22 visible moods of plan section 2.3, plus the three Menorah variants after
+// Menorah (2026-11-28), in order, with the artifact preset each comes from.
 const IDS = [
   ['match-the-art', 'Match the art'], ['paint-splash', 'Paint splash'], ['lofi-chill', 'Lo-fi chill'],
   ['rainforest', 'Rainforest'], ['rainforest-night', 'Rainforest v2'], ['thunderstorm', 'Thunderstorm'],
   ['rainforest-storm', 'Rainforest storm'], ['aurora', 'Aurora'], ['christmas', 'Christmas'],
   ['santa', 'Santa Claus Is Coming to Town'], ['carol-of-the-bells', 'Carol of the Bells'], ['hanukkah', 'Hanukkah'],
-  ['dreidel', 'Dreidel, Dreidel, Dreidel'], ['menorah', 'Menorah'], ['ocean-drift', 'Ocean drift'],
+  ['dreidel', 'Dreidel, Dreidel, Dreidel'], ['menorah', 'Menorah'],
+  ['menorah-glow', 'Menorah glow'], ['menorah-lighting', 'Menorah lighting'], ['menorah-silver', 'Menorah silver'], ['ocean-drift', 'Ocean drift'],
   ['movie-night', 'Movie night'], ['tv-glow', 'TV glow'], ['dinner-party', 'Dinner party'],
   ['dance-party', 'Dance party'], ['sunset', 'Sunset'], ['game-day', 'Game day'], ['goodnight', 'Goodnight']
 ];
@@ -62,11 +64,13 @@ const HALO_PLAN = {
   aurora: ['h-aurora', 'h-aurora', 'h-aurora'], christmas: ['h-xmas', 'h-candycane', 'h-xmas'],
   santa: ['h-peaks', 'h-ripples', 'h-peaks'], 'carol-of-the-bells': ['h-peaks', 'h-ripples', 'h-peaks'],
   hanukkah: ['h-bluesilver', 'h-bluewave', 'h-bluesilver'], dreidel: ['h-peaks', 'h-spin', 'h-peaks'],
-  menorah: ['h-menorah', 'h-menorah', 'h-menorah'], 'dinner-party': ['h-candle', 'h-candle', 'h-candle'],
+  menorah: ['h-menorah', 'h-menorah', 'h-menorah'], 'menorah-glow': ['h-menorah-glow', 'h-menorah-glow', 'h-menorah-glow'],
+  'menorah-lighting': ['h-menorah', 'h-menorah', 'h-menorah'], 'menorah-silver': ['h-menorah-silver', 'h-menorah-silver', 'h-menorah-silver'], 'dinner-party': ['h-candle', 'h-candle', 'h-candle'],
   'dance-party': ['h-rainbow', 'h-rainbow', 'h-rainbow'],
   'movie-night': [null, null, null], 'tv-glow': [null, null, null], goodnight: [null, null, null]
 };
-const WLED_EFFECTS = ['santa', 'carol-of-the-bells', 'dreidel'];
+const WLED_EFFECTS = ['santa', 'carol-of-the-bells', 'dreidel', 'menorah-glow', 'menorah-lighting', 'menorah-silver'];
+const MENORAHS = ['menorah', 'menorah-glow', 'menorah-lighting', 'menorah-silver'];
 
 // Artifact FX (vase effects): key, WLED id, ix, pal, glint, mic.
 const FX = [
@@ -145,7 +149,8 @@ check('load() reads both files and agrees with them', () => {
   assert.strictEqual(r.override, null);
 });
 
-check('22 visible moods with exactly the ids of plan 2.3, in order, n 1 to 22', () => {
+check('25 visible moods with exactly the ids of plan 2.3 plus the Menorah variants, in order, n 1 to 25', () => {
+  assert.strictEqual(visible.length, 25);
   assert.deepStrictEqual(visible.map((m) => m.id), IDS.map((x) => x[0]));
   assert.deepStrictEqual(visible.map((m) => m.n), IDS.map((x, i) => i + 1));
   assert.strictEqual(new Set(catalog.moods.map((m) => m.id)).size, catalog.moods.length);
@@ -170,13 +175,13 @@ check('the hidden check mood: 20%, red green blue yellow vases, white drops, gol
   });
 });
 
-check('all 8 vase and 26 halo designs present (plus only the hidden check design)', () => {
+check('all 8 vase and 26 halo designs present, plus the two Menorah variant designs (and only the hidden check design)', () => {
   const vase = Object.keys(catalog.designs).filter((k) => catalog.designs[k].for === 'vase');
   const halo = Object.keys(catalog.designs).filter((k) => catalog.designs[k].for === 'halo' && !catalog.designs[k].hidden);
   assert.deepStrictEqual(vase, FX.map((f) => 'v-' + f[0]));
   assert.deepStrictEqual(vase, catalogLib.VASE_DESIGNS);
-  assert.deepStrictEqual(halo, Object.keys(HALOS).map((k) => 'h-' + k));
-  assert.strictEqual(halo.length, 26);
+  assert.deepStrictEqual(halo, Object.keys(HALOS).map((k) => 'h-' + k).concat(['h-menorah-glow', 'h-menorah-silver']));
+  assert.strictEqual(halo.length, 28);
   assert.deepStrictEqual(Object.keys(catalog.designs).filter((k) => catalog.designs[k].hidden), ['h-check']);
 });
 
@@ -242,7 +247,7 @@ check('halos per plan 2.3; vase moods follow the vases at half the vase brightne
   });
 });
 
-check('render: forest moods on the forest engine with preset 2, three on WLED effects, the rest the mood engine', () => {
+check('render: forest moods on the forest engine with preset 2, six on WLED effects, the rest the mood engine', () => {
   visible.forEach((m) => {
     if (FOREST.indexOf(m.id) >= 0) {
       assert.deepStrictEqual(m.wled, { preset: 2 }, m.id);
@@ -263,7 +268,7 @@ check('needs: mic for the music and thunder moods, songs not built, candles for 
   assert.deepStrictEqual(byId['carol-of-the-bells'].needs.song, { id: 'carol', built: false });
   assert.deepStrictEqual(byId.dreidel.needs.song, { id: 'dreidel', built: false });
   assert.strictEqual(byId.santa.needs.song, null);
-  assert.deepStrictEqual(visible.filter((m) => m.needs.candles).map((m) => m.id), ['menorah']);
+  assert.deepStrictEqual(visible.filter((m) => m.needs.candles).map((m) => m.id), MENORAHS);
 });
 
 check('every referenced design, palette, fx, pal and look exists', () => {
@@ -385,10 +390,33 @@ check('8 candles and a shamash, all on top sides, numbered from the right', () =
   assert.strictEqual(catalogLib.menorahBulbs(wall, 8).unlit.length, 0);
 });
 
-check('Menorah night param and the Hanukkah table; nightFor for 2026 dates given as numbers', () => {
-  assert.deepStrictEqual(byId.menorah.param, { night: { min: 1, max: 8, auto: 'hanukkah' } });
-  visible.forEach((m) => { if (m.id !== 'menorah') assert.strictEqual(m.param, null, m.id); });
-  assert.deepStrictEqual(catalog.hanukkah, { '2026': '12-04' });
+check('Menorah family: the night param on all four, the family, the lighting sequence; nightFor computed (2026 dates as numbers)', () => {
+  MENORAHS.forEach((id) => {
+    assert.deepStrictEqual(byId[id].param, { night: { min: 1, max: 8, auto: 'hanukkah' } }, id);
+    assert.strictEqual(byId[id].family, 'menorah', id);
+    assert.strictEqual(byId[id].group, 'wall', id);
+    assert.strictEqual(byId[id].needs.mic, false, id);
+    assert.ok(byId[id].govee && byId[id].govee.look, id + ' pairs the lamp and bars');
+  });
+  visible.forEach((m) => { if (MENORAHS.indexOf(m.id) < 0) { assert.strictEqual(m.param, null, m.id); assert.strictEqual(m.family, undefined, m.id); } });
+  // The family sits together on the rail.
+  const at = visible.map((m) => m.id).indexOf('menorah');
+  assert.deepStrictEqual(visible.slice(at, at + 4).map((m) => m.id), MENORAHS);
+  assert.deepStrictEqual(byId['menorah-lighting'].sequence, { kind: 'light-candles', stepSeconds: 4 });
+  visible.forEach((m) => { if (m.id !== 'menorah-lighting') assert.strictEqual(m.sequence, undefined, m.id); });
+  // Silver has no gold: every colour of its design and vases is cool (blue at least as strong as red).
+  const d = catalog.designs['h-menorah-silver'].wled.menorah;
+  const cols = [].concat(d.flame.col, d.shamash.col, d.base.col, byId['menorah-silver'].vases.c, byId['menorah-silver'].sw);
+  cols.forEach((c) => { const [r, , b] = catalogLib.hexToRgb(c); assert.ok(b >= r, 'not cool: ' + c); });
+  // Glow is steady: no candle flicker.
+  const gd = catalog.designs['h-menorah-glow'].wled.menorah;
+  assert.deepStrictEqual([gd.flame.fx, gd.shamash.fx, gd.base.fx], ['solid', 'solid', 'solid']);
+  // The sequence is refused faster than 3 s a step, or on a mood without a night.
+  const bad = (fn, re) => { const c = copy(catalog); fn(c); assert.ok(catalogLib.validate(c, wall).some((x) => re.test(x)), String(re)); };
+  bad((c) => { c.moods.find((m) => m.id === 'menorah-lighting').sequence.stepSeconds = 2.5; }, /sequence must be/);
+  bad((c) => { const m = c.moods.find((x) => x.id === 'christmas'); m.sequence = { kind: 'light-candles', stepSeconds: 4 }; }, /sequence needs the Menorah night/);
+  bad((c) => { c.moods.find((m) => m.id === 'menorah-glow').family = 'nope'; }, /family must be/);
+  assert.deepStrictEqual(catalog.hanukkah, {}, 'no year table: the dates are computed (hebrew.js)');
   const nf = (y, m, d) => catalogLib.nightFor({ y, m, d }, catalog);
   assert.strictEqual(nf(2026, 12, 3), null);
   assert.strictEqual(nf(2026, 12, 4), 1);
@@ -396,9 +424,10 @@ check('Menorah night param and the Hanukkah table; nightFor for 2026 dates given
   assert.strictEqual(nf(2026, 12, 11), 8);
   assert.strictEqual(nf(2026, 12, 12), null);
   assert.strictEqual(nf(2027, 12, 4), null);
+  assert.strictEqual(nf(2027, 12, 24), 1);
   assert.strictEqual(nf(2026, 11, 28), null);
   assert.strictEqual(catalogLib.nightFor({ y: 2026, m: 12 }, catalog), null);
-  // A Hanukkah that crosses New Year.
+  // A Hanukkah that crosses New Year (a table row overrides the computed date).
   const cross = { hanukkah: { '2027': '12-29' } };
   assert.strictEqual(catalogLib.nightFor({ y: 2027, m: 12, d: 31 }, cross), 3);
   assert.strictEqual(catalogLib.nightFor({ y: 2028, m: 1, d: 5 }, cross), 8);

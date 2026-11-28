@@ -75,7 +75,8 @@
      "vase3": 0.69,
      "vase4": 0.69
     }
-   }
+   },
+   "family": null
   },
   {
    "id": "paint-splash",
@@ -139,7 +140,8 @@
      "vase3": 0.71,
      "vase4": 0.71
     }
-   }
+   },
+   "family": null
   },
   {
    "id": "lofi-chill",
@@ -203,7 +205,8 @@
      "vase3": 0.59,
      "vase4": 0.59
     }
-   }
+   },
+   "family": null
   },
   {
    "id": "rainforest",
@@ -346,7 +349,8 @@
      "halo.drum": 0.75,
      "halo.mic": 0.75
     }
-   }
+   },
+   "family": null
   },
   {
    "id": "rainforest-night",
@@ -411,7 +415,8 @@
      "vase3": 0.61,
      "vase4": 0.61
     }
-   }
+   },
+   "family": null
   },
   {
    "id": "thunderstorm",
@@ -478,7 +483,8 @@
      "vase3": 0.52,
      "vase4": 0.52
     }
-   }
+   },
+   "family": null
   },
   {
    "id": "rainforest-storm",
@@ -621,7 +627,8 @@
      "halo.drum": 0.75,
      "halo.mic": 0.75
     }
-   }
+   },
+   "family": null
   },
   {
    "id": "aurora",
@@ -689,7 +696,8 @@
      "vase3": 0.63,
      "vase4": 0.63
     }
-   }
+   },
+   "family": null
   },
   {
    "id": "christmas",
@@ -759,7 +767,8 @@
      "vase3": 0.69,
      "vase4": 0.69
     }
-   }
+   },
+   "family": null
   },
   {
    "id": "santa",
@@ -826,7 +835,8 @@
      "vase3": 0.82,
      "vase4": 0.82
     }
-   }
+   },
+   "family": null
   },
   {
    "id": "carol-of-the-bells",
@@ -894,7 +904,8 @@
      "vase3": 0.82,
      "vase4": 0.82
     }
-   }
+   },
+   "family": null
   },
   {
    "id": "hanukkah",
@@ -960,7 +971,8 @@
      "vase3": 0.66,
      "vase4": 0.66
     }
-   }
+   },
+   "family": null
   },
   {
    "id": "dreidel",
@@ -1026,7 +1038,8 @@
      "vase3": 0.79,
      "vase4": 0.79
     }
-   }
+   },
+   "family": null
   },
   {
    "id": "menorah",
@@ -1097,7 +1110,224 @@
      "vase3": 0.4,
      "vase4": 0.4
     }
-   }
+   },
+   "family": "menorah"
+  },
+  {
+   "id": "menorah-glow",
+   "name": "Menorah glow",
+   "es": "Menorá cálida",
+   "desc": "Steady gold candles, a soft amber glow on the frames, a calm blue wall. Pick the night.",
+   "descEs": "Velas doradas fijas, un brillo ámbar suave en los marcos y una pared azul tranquila. Elige la noche.",
+   "group": "wall",
+   "sw": [
+    "#1d4fe0",
+    "#ffa53c",
+    "#c85a00",
+    "#1d4fe0"
+   ],
+   "bri": 100,
+   "tags": [
+    "approx"
+   ],
+   "param": {
+    "night": {
+     "min": 1,
+     "max": 8,
+     "auto": "hanukkah",
+     "tonight": 8
+    }
+   },
+   "pv": {
+    "z": {
+     "halo.guitar": [
+      "#c85a00"
+     ],
+     "halo.drum": [
+      "#c85a00"
+     ],
+     "halo.mic": [
+      "#c85a00"
+     ],
+     "vase1": [
+      "#1d4fe0"
+     ],
+     "vase2": [
+      "#1d4fe0"
+     ],
+     "vase3": [
+      "#1d4fe0"
+     ],
+     "vase4": [
+      "#1d4fe0"
+     ]
+    },
+    "pat": {
+     "halo.guitar": "solid",
+     "halo.drum": "solid",
+     "halo.mic": "solid",
+     "vase1": "solid",
+     "vase2": "solid",
+     "vase3": "solid",
+     "vase4": "solid"
+    },
+    "glint": "#ffa53c",
+    "anim": "still",
+    "lvl": {
+     "halo.guitar": 0.89,
+     "halo.drum": 0.89,
+     "halo.mic": 0.89,
+     "vase1": 0.4,
+     "vase2": 0.4,
+     "vase3": 0.4,
+     "vase4": 0.4
+    }
+   },
+   "family": "menorah"
+  },
+  {
+   "id": "menorah-lighting",
+   "name": "Menorah lighting",
+   "es": "Encendido de la Menorá",
+   "desc": "The shamash first, then tonight's candles one by one from the right, then they flicker.",
+   "descEs": "Primero el shamash, luego las velas de esta noche una a una desde la derecha, y después parpadean.",
+   "group": "wall",
+   "sw": [
+    "#1d4fe0",
+    "#ffc45a",
+    "#ff9329",
+    "#1d4fe0"
+   ],
+   "bri": 100,
+   "tags": [
+    "approx"
+   ],
+   "param": {
+    "night": {
+     "min": 1,
+     "max": 8,
+     "auto": "hanukkah",
+     "tonight": 8
+    }
+   },
+   "pv": {
+    "z": {
+     "halo.guitar": [
+      "#1d4fe0"
+     ],
+     "halo.drum": [
+      "#1d4fe0"
+     ],
+     "halo.mic": [
+      "#1d4fe0"
+     ],
+     "vase1": [
+      "#1d4fe0"
+     ],
+     "vase2": [
+      "#dfe8ff"
+     ],
+     "vase3": [
+      "#dfe8ff"
+     ],
+     "vase4": [
+      "#1d4fe0"
+     ]
+    },
+    "pat": {
+     "halo.guitar": "solid",
+     "halo.drum": "solid",
+     "halo.mic": "solid",
+     "vase1": "solid",
+     "vase2": "solid",
+     "vase3": "solid",
+     "vase4": "solid"
+    },
+    "glint": "#ffb347",
+    "anim": "still",
+    "lvl": {
+     "halo.guitar": 0.89,
+     "halo.drum": 0.89,
+     "halo.mic": 0.89,
+     "vase1": 0.4,
+     "vase2": 0.4,
+     "vase3": 0.4,
+     "vase4": 0.4
+    }
+   },
+   "family": "menorah"
+  },
+  {
+   "id": "menorah-silver",
+   "name": "Menorah silver",
+   "es": "Menorá plateada",
+   "desc": "Cool white candles on blue and silver, with a faint twinkle on the frames. No gold.",
+   "descEs": "Velas de blanco frío sobre azul y plata, con un destello suave en los marcos. Sin dorado.",
+   "group": "wall",
+   "sw": [
+    "#1d4fe0",
+    "#e6eeff",
+    "#c0cce0",
+    "#1d4fe0"
+   ],
+   "bri": 100,
+   "tags": [
+    "approx"
+   ],
+   "param": {
+    "night": {
+     "min": 1,
+     "max": 8,
+     "auto": "hanukkah",
+     "tonight": 8
+    }
+   },
+   "pv": {
+    "z": {
+     "halo.guitar": [
+      "#c0cce0"
+     ],
+     "halo.drum": [
+      "#c0cce0"
+     ],
+     "halo.mic": [
+      "#c0cce0"
+     ],
+     "vase1": [
+      "#1d4fe0"
+     ],
+     "vase2": [
+      "#dfe8ff"
+     ],
+     "vase3": [
+      "#c0cce0"
+     ],
+     "vase4": [
+      "#1d4fe0"
+     ]
+    },
+    "pat": {
+     "halo.guitar": "solid",
+     "halo.drum": "solid",
+     "halo.mic": "solid",
+     "vase1": "solid",
+     "vase2": "solid",
+     "vase3": "solid",
+     "vase4": "solid"
+    },
+    "glint": "#e6eeff",
+    "anim": "still",
+    "lvl": {
+     "halo.guitar": 0.89,
+     "halo.drum": 0.89,
+     "halo.mic": 0.89,
+     "vase1": 0.4,
+     "vase2": 0.4,
+     "vase3": 0.4,
+     "vase4": 0.4
+    }
+   },
+   "family": "menorah"
   },
   {
    "id": "ocean-drift",
@@ -1161,7 +1391,8 @@
      "vase3": 0.63,
      "vase4": 0.63
     }
-   }
+   },
+   "family": null
   },
   {
    "id": "movie-night",
@@ -1208,7 +1439,8 @@
      "vase3": 0.27,
      "vase4": 0.27
     }
-   }
+   },
+   "family": null
   },
   {
    "id": "tv-glow",
@@ -1255,7 +1487,8 @@
      "vase3": 0.34,
      "vase4": 0.34
     }
-   }
+   },
+   "family": null
   },
   {
    "id": "dinner-party",
@@ -1320,7 +1553,8 @@
      "vase3": 0.69,
      "vase4": 0.69
     }
-   }
+   },
+   "family": null
   },
   {
    "id": "dance-party",
@@ -1391,7 +1625,8 @@
      "vase3": 0.89,
      "vase4": 0.89
     }
-   }
+   },
+   "family": null
   },
   {
    "id": "sunset",
@@ -1455,7 +1690,8 @@
      "vase3": 0.74,
      "vase4": 0.74
     }
-   }
+   },
+   "family": null
   },
   {
    "id": "game-day",
@@ -1519,7 +1755,8 @@
      "vase3": 0.79,
      "vase4": 0.79
     }
-   }
+   },
+   "family": null
   },
   {
    "id": "goodnight",
@@ -1566,7 +1803,8 @@
      "vase3": 0.2,
      "vase4": 0.2
     }
-   }
+   },
+   "family": null
   }
  ],
  "wall": {

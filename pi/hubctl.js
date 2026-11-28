@@ -68,7 +68,7 @@
  *   ./hub ambience reset             back to the defaults (no lights)
  *   ./hub moods                      plant wall moods: what is on, in one line (./hub ambiance too)
  *   ./hub moods list | set <id> [--bri 60] [--night 3] [--no-pair] [--dry-run] | off |
- *          bri <pct> [--id <id>] | event thunder [n] | probe |
+ *          bri <pct> [--id <id>] | night <1-8> | event thunder [n] | probe |
  *          tune <id> [--cycle 40] [--spans 2] [--gamma off] [--clear] | wall set <file|-> | wall reset
  *   ./hub lights [status]            music lights: on or off, palette, dials, what the engine does
  *   ./hub lights on|off              switch music lights on or off
@@ -1354,7 +1354,7 @@ async function ambienceCommand(args) {
 
 const MOODS_UPDATE = 'This server does not know Moods yet (it needs an update): run git pull, then restart the hub (hubup).';
 const MOODS_USE = 'Use one of: moods, moods list, moods set <id> [--bri 60] [--night 3] [--no-pair] [--dry-run], moods off, ' +
-  'moods bri <10-100> [--id <id>], moods event thunder [1-6], moods probe, moods tune <id> [--cycle 40] [--spans 2] [--gamma off] [--clear], ' +
+  'moods bri <10-100> [--id <id>], moods night <1-8>, moods event thunder [1-6], moods probe, moods tune <id> [--cycle 40] [--spans 2] [--gamma off] [--clear], ' +
   'moods wall set <file.json|->, moods wall reset. Run ./hub help for examples.';
 
 function moodsPath(p) {
@@ -1430,6 +1430,12 @@ function moodsBriText(r, pct) {
   if (r.dry) return moodsDryText(r);
   if (!r.applied) return 'Kept ' + pct + '% for that mood; it is used the next time it is set.';
   return 'Brightness ' + pct + '%.';
+}
+
+function moodsNightText(r, n) {
+  if (r.dry) return moodsDryText(r);
+  if (r.result === 'partial') return 'Night ' + n + ' is only partly on (the wall stopped answering part way).';
+  return 'Night ' + n + ' of Hanukkah on the Menorah.';
 }
 
 function moodsEventText(r, name) {
@@ -1516,6 +1522,15 @@ async function moodsCommand(args) {
     if (typeof a.opts.id === 'string') body.id = a.opts.id;
     const r = await call('POST', '/api/moods/bri', body);
     say(moodsBriText(r, pct));
+    return;
+  }
+  if (sub === 'night') {
+    const n = moodsNum(a.words[0], 'night', 1, 8, true);
+    const body = { night: n };
+    if (a.opts['dry-run']) body.dry = true;
+    const r = await call('POST', '/api/moods/night', body);
+    done(moodsNightText(r, n), r);
+    if (r.dry) say(JSON.stringify(r.plan, null, 1));
     return;
   }
   if (sub === 'event') {
@@ -1875,6 +1890,7 @@ const HELP = [
   '  ./hub moods list           the moods, with ids; ./hub moods set christmas --bri 60 (--no-pair, --night 3, --dry-run)',
   '  ./hub moods off            the wall back to how it was before the first mood',
   '  ./hub moods bri 40         brightness of the mood on now (10 to 100)',
+  '  ./hub moods night 3        Hanukkah night (1 to 8) for the Menorah mood on now',
   '  ./hub moods event thunder  a thunder cue (Rainforest storm); automatic thunder pauses 5 minutes',
   '  ./hub moods probe          read-only check of the wall: effects, palettes, power, segments',
   '  ./hub moods tune rainforest --cycle 65.5 --spans 1   the Pi-drawn drift (--gamma off, --clear)',
@@ -2290,6 +2306,7 @@ module.exports = {
   moodsSetText: moodsSetText,
   moodsOffText: moodsOffText,
   moodsBriText: moodsBriText,
+  moodsNightText: moodsNightText,
   moodsEventText: moodsEventText,
   moodsProbeLines: moodsProbeLines,
   moodsDryFailed: moodsDryFailed,

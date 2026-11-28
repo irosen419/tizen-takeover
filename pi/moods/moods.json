@@ -1,6 +1,6 @@
 {
   "v": 1,
-  "hanukkah": { "2026": "12-04" },
+  "hanukkah": {},
   "palettes": {
     "forest": [
       "006400", "006400", "556B2F", "006400", "008000", "228B22", "6B8E23", "008000", "2E8B57", "66CDAA",
@@ -629,6 +629,62 @@
       "needs": ["candles"],
       "fallback": null
     },
+    "h-menorah-glow": {
+      "for": "halo",
+      "name": "Menorah glow",
+      "es": "Menorá cálida",
+      "desc": "Steady gold candle bulbs over a soft amber glow.",
+      "descEs": "Velas doradas fijas sobre un brillo ámbar suave.",
+      "wled": {
+        "fx": "solid",
+        "menorah": {
+          "flame": { "fx": "solid", "col": ["#ffa53c"] },
+          "shamash": { "fx": "solid", "col": ["#ffcf73"] },
+          "base": { "fx": "solid", "col": ["#c85a00"], "briScale": 0.3, "briMin": 6 }
+        }
+      },
+      "pi": [
+        {
+          "kind": "pixels",
+          "from": "menorah",
+          "base": "#c85a00",
+          "baseLevel": 0.3,
+          "flame": ["#ffa53c", "#ffa53c"],
+          "shamash": ["#ffcf73", "#ffcf73"]
+        }
+      ],
+      "pv": { "base": "#c85a00", "anim": "still", "glint": "#ffa53c", "sw": ["#c85a00", "#ffa53c", "#c85a00"] },
+      "needs": ["candles"],
+      "fallback": null
+    },
+    "h-menorah-silver": {
+      "for": "halo",
+      "name": "Menorah silver",
+      "es": "Menorá plateada",
+      "desc": "Cool white candle bulbs over blue with faint white twinkles.",
+      "descEs": "Velas de blanco frío sobre azul con destellos blancos suaves.",
+      "wled": {
+        "fx": "twinklefox",
+        "menorah": {
+          "flame": { "fx": "candle", "sx": 80, "ix": 90, "col": ["#e6eeff", "#5a6e9a"] },
+          "shamash": { "fx": "solid", "col": ["#ffffff"] },
+          "base": { "fx": "twinklefox", "sx": 60, "ix": 120, "pal": 3, "col": ["#c0cce0", "#1440c8"], "briScale": 0.35, "briMin": 6 }
+        }
+      },
+      "pi": [
+        {
+          "kind": "pixels",
+          "from": "menorah",
+          "base": "#1440c8",
+          "baseLevel": 0.35,
+          "flame": ["#8a9ac0", "#e6eeff"],
+          "shamash": ["#ffffff", "#ffffff"]
+        }
+      ],
+      "pv": { "base": "#1440c8", "anim": "twinkle", "glint": "#e6eeff", "sw": ["#1440c8", "#e6eeff", "#c0cce0"] },
+      "needs": ["candles"],
+      "fallback": null
+    },
     "h-check": {
       "for": "halo",
       "hidden": true,
@@ -1065,6 +1121,7 @@
       "wled": null,
       "render": { "type": "pi-drawn", "engine": "mood", "fps": 30, "maxMa": 800 },
       "needs": { "mic": false, "sides": false, "candles": true, "song": null },
+      "family": "menorah",
       "param": { "night": { "min": 1, "max": 8, "auto": "hanukkah" } },
       "govee": {
         "look": {
@@ -1076,8 +1133,90 @@
       "ha": { "expose": true, "icon": "mdi:candle" }
     },
     {
-      "id": "ocean-drift",
+      "id": "menorah-glow",
       "n": 15,
+      "name": "Menorah glow",
+      "es": "Menorá cálida",
+      "desc": "Steady gold candles, a soft amber glow on the frames, a calm blue wall. Pick the night.",
+      "descEs": "Velas doradas fijas, un brillo ámbar suave en los marcos y una pared azul tranquila. Elige la noche.",
+      "group": "wall",
+      "sw": ["#1d4fe0", "#ffa53c", "#c85a00", "#1d4fe0"],
+      "bri": 100,
+      "wash": null,
+      "vases": { "design": "v-static", "c": ["#1d4fe0", "#1d4fe0", "#1d4fe0", "#1d4fe0"], "bri": 40, "sx": 128 },
+      "halos": { "bri": 200, "guitar": "h-menorah-glow", "drum": "h-menorah-glow", "mic": "h-menorah-glow" },
+      "wled": null,
+      "render": { "type": "wled-effects" },
+      "needs": { "mic": false, "sides": false, "candles": true, "song": null },
+      "family": "menorah",
+      "param": { "night": { "min": 1, "max": 8, "auto": "hanukkah" } },
+      "govee": {
+        "look": {
+          "lamp": { "brightness": 30, "color": [255, 150, 0] },
+          "bars": { "brightness": 25, "color": [255, 110, 20] }
+        }
+      },
+      "sound": null,
+      "ha": { "expose": true, "icon": "mdi:candle" }
+    },
+    {
+      "id": "menorah-lighting",
+      "n": 16,
+      "name": "Menorah lighting",
+      "es": "Encendido de la Menorá",
+      "desc": "The shamash first, then tonight's candles one by one from the right, then they flicker.",
+      "descEs": "Primero el shamash, luego las velas de esta noche una a una desde la derecha, y después parpadean.",
+      "group": "wall",
+      "sw": ["#1d4fe0", "#ffc45a", "#ff9329", "#1d4fe0"],
+      "bri": 100,
+      "wash": null,
+      "vases": { "design": "v-static", "c": ["#1d4fe0", "#dfe8ff", "#dfe8ff", "#1d4fe0"], "bri": 40, "sx": 128 },
+      "halos": { "bri": 200, "guitar": "h-menorah", "drum": "h-menorah", "mic": "h-menorah" },
+      "wled": null,
+      "render": { "type": "wled-effects" },
+      "needs": { "mic": false, "sides": false, "candles": true, "song": null },
+      "family": "menorah",
+      "param": { "night": { "min": 1, "max": 8, "auto": "hanukkah" } },
+      "sequence": { "kind": "light-candles", "stepSeconds": 4 },
+      "govee": {
+        "look": {
+          "lamp": { "brightness": 30, "color": [255, 150, 0] },
+          "bars": { "brightness": 30, "color": [20, 60, 255] }
+        }
+      },
+      "sound": null,
+      "ha": { "expose": true, "icon": "mdi:candle" }
+    },
+    {
+      "id": "menorah-silver",
+      "n": 17,
+      "name": "Menorah silver",
+      "es": "Menorá plateada",
+      "desc": "Cool white candles on blue and silver, with a faint twinkle on the frames. No gold.",
+      "descEs": "Velas de blanco frío sobre azul y plata, con un destello suave en los marcos. Sin dorado.",
+      "group": "wall",
+      "sw": ["#1d4fe0", "#e6eeff", "#c0cce0", "#1d4fe0"],
+      "bri": 100,
+      "wash": null,
+      "vases": { "design": "v-static", "c": ["#1d4fe0", "#dfe8ff", "#c0cce0", "#1d4fe0"], "bri": 40, "sx": 128 },
+      "halos": { "bri": 200, "guitar": "h-menorah-silver", "drum": "h-menorah-silver", "mic": "h-menorah-silver" },
+      "wled": null,
+      "render": { "type": "wled-effects" },
+      "needs": { "mic": false, "sides": false, "candles": true, "song": null },
+      "family": "menorah",
+      "param": { "night": { "min": 1, "max": 8, "auto": "hanukkah" } },
+      "govee": {
+        "look": {
+          "lamp": { "brightness": 30, "color": [200, 215, 255] },
+          "bars": { "brightness": 30, "color": [20, 60, 255] }
+        }
+      },
+      "sound": null,
+      "ha": { "expose": true, "icon": "mdi:star-david" }
+    },
+    {
+      "id": "ocean-drift",
+      "n": 18,
       "name": "Ocean drift",
       "es": "Marea lenta",
       "desc": "Deep blue and aqua, slow tide.",
@@ -1104,7 +1243,7 @@
     },
     {
       "id": "movie-night",
-      "n": 16,
+      "n": 19,
       "name": "Movie night",
       "es": "Noche de cine",
       "desc": "Dim amber so the screen wins.",
@@ -1130,7 +1269,7 @@
     },
     {
       "id": "tv-glow",
-      "n": 17,
+      "n": 20,
       "name": "TV glow",
       "es": "Brillo de tele",
       "desc": "Soft cool blue, easy on the eyes.",
@@ -1156,7 +1295,7 @@
     },
     {
       "id": "dinner-party",
-      "n": 18,
+      "n": 21,
       "name": "Dinner party",
       "es": "Cena con amigos",
       "desc": "Warm candle flicker for guests.",
@@ -1182,7 +1321,7 @@
     },
     {
       "id": "dance-party",
-      "n": 19,
+      "n": 22,
       "name": "Dance party",
       "es": "Fiesta de baile",
       "desc": "Full color cycle, bright.",
@@ -1209,7 +1348,7 @@
     },
     {
       "id": "sunset",
-      "n": 20,
+      "n": 23,
       "name": "Sunset",
       "es": "Atardecer",
       "desc": "Gold to magenta across the wall.",
@@ -1235,7 +1374,7 @@
     },
     {
       "id": "game-day",
-      "n": 21,
+      "n": 24,
       "name": "Game day",
       "es": "Día de partido",
       "desc": "Blue and silver, steady.",
@@ -1261,7 +1400,7 @@
     },
     {
       "id": "goodnight",
-      "n": 22,
+      "n": 25,
       "name": "Goodnight",
       "es": "Buenas noches",
       "desc": "Deep red, barely breathing.",
@@ -1287,7 +1426,7 @@
     },
     {
       "id": "check",
-      "n": 23,
+      "n": 26,
       "hidden": true,
       "name": "Wall check",
       "es": "Prueba de la pared",

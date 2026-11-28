@@ -47,6 +47,7 @@
       var night = m.param && m.param.night && typeof m.param.night === 'object' ? m.param.night : null;
       out.push({ id: m.id, name: str(m.name, 48) || m.id, es: str(m.es, 60), desc: str(m.desc, 140), descEs: str(m.descEs, 170),
         group: m.group === 'vases' ? 'vases' : 'wall', sw: sw, tags: tags, bri: typeof m.bri === 'number' ? m.bri : 100,
+        family: typeof m.family === 'string' && /^[a-z0-9-]{1,40}$/.test(m.family) ? m.family : '',
         night: night ? { min: Math.max(1, night.min | 0 || 1), max: Math.min(8, night.max | 0 || 8), tonight: night.tonight | 0 || 0 } : null,
         pv: m.pv && typeof m.pv === 'object' ? m.pv : null });
     }
@@ -257,6 +258,11 @@
         }
       } else {
         el('span', 'md-sw-dot is-dark', top);
+      }
+      var head = m && m.family ? find(moodsOf(d), m.family) : null;
+      if (head) {
+        el('span', 'md-fam', top, T('family', '{name} family', { name: nameOf(head) }));
+        b.className += ' is-fam';
       }
       el('span', 'md-card-name', inner, nameOf(m));
       el('span', 'md-card-desc', inner, descOf(m));

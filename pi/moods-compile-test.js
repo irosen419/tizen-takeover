@@ -57,14 +57,17 @@ function goldenCases() {
   const out = ALL.map((m) => ({ file: m.id + '.json', mood: m, ctx: ctx0() }));
   out.push({ file: 'menorah-night-1.json', mood: mood('menorah'), ctx: ctx0({ night: 1 }) });
   out.push({ file: 'menorah-night-8.json', mood: mood('menorah'), ctx: ctx0({ night: 8 }) });
+  ['menorah-glow', 'menorah-lighting', 'menorah-silver'].forEach((id) => [1, 8].forEach((n) => {
+    out.push({ file: id + '-night-' + n + '.json', mood: mood(id), ctx: ctx0({ night: n }) });
+  }));
   return out;
 }
 
-check('golden WLED bodies: 22 moods, Menorah nights 1 and 8, and the check mood', () => {
+check('golden WLED bodies: 25 moods, nights 1 and 8 of the four Menorah moods, and the check mood', () => {
   const cases = goldenCases();
-  assert.strictEqual(VISIBLE.length, 22);
+  assert.strictEqual(VISIBLE.length, 25);
   assert.ok(cases.some((c) => c.file === 'check.json'));
-  assert.strictEqual(cases.length, 25);
+  assert.strictEqual(cases.length, 26 + 2 + 6);
   if (UPDATE && !fs.existsSync(FIX)) fs.mkdirSync(FIX, { recursive: true });
   cases.forEach((c) => {
     const got = W.compileWled(c.mood, c.ctx);
@@ -328,19 +331,88 @@ check('candles: Menorah nights, the shamash, and the "candles" tag', () => {
   assert.strictEqual(sh[0].stop, wall.menorah.shamash[1] + 1);
   assert.deepStrictEqual(W.compileWled(m, ctx0()).bodies, n8.bodies, 'no night given: all eight');
   for (let n = 1; n <= 8; n++) assert.deepStrictEqual(W.checkState(W.compileWled(m, ctx0({ night: n })).bodies[0], wall), []);
-  // The night from the Hanukkah table, the date given as numbers.
+  // The night from the Hebrew calendar, the date given as numbers.
   assert.deepStrictEqual(W.compileWled(m, ctx0({ date: { y: 2026, m: 12, d: 6 } })).bodies, W.compileWled(m, ctx0({ night: 3 })).bodies);
 });
 
-check('nightFor: the 2026 dates given as numbers', () => {
-  const nf = (m, d) => catalogLib.nightFor({ y: 2026, m, d }, catalog);
-  assert.strictEqual(nf(12, 3), null);
-  assert.strictEqual(nf(12, 4), 1);
-  assert.strictEqual(nf(12, 5), 2);
-  assert.strictEqual(nf(12, 11), 8);
-  assert.strictEqual(nf(12, 12), null);
-  assert.strictEqual(nf(11, 28), null);
-  assert.strictEqual(catalogLib.nightFor({ y: 2027, m: 12, d: 4 }, catalog), null, 'no 2027 row yet');
+check('nightFor: computed from the Hebrew calendar (no year table), dates given as numbers', () => {
+  const nf = (y, m, d) => catalogLib.nightFor({ y, m, d }, catalog);
+  assert.deepStrictEqual(catalog.hanukkah, {}, 'no year table: the dates are computed');
+  // 2026: 25 Kislev is 12-05, so night 1 is the evening of 12-04 and night 8 of 12-11.
+  assert.strictEqual(nf(2026, 12, 3), null);
+  assert.strictEqual(nf(2026, 12, 4), 1);
+  assert.strictEqual(nf(2026, 12, 5), 2);
+  assert.strictEqual(nf(2026, 12, 7), 4);
+  assert.strictEqual(nf(2026, 12, 11), 8);
+  assert.strictEqual(nf(2026, 12, 12), null);
+  assert.strictEqual(nf(2026, 11, 28), null);
+  // Later years, worked out (25 Kislev 2027-12-25, 2028-12-13, 2029-12-02).
+  assert.strictEqual(nf(2027, 12, 24), 1);
+  assert.strictEqual(nf(2027, 12, 31), 8);
+  assert.strictEqual(nf(2028, 1, 1), null);
+  assert.strictEqual(nf(2028, 12, 12), 1);
+  assert.strictEqual(nf(2029, 12, 1), 1);
+  // Across New Year: 2024's Hanukkah (25 Kislev 2024-12-26) ends on 2025-01-01.
+  assert.strictEqual(nf(2024, 12, 25), 1);
+  assert.strictEqual(nf(2024, 12, 31), 7);
+  assert.strictEqual(nf(2025, 1, 1), 8);
+  assert.strictEqual(nf(2025, 1, 2), null);
+  // Out of season, and bad dates.
+  assert.strictEqual(nf(2026, 6, 15), null);
+  assert.strictEqual(nf(2026, 13, 1), null);
+  assert.strictEqual(catalogLib.nightFor({ y: 2026, m: 12 }, catalog), null);
+  // A year table entry still overrides the computed first evening.
+  assert.strictEqual(catalogLib.nightFor({ y: 2026, m: 12, d: 5 }, { hanukkah: { '2026': '12-05' } }), 1);
+  // Out of season Menorah with no night lights all eight.
+  assert.deepStrictEqual(W.compileWled(mood('menorah'), ctx0({ date: { y: 2026, m: 7, d: 1 } })).bodies, W.compileWled(mood('menorah'), ctx0({ night: 8 })).bodies);
+});
+
+check('Hebrew calendar: known dates, round trips over many years (leap years too), month lengths', () => {
+  const H = require('./moods/hebrew');
+  const g = (y, m, d) => ({ y, m, d });
+  const toH = (x) => H.hebrewFromFixed(H.fixedFromGregorian(x));
+  assert.deepStrictEqual(toH(g(2026, 9, 12)), { y: 5787, m: H.TISHRI, d: 1 }, 'Rosh Hashanah 5787');
+  assert.deepStrictEqual(toH(g(2026, 4, 2)), { y: 5786, m: H.NISAN, d: 15 }, 'Pesach 5786');
+  assert.deepStrictEqual(toH(g(2024, 3, 24)), { y: 5784, m: H.ADAR2, d: 14 }, 'Purim 5784 (a leap year, Adar II)');
+  assert.deepStrictEqual(toH(g(2023, 9, 16)), { y: 5784, m: H.TISHRI, d: 1 }, 'Rosh Hashanah 5784');
+  assert.ok(H.isHebrewLeap(5784) && !H.isHebrewLeap(5785) && H.isHebrewLeap(5787));
+  [[2024, 12, 26], [2025, 12, 15], [2026, 12, 5], [2027, 12, 25], [2028, 12, 13], [2029, 12, 2], [2030, 12, 21]].forEach(([y, m, d]) => {
+    assert.deepStrictEqual(H.kislev25(y), g(y, m, d), '25 Kislev in ' + y);
+    assert.deepStrictEqual(toH(g(y, m, d)), { y: y + 3761, m: H.KISLEV, d: 25 });
+  });
+  // Every day from 2020 to 2040 goes there and back, and days follow each other.
+  let prev = null;
+  for (let n = H.fixedFromGregorian(g(2020, 1, 1)); n <= H.fixedFromGregorian(g(2040, 12, 31)); n++) {
+    const greg = H.gregorianFromFixed(n);
+    assert.strictEqual(H.fixedFromGregorian(greg), n);
+    const heb = H.hebrewFromFixed(n);
+    assert.strictEqual(H.fixedFromHebrew(heb), n, JSON.stringify(heb));
+    assert.ok(heb.d >= 1 && heb.d <= H.lastDayOfMonth(heb.m, heb.y));
+    if (prev && heb.d !== 1) assert.strictEqual(heb.d, prev.d + 1);
+    prev = heb;
+  }
+  // Year lengths are always one of the six allowed.
+  for (let y = 5780; y <= 5800; y++) assert.ok([353, 354, 355, 383, 384, 385].indexOf(H.daysInYear(y)) >= 0, y + ': ' + H.daysInYear(y));
+});
+
+check('Menorah lighting: each step lights the shamash, then 1, 2, ... of tonight\'s candles from the right; the last step is the full mood', () => {
+  const m = mood('menorah-lighting');
+  const litBulbs = (body) => body.seg.filter((s) => s.stop && s.start !== undefined && s.stop - s.start === 1 && s.on !== false).map((s) => s.start);
+  const full = (night) => W.compileWled(m, ctx0({ night })).bodies[0];
+  const levels = (body) => body.seg.filter((s) => s.stop).map((s) => [s.id, s.bri]);
+  const sh = wall.menorah.shamash.slice().sort((a, b) => a - b);
+  for (let night = 1; night <= 8; night++) {
+    for (let k = 0; k <= night; k++) {
+      const b = W.compileWled(m, ctx0({ night, lit: k })).bodies[0];
+      assert.deepStrictEqual(W.checkState(b, wall), []);
+      const candles = litBulbs(b).filter((x) => sh.indexOf(x) < 0 && wall.menorah.candles.indexOf(x) >= 0);
+      assert.deepStrictEqual(candles.sort((p, q) => p - q), wall.menorah.candles.slice(0, k).sort((p, q) => p - q), 'night ' + night + ' step ' + k);
+      assert.ok(W.budgetMa(b, ctx0()) <= wall.power.budgetMa + 0.5);
+    }
+    for (let k = 0; k <= night; k++) assert.deepStrictEqual(levels(W.compileWled(m, ctx0({ night, lit: k })).bodies[0]), levels(full(night)), 'the same levels every step: the wall never breathes');
+    assert.deepStrictEqual(W.compileWled(m, ctx0({ night, lit: night })).bodies, W.compileWled(m, ctx0({ night })).bodies);
+    assert.deepStrictEqual(W.compileWled(m, ctx0({ night, lit: 99 })).bodies, W.compileWled(m, ctx0({ night })).bodies, 'never more than tonight');
+  }
 });
 
 check('effects and palettes are resolved by name when the probe moved an id', () => {

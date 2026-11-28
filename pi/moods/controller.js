@@ -8,7 +8,7 @@
  *   createController({ env, dataDir, log, now, request, engine, lights, wledSeen,
  *                      timers, rng, put, current, today, timeoutMs })
  *     -> { start (-> the resource, to hold without a push), close, refresh, status, nowFlat, list, set(id, opts), off(opts),
- *          bri(pct, id, opts), event(name, n, opts), probe(opts), tune(id, t), wall(override),
+ *          bri(pct, id, opts), night(n, opts) (the Menorah mood on now), event(name, n, opts), probe(opts), tune(id, t), wall(override),
  *          looks, screenAllowed, screenSet(body), command(data), http(method, sub, body),
  *          resource, debug }
  *
@@ -27,6 +27,10 @@
  *   presetSettleMs, presetPollMs  after a body that selects a preset (ps), wait
  *             presetSettleMs (700), then read /json/state every presetPollMs (200)
  *             until it reports that preset (at most about 2 s), before the next body
+ *
+ * Menorah lighting (mood.sequence light-candles): the set sends the shamash
+ * alone, then the director lights tonight's candles one by one, right to left,
+ * every stepSeconds (at least 3 s), and they stay lit with their flicker.
  *
  * Passive: nothing is sent to WLED until a person sets a mood or runs a probe.
  * The first mood takes a snapshot of /json/state; Off puts it back
@@ -55,6 +59,7 @@ const ENGINE_LEAD_MS = 300;
 const PRESET_SETTLE_MS = 700;
 const PRESET_POLL_MS = 200;
 const PRESET_WAIT_MAX_MS = 2000;
+const LIGHT_STEP_MIN_MS = 3000; // Menorah lighting: never a candle faster than this
 // WLED's colour gamma that the power estimate and forest-render assume.
 const GAMMA = 2.8;
 const BRI_MIN = 10;
@@ -376,6 +381,19 @@ function createController(opts) {
     return m;
   }
 
+  // Menorah lighting's steps (mood.sequence light-candles): step k is tonight's
+  // full layout with the first k candles lit (k = 0: the shamash alone), so the
+  // power scale never changes between steps. null for every other mood.
+  function lightingOf(mood, ctx) {
+    const q = mood.sequence;
+    if (!q || q.kind !== 'light-candles' || !mood.param || !mood.param.night) return null;
+    const night = W.nightOf(mood, ctx);
+    if (!Number.isInteger(night) || night < 1) return null;
+    const steps = [];
+    for (let k = 0; k <= night; k++) steps.push(W.compileWled(mood, Object.assign({}, ctx, { lit: k })).bodies);
+    return { stepMs: Math.max(LIGHT_STEP_MIN_MS, Math.round(q.stepSeconds * 1000)), steps };
+  }
+
   function checksOf(bodies) {
     let out = [];
     bodies.forEach((b) => { out = out.concat(W.checkState(b, wallMap)); });
@@ -483,6 +501,36 @@ function createController(opts) {
     });
   }
 
+  // Menorah lighting: the candles come on one step at a time (never faster than
+  // LIGHT_STEP_MIN_MS), through the queue. Off, close, another set or a night
+  // step end it (stopDirector). A brightness change since the set is kept:
+  // each step sends the master brightness on now.
+  function startLighting(mood, light) {
+    const gen = dirGen;
+    let k = 1;
+    const next = () => {
+      if (k >= light.steps.length) return;
+      const h = later(() => {
+        dirHandles.delete(h);
+        if (closed || gen !== dirGen || !st.current || st.current.id !== mood.id) return;
+        queue(() => {
+          if (closed || gen !== dirGen) return null;
+          const master = st.current && isByte(st.current.master) ? st.current.master : null;
+          const bodies = light.steps[k].map((b) => (master !== null && isByte(b.bri) ? Object.assign({}, b, { bri: master }) : b));
+          return sendAll(bodies);
+        }).then((r) => {
+          if (!r) return;
+          if (r.n < light.steps[k].length) { log('moods: the wall did not take a candle, lighting stopped'); return; }
+          k += 1;
+          if (k >= light.steps.length) log('moods: all candles lit');
+          if (gen === dirGen && !closed) next();
+        }, () => { log('moods: a candle could not be sent, lighting stopped'); });
+      }, light.stepMs);
+      dirHandles.add(h);
+    };
+    next();
+  }
+
   // One event: to the renderer when it runs, else the effects form to WLED.
   async function fire(mood, name, n, dry) {
     if (engineBusy() && engine.status().running) {
@@ -572,7 +620,7 @@ function createController(opts) {
       if (param && param.night) param.night.tonight = W.nightOf(m, ctx); // tonight's night (8 outside Hanukkah)
       return {
         id: m.id, name: m.name, es: m.es, desc: m.desc, descEs: m.descEs, group: m.group, sw: (m.sw || []).slice(0, 4),
-        bri: m.bri, tags: tagsOf(m, comp), param, pv
+        bri: m.bri, tags: tagsOf(m, comp), param, pv, family: m.family || null
       };
     });
     return listCache;
@@ -644,7 +692,10 @@ function createController(opts) {
     if (night === undefined && mood.param && mood.param.night && st.current && st.current.id === mood.id && Number.isInteger(st.current.night)) night = st.current.night;
     const ctx = ctxFor(mood, { briPct: pct, night });
     const comp = W.compileWled(mood, ctx);
-    const checks = checksOf(comp.bodies);
+    const light = lightingOf(mood, ctx);
+    const first = light ? light.steps[0] : comp.bodies;
+    let checks = checksOf(comp.bodies);
+    if (light) light.steps.forEach((b) => { checks = checks.concat(checksOf(b)); });
     const plan = mood.render && mood.render.type === 'pi-drawn' ? R.compileRender(mood, ctx) : null;
     const can = engineFor(plan) ? engine.can(plan) : null;
     const tune = st.tune[mood.id] || {};
@@ -665,7 +716,8 @@ function createController(opts) {
       return {
         ok: checks.length === 0, dry: true,
         plan: {
-          wled: comp.bodies.map((b) => ({ method: 'POST', path: '/json/state', body: b })),
+          wled: first.map((b) => ({ method: 'POST', path: '/json/state', body: b })),
+          sequence: light ? { stepMs: light.stepMs, steps: light.steps.length - 1 } : null,
           reads: st.snapshot ? [] : [{ method: 'GET', path: '/json/state' }],
           govee: govee.word === 'set' ? { look: govee.look } : govee.word === 'music' ? { skip: 'music' } : null,
           engine: can ? (can.ok ? { kind: engine.kind, args: engine.argsFor(plan, tune), env: ['WLED_HOST'] } : { kind: engine.kind, refused: can.why }) : null,
@@ -689,10 +741,10 @@ function createController(opts) {
     }
     await stopActive();
     alive();
-    const sent = await sendAll(comp.bodies);
+    const sent = await sendAll(first);
     alive();
     if (sent.n === 0) throw wallFailed(sent.why, 'Nothing changed.');
-    const result = sent.n === comp.bodies.length ? 'ok' : 'partial';
+    const result = sent.n === first.length ? 'ok' : 'partial';
 
     let gWord = govee.word;
     if (gWord === 'set') {
@@ -739,11 +791,13 @@ function createController(opts) {
     const seen = wledSeen();
     seenAtSet = seen ? JSON.stringify(seen) : null;
     startDirector(mood);
+    if (light && result === 'ok') startLighting(mood, light);
     save();
     push();
-    log('moods: mood set (' + sent.n + ' of ' + plural(comp.bodies.length, 'body') + ' sent, ' + (pathWord === 'pi-drawn' ? 'Pi-drawn' : 'effects form') + ')');
+    log('moods: mood set (' + sent.n + ' of ' + plural(first.length, 'body') + ' sent, ' + (pathWord === 'pi-drawn' ? 'Pi-drawn' : 'effects form') + ')');
     const out = { ok: true, result, now: nowOf(), budget: comp.budget, approx: comp.approx, govee: gWord };
     if (engineOut) out.engine = engineOut;
+    if (light) out.sequence = { stepMs: light.stepMs, steps: light.steps.length - 1 };
     if (engineOut && !engineOut.ok) out.message = 'The Pi-drawn form did not start (' + engineOut.why + '); the wall plays the effects form.';
     return out;
   }
@@ -862,6 +916,21 @@ function createController(opts) {
     save();
     push();
     return { ok: true, result: cur ? 'ok' : 'saved', applied: !!cur, now: nowOf(), govee: word };
+  }
+
+  // Hanukkah night for the Menorah mood on now ({ night } alone: Home
+  // Assistant's Night buttons, ./hub moods night, the mailbox): sends that mood
+  // again with the night. Refused when no Menorah mood is on.
+  async function doNight(n, opt) {
+    needWall();
+    const cur = st.current;
+    const mood = cur ? C.moodById(catalog, cur.id) : null;
+    if (!mood || !mood.param || !mood.param.night) throw err(409, 'no Menorah mood is on; set one first (the night goes with a Menorah mood)');
+    const p = mood.param.night;
+    if (!Number.isInteger(n) || n < p.min || n > p.max) throw bad('"night" must be a whole number from ' + p.min + ' to ' + p.max);
+    const x = { night: n };
+    if (opt && opt.dry === true) x.dry = true;
+    return doSet(mood.id, x);
   }
 
   async function doEvent(name, n, opt) {
@@ -1116,7 +1185,8 @@ function createController(opts) {
   }
 
   // The command { type: "mood", data } from POST /api/command (Home Assistant):
-  // { id }, { id: "off" }, { bri } (the mood on now), { event, n? }; pair, night, bri with an id.
+  // { id }, { id: "off" }, { bri } or { night } (the mood on now; night: a Menorah
+  // mood only), { event, n? }; pair, night, bri with an id.
   function command(data) {
     const d = isObj(data) ? data : {};
     return answer(() => {
@@ -1127,8 +1197,12 @@ function createController(opts) {
         ['bri', 'night', 'pair'].forEach((k) => { if (d[k] !== undefined) x[k] = d[k]; });
         return set(d.id, x);
       }
+      if (d.night !== undefined) {
+        if (Object.keys(d).some((k) => k !== 'night' && d[k] !== undefined)) throw bad('without an id, night goes alone ({ "night": 3 })');
+        return night(d.night);
+      }
       if (d.bri !== undefined) return bri(d.bri);
-      throw bad('the mood command needs an id, bri or event');
+      throw bad('the mood command needs an id, bri, night or event');
     });
   }
 
@@ -1142,6 +1216,7 @@ function createController(opts) {
     if (sub === '/moods/set') return answer(() => set(b.id, opt(['bri', 'night', 'pair', 'dry'])));
     if (sub === '/moods/off') return answer(() => off(opt(['dry'])));
     if (sub === '/moods/bri') return answer(() => bri(b.pct, b.id, opt(['dry'])));
+    if (sub === '/moods/night') return answer(() => night(b.night, opt(['dry'])));
     if (sub === '/moods/event') return answer(() => event(b.name, b.n, Object.assign({ outside: true }, opt(['dry']))));
     if (sub === '/moods/probe') return answer(() => probe(opt(['dry'])), (r) => (r.dry ? 'dry run' : 'read ' + r.read + ' of ' + r.of));
     if (sub === '/moods/tune') return answer(() => tune(b.id, b), (r) => (r.dry ? 'dry run' : 'saved'));
@@ -1152,6 +1227,7 @@ function createController(opts) {
   function set(id, x) { return queue(() => doSet(id, x)); }
   function off(x) { return queue(() => doOff(x)); }
   function bri(pct, id, x) { return queue(() => doBri(pct, id, x)); }
+  function night(n, x) { return queue(() => doNight(n, x)); }
   function event(name, n, x) { return queue(() => doEvent(name, n, x)); }
   function probe(x) { return queue(() => doProbe(x)); }
   function tune(id, t) { return queue(() => doTune(id, t)); }
@@ -1185,7 +1261,7 @@ function createController(opts) {
   }
 
   return {
-    start, close, refresh, status, nowFlat, list, set, off, bri, event, probe, tune, wall, looks,
+    start, close, refresh, status, nowFlat, list, set, off, bri, night, event, probe, tune, wall, looks,
     screenAllowed, screenSet, command, http: httpCall,
     resource: build, engine: () => engine,
     debug: () => ({ director: dirHandles.size, ups: upHandles.size, pausedUntil, snapshot: copy(st.snapshot), state: copy(st) })

@@ -118,10 +118,9 @@ function previewOf(mood, ctx) {
   out.anim = anims[0] || 'still';
   // A twinkling design's glint first (the drawing's glint dots), else any.
   let glint = firstStr(glints.filter((g) => g.anim === 'twinkle').map((g) => g.c)) || firstStr(glints.map((g) => g.c));
-  if (mood.halos && C.PAINTINGS.some((p) => { const d = C.designById(ctx.catalog, mood.halos[p]); return d && d.wled.menorah; })) {
-    const d = C.designById(ctx.catalog, 'h-menorah');
-    glint = d.pv.glint || glint;
-  }
+  // A Menorah design: its own candle colour is the glint (gold, or cool white for silver).
+  const menorahId = mood.halos ? C.PAINTINGS.map((p) => mood.halos[p]).filter((id) => { const d = C.designById(ctx.catalog, id); return d && d.wled.menorah; })[0] : null;
+  if (menorahId) glint = C.designById(ctx.catalog, menorahId).pv.glint || glint;
   if (!glint && x.candles) glint = lower(x.candles);
   if (out.anim === 'twinkle' && !glint) {
     const all = [].concat.apply([], Object.keys(out.z).map((k) => out.z[k]));

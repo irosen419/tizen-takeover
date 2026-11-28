@@ -24,6 +24,8 @@
  *             (the snapshot's bri when it was taken on that preset)
  *   segBri    { segmentId: bri } for eventBodies on a preset mood (default 255)
  *   sides     "force" = one segment per frame side even while wall.sides is unsure
+ *   lit       Menorah moods: how many of tonight's candles are lit (0 to night; the
+ *             lighting-up sequence's steps, 0 = the shamash alone); default all
  *
  * Body layout (the artifact's allSegs()): segments 0-3 vases, 4-15 halos (one
  * per frame, or one per side), 16-31 extras (Menorah candles, the check mood's
@@ -510,6 +512,12 @@ function compileWled(mood, ctx) {
   const fit = fitBudget(segs, ctx, mood.hidden ? B : 255);
   const byId = {};
   segs.forEach((s) => { delete s._fx; byId[s.id] = s; });
+  // The lighting-up sequence (ctx.lit): tonight's layout and power scale, with the
+  // candles not lit yet switched off, so each step only lights more candles.
+  if (Number.isInteger(ctx.lit) && night != null && halo.length && mood.param && mood.param.night) {
+    const unlit = C.menorahBulbs(ctx.wall, night).lit.slice(Math.max(0, ctx.lit));
+    segs.forEach((s) => { if (s.stop - s.start === 1 && unlit.indexOf(s.start) >= 0) s.on = false; });
+  }
   const seg = [];
   for (let id = 0; id <= MAX_ID; id++) seg.push(byId[id] || { id, stop: 0 });
   const body = { on: true, bri: B, transition: TRANSITION, seg };

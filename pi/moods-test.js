@@ -152,20 +152,23 @@ async function main() {
     assert.strictEqual(st.ok, true);
     assert.strictEqual(st.configured, true);
     assert.strictEqual(st.now.id, 'off');
-    assert.strictEqual(st.moods.length, 22);
+    assert.strictEqual(st.moods.length, 25);
     const live = (await scr('GET', '/live/state')).body.resources.moods.data;
     assert.strictEqual(live.state, 'ok');
-    assert.strictEqual(live.moods.length, 22);
+    assert.strictEqual(live.moods.length, 25);
     assert.ok(!live.moods.some((m) => m.id === 'check'), 'the hidden check mood is not on the rail');
     assert.deepStrictEqual(Object.keys(live).sort(), ['last', 'moods', 'now', 'problem', 'state', 'wall']);
-    assert.deepStrictEqual(Object.keys(live.moods[0]).sort(), ['bri', 'desc', 'descEs', 'es', 'group', 'id', 'name', 'param', 'pv', 'sw', 'tags']);
+    assert.deepStrictEqual(Object.keys(live.moods[0]).sort(), ['bri', 'desc', 'descEs', 'es', 'family', 'group', 'id', 'name', 'param', 'pv', 'sw', 'tags']);
     assert.deepStrictEqual(Object.keys(live.wall).sort(), ['geometry', 'leds', 'menorah', 'zones']);
     assert.ok(live.moods.find((m) => m.id === 'rainforest-storm').tags.indexOf('pi') >= 0, 'the forest moods can be drawn by the (fake) engine');
     assert.ok(live.moods.find((m) => m.id === 'santa').tags.indexOf('mic') >= 0);
     assert.ok(live.moods.find((m) => m.id === 'carol-of-the-bells').tags.indexOf('song') >= 0);
     assert.ok(live.moods.find((m) => m.id === 'menorah').param.night);
+    assert.deepStrictEqual(live.moods.filter((m) => m.family === 'menorah').map((m) => m.id), ['menorah', 'menorah-glow', 'menorah-lighting', 'menorah-silver'], 'the Menorah family, together on the rail');
+    live.moods.filter((m) => m.family === 'menorah').forEach((m) => assert.strictEqual(m.param.night.tonight, 3, m.id + ': tonight\'s night'));
+    assert.strictEqual(live.moods.find((m) => m.id === 'christmas').family, null);
     const touch = (await scr('GET', '/touch/state')).body;
-    assert.strictEqual(touch.moods.data.moods.length, 22);
+    assert.strictEqual(touch.moods.data.moods.length, 25);
     assert.ok(Number.isInteger(touch.moods.rev));
     assert.strictEqual(wall.calls.length, 0);
   });
@@ -559,11 +562,11 @@ async function main() {
     assert.ok(hubctl.WIDGETS.indexOf('moods') >= 0);
     assert.deepStrictEqual(hubServer.normalizeCommand({ type: 'show', data: { widget: 'moods' } }).data.widget, 'moods');
     const st = (await api('GET', '/api/moods')).body;
-    assert.strictEqual(hubctl.moodsLine(st), 'Moods: off, the wall as it was (22 moods). Pi-drawn engine: fake, idle.');
+    assert.strictEqual(hubctl.moodsLine(st), 'Moods: off, the wall as it was (25 moods). Pi-drawn engine: fake, idle.');
     assert.strictEqual(hubctl.moodsLine({ now: { id: 'off' }, configured: false, moods: [] }), 'Moods: not set up (add WLED_URL to pi/.env, then restart the hub).');
     assert.strictEqual(hubctl.moodsLine(null), 'This server does not know Moods yet (it needs an update): run git pull, then restart the hub (hubup).');
     const lines = hubctl.moodsListLines(st.moods);
-    assert.strictEqual(lines[0], '22 moods (id, name, group, brightness, tags):');
+    assert.strictEqual(lines[0], '25 moods (id, name, group, brightness, tags):');
     assert.ok(lines.some((l) => l === '  menorah  Menorah  (wall, 100%, approx, night 1-8)'), lines.join('\n'));
     const run = (args) => new Promise((resolve) => {
       execFile(process.execPath, [path.join(__dirname, 'hubctl.js')].concat(args), {
@@ -608,10 +611,10 @@ async function main() {
         return await mailbox.COMMANDS[env.cmd].run(env.args, { call: async (m, r, b) => { const x = await h.api(m, r, b); if (!x.body.ok) { const e = new Error('The server said no: ' + x.body.error + '.'); e.serverSaidNo = true; throw e; } return x.body; } });
       } catch (e) { return { ok: false, message: e.message }; }
     };
-    ['moods.status', 'moods.list', 'moods.set', 'moods.off', 'moods.bri', 'moods.event', 'moods.probe', 'moods.tune', 'moods.wall']
+    ['moods.status', 'moods.list', 'moods.set', 'moods.off', 'moods.bri', 'moods.night', 'moods.event', 'moods.probe', 'moods.tune', 'moods.wall']
       .forEach((c) => assert.ok(mailbox.COMMANDS[c], c));
     assert.match((await mail('moods.status')).message, /^Moods: off/);
-    assert.match((await mail('moods.list')).message, /^22 moods/);
+    assert.match((await mail('moods.list')).message, /^25 moods/);
     const d = await mail('moods.set', { id: 'christmas', dry: true });
     assert.strictEqual(d.data.dry, true);
     assert.strictEqual(wall.calls.length, 0);
@@ -672,7 +675,7 @@ async function main() {
     const live = (await request(hn.port, 'GET', '/live/state')).body.resources.moods.data;
     assert.strictEqual(live.state, 'notset');
     assert.strictEqual(live.problem, 'nowled');
-    assert.strictEqual(live.moods.length, 22, 'the drawing still has its moods');
+    assert.strictEqual(live.moods.length, 25, 'the drawing still has its moods');
     await stop(hn);
     const c = ctl.configFromEnv({ WLED_URL: 'ftp://nope', MOODS_ENGINE: 'Forest', MOODS_ENGINE_PORT: '5000', MOODS_DRY: '1' });
     assert.deepStrictEqual(c, { wledUrl: '', wledProblem: 'badurl', engine: 'forest', enginePort: 5000, dry: true });
@@ -769,7 +772,7 @@ async function main() {
         }
       }
     }
-    assert.strictEqual(n, 22 * 9);
+    assert.strictEqual(n, 25 * 9);
     await c.set('check', { pair: false });
     assert.ok(W.budgetMa(fw.posts.slice(-1), baseCtx()) <= budget + 0.5);
     const k = fw.posts.length;
@@ -846,6 +849,118 @@ async function main() {
     assert.strictEqual((await c.screenSet({ bri: 40 })).body.applied, true, '{ bri } alone: the mood on now');
     await c.screenSet({ off: true });
     assert.strictEqual((await c.screenSet({ bri: 40 })).status, 409);
+    await c.close();
+  });
+
+  await check('Menorah lighting: the shamash first, then tonight\'s candles one by one every 4 s on the hub\'s timers; brightness kept; off, another set and close stop it', async () => {
+    const fw = fakeWled();
+    const tm = fakeTimers();
+    const c = fakeCtl(fw, { timers: tm });
+    c.start();
+    const mood = moodBy('menorah-lighting');
+    const step = (k, x) => W.compileWled(mood, baseCtx(null, Object.assign({ briPct: 100, night: 3, lit: k }, x || {}))).bodies;
+    const dry = await c.set('menorah-lighting', { dry: true, pair: false });
+    assert.deepStrictEqual(dry.plan.sequence, { stepMs: 4000, steps: 3 });
+    assert.deepStrictEqual(dry.plan.wled.map((w) => w.body), step(0));
+    assert.deepStrictEqual(dry.plan.checks, []);
+    assert.strictEqual(fw.posts.length, 0);
+    const r = await c.set('menorah-lighting', { pair: false });
+    assert.deepStrictEqual(r.sequence, { stepMs: 4000, steps: 3 });
+    assert.deepStrictEqual(fw.posts, step(0), 'the shamash alone first');
+    assert.strictEqual(c.nowFlat().night, 3);
+    assert.strictEqual(tm.list.length, 1);
+    assert.strictEqual(tm.list[0].ms, 4000);
+    tm.run();
+    await sleep(20);
+    assert.deepStrictEqual(fw.posts.slice(-1), step(1), 'candle 1 (the rightmost)');
+    const candlesOn = (b) => b.seg.filter((sg) => sg.on !== false && cat.wall.menorah.candles.indexOf(sg.start) >= 0 && sg.stop - sg.start === 1).map((sg) => sg.start);
+    assert.deepStrictEqual(candlesOn(step(0)[0]), []);
+    assert.deepStrictEqual(candlesOn(fw.posts[fw.posts.length - 1]), cat.wall.menorah.candles.slice(0, 1));
+    assert.deepStrictEqual(candlesOn(step(3)[0]).sort(), cat.wall.menorah.candles.slice(0, 3).sort());
+    // A brightness change between steps: the next steps keep it.
+    await c.bri(50);
+    const master = fw.posts[fw.posts.length - 1].bri;
+    assert.strictEqual(tm.list.length, 1, 'brightness does not stop the lighting');
+    tm.run();
+    await sleep(20);
+    assert.deepStrictEqual(fw.posts.slice(-1), step(2).map((b) => Object.assign({}, b, { bri: master })));
+    tm.run();
+    await sleep(20);
+    assert.deepStrictEqual(fw.posts.slice(-1), step(3).map((b) => Object.assign({}, b, { bri: master })), 'all three: tonight\'s full Menorah');
+    assert.strictEqual(tm.list.length, 0, 'then it holds: no more steps');
+    assert.ok(logs.some((l) => l === 'moods: all candles lit'));
+    // Another set, off and close stop it before the next candle.
+    let k = fw.posts.length;
+    await c.set('menorah-lighting', { pair: false, night: 8 });
+    assert.deepStrictEqual(fw.posts.slice(k), step(0, { night: 8, briPct: 50 }));
+    assert.strictEqual(tm.list.length, 1);
+    await c.set('christmas', { pair: false });
+    assert.strictEqual(tm.list.length, 0, 'another mood: the lighting stops');
+    await c.set('menorah-lighting', { pair: false });
+    assert.strictEqual(tm.list.length, 1);
+    await c.off();
+    assert.strictEqual(tm.list.length, 0, 'off: the lighting stops');
+    await c.set('menorah-lighting', { pair: false });
+    const h1 = tm.list[0];
+    await c.close();
+    assert.strictEqual(tm.list.length, 0, 'close: the lighting stops');
+    k = fw.posts.length;
+    h1.fn();
+    await sleep(20);
+    assert.strictEqual(fw.posts.length, k, 'a step that fires after close sends nothing');
+  });
+
+  await check('Menorah lighting: every step passes the checks and the power budget at 10, 50 and 100%, never faster than 3 s', () => {
+    const mood = moodBy('menorah-lighting');
+    assert.ok(mood.sequence.stepSeconds >= 3);
+    [10, 50, 100].forEach((pct) => [1, 8].forEach((night) => {
+      const full = W.compileWled(mood, baseCtx(null, { briPct: pct, night }));
+      for (let k = 0; k <= night; k++) {
+        const ctx = baseCtx(null, { briPct: pct, night, lit: k });
+        const comp = W.compileWled(mood, ctx);
+        comp.bodies.forEach((b) => assert.deepStrictEqual(W.checkState(b, cat.wall), [], pct + '% night ' + night + ' step ' + k));
+        assert.ok(W.budgetMa(comp.bodies, ctx) <= cat.wall.power.budgetMa + 0.5, pct + '% night ' + night + ' step ' + k + ': within the budget');
+        assert.strictEqual(comp.bodies[0].bri, full.bodies[0].bri, 'the same master every step');
+      }
+    }));
+  });
+
+  await check('{ night } alone: the Menorah mood on now (Home Assistant\'s Night buttons, ./hub moods night, the mailbox); refused otherwise', async () => {
+    const fw = fakeWled();
+    const c = fakeCtl(fw);
+    c.start();
+    assert.deepStrictEqual(hubServer.normalizeCommand({ type: 'mood', data: { night: 5 } }).data, { night: 5 });
+    ['{"night":0}', '{"night":9}', '{"night":2.5}', '{"night":3,"bri":40}', '{"night":3,"pair":true}', '{"night":3,"event":"thunder"}']
+      .forEach((d) => assert.throws(() => hubServer.normalizeCommand({ type: 'mood', data: JSON.parse(d) }), (e) => e.status === 400, d));
+    let a = await c.command({ night: 5 });
+    assert.strictEqual(a.status, 409, 'no mood on');
+    await c.set('christmas', { pair: false });
+    a = await c.command({ night: 5 });
+    assert.strictEqual(a.status, 409, 'a non-Menorah mood is on');
+    assert.match(a.body.error, /no Menorah mood is on/);
+    assert.strictEqual(c.nowFlat().id, 'christmas');
+    await c.set('menorah-silver', { pair: false, bri: 60 });
+    let k = fw.posts.length;
+    a = await c.command({ night: 5 });
+    assert.strictEqual(a.status, 200, JSON.stringify(a.body));
+    assert.strictEqual(c.nowFlat().id, 'menorah-silver');
+    assert.strictEqual(c.nowFlat().night, 5);
+    assert.deepStrictEqual(fw.posts.slice(k), W.compileWled(moodBy('menorah-silver'), baseCtx(null, { briPct: 60, night: 5 })).bodies, 'the mood on now again, its brightness kept');
+    assert.strictEqual((await c.command({ night: 9 })).status, 400);
+    assert.strictEqual((await c.command({ night: 3, bri: 50 })).status, 400);
+    k = fw.posts.length;
+    const d = await c.http('POST', '/moods/night', { night: 2, dry: true });
+    assert.strictEqual(d.status, 200);
+    assert.strictEqual(d.body.dry, true);
+    assert.strictEqual(fw.posts.length, k, 'dry: nothing sent');
+    assert.strictEqual(c.nowFlat().night, 5);
+    assert.strictEqual((await c.http('POST', '/moods/night', { night: 2 })).status, 200);
+    assert.strictEqual(c.nowFlat().night, 2);
+    assert.strictEqual(hubctl.moodsNightText({ result: 'ok' }, 2), 'Night 2 of Hanukkah on the Menorah.');
+    assert.ok(mailbox.COMMANDS['moods.night'], 'mailbox moods.night');
+    assert.throws(() => mailbox.checkEnvelope('md-test-n', Buffer.from(JSON.stringify({ id: 'md-test-n', created: new Date().toISOString(), cmd: 'moods.night', args: { night: 9 } })), Date.now()), /1 to 8/);
+    await c.off();
+    assert.strictEqual((await c.command({ night: 4 })).status, 409, 'off: refused');
     await c.close();
   });
 
