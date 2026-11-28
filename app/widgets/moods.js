@@ -164,6 +164,8 @@
     return head ? T('family', '{name} family', { name: nameOf(head) }) : '';
   }
 
+  function sameFamily(a, b) { return !!(a && b && a.night && b.night && a.family && a.family === b.family); }
+
   function nameOf(m) { return !m ? T('off', 'Off') : lang() === 'es' && m.es ? m.es : m.name; }
   function descOf(m) { return !m ? T('offDesc', 'The wall goes back to how it was.') : lang() === 'es' && m.descEs ? m.descEs : m.desc; }
 
@@ -196,8 +198,10 @@
     if (!m || !m.night) return null;
     if (localNight) return Math.max(m.night.min, Math.min(m.night.max, localNight));
     var n = data && data.now;
-    // Not on: tonight's night from the Pi (8 outside Hanukkah), what it sets when none is sent.
-    var v = n && n.id === m.id && typeof n.night === 'number' ? n.night : (m.night.tonight || m.night.max);
+    // Not on: the night of the Menorah mood on now (the family shares it), else
+    // tonight's from the Pi (8 outside Hanukkah), what it sets when none is sent.
+    var on = n && typeof n.night === 'number' && (n.id === m.id || sameFamily(find(moodsOf(data), n.id), m));
+    var v = on ? n.night : (m.night.tonight || m.night.max);
     return Math.max(m.night.min, Math.min(m.night.max, Math.round(v)));
   }
 
@@ -672,7 +676,9 @@
     var v = view();
     var m = id === 'off' ? null : find(v.moods, id);
     if (id !== 'off' && !m) return;
-    if (currentId() !== id) localNight = null; // a night stepped earlier was for the mood on then
+    // A night stepped earlier was for the mood on then; the Menorah moods (one
+    // family) share it, so moving between them keeps it (the Pi does the same).
+    if (currentId() !== id && !sameFamily(find(v.moods, currentId()), m)) localNight = null;
     var mine = { id: id, at: now() };
     pending = mine;
     preview = null;

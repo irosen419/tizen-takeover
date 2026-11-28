@@ -731,7 +731,7 @@ async function startRealPi(o) {
       rp.sent.length = 0;
     });
 
-    await check('real Pi: Menorah sends no night until it is stepped (tonight\'s: 8 outside Hanukkah); the stepper changes the bodies (golden nights 8 and 1); the candles follow', async () => {
+    await check('real Pi: Menorah sends no night until it is stepped (tonight\'s: 8 outside Hanukkah); the stepper changes the bodies (golden nights 8 and 1); the candles follow; Menorah glow keeps the night', async () => {
       let mark = wallPosts().length;
       await goCard(rp, 'menorah');
       await H.key(rp, 'Enter');
@@ -760,6 +760,16 @@ async function startRealPi(o) {
       await H.sleep(300);
       got = wallPosts().slice(mark);
       assert(same(got.slice(-golden('menorah-night-1.json').length), golden('menorah-night-1.json')), 'night 1 is not the golden body');
+      assert((await panelInfo(rp)).candles === 1, 'candles');
+      rp.sent.length = 0;
+      // Another Menorah look keeps the night picked today (one family): the Pi carries it.
+      mark = wallPosts().length;
+      await goCard(rp, 'menorah-glow');
+      await H.key(rp, 'Enter');
+      got = await confirmed(rp, 'menorah-glow', mark);
+      assert(same(rp.sent, [{ id: 'menorah-glow' }]), JSON.stringify(rp.sent));
+      assert((await env.real.api('GET', '/api/moods/now')).body.night === 1, 'the family keeps night 1');
+      assert(same(got, bodiesFor('menorah-glow', { night: 1 })), 'menorah-glow night 1 bodies');
       assert((await panelInfo(rp)).candles === 1, 'candles');
       rp.sent.length = 0;
     });

@@ -416,6 +416,8 @@ check('Menorah family: the night param on all four, the family, the lighting seq
   bad((c) => { c.moods.find((m) => m.id === 'menorah-lighting').sequence.stepSeconds = 2.5; }, /sequence must be/);
   bad((c) => { const m = c.moods.find((x) => x.id === 'christmas'); m.sequence = { kind: 'light-candles', stepSeconds: 4 }; }, /sequence needs the Menorah night/);
   bad((c) => { c.moods.find((m) => m.id === 'menorah-glow').family = 'nope'; }, /family must be/);
+  bad((c) => { c.hanukkah = { '2026': '11-31' }; }, /hanukkah must map/);
+  bad((c) => { c.hanukkah = { '2027': '02-29' }; }, /hanukkah must map/);
   assert.deepStrictEqual(catalog.hanukkah, {}, 'no year table: the dates are computed (hebrew.js)');
   const nf = (y, m, d) => catalogLib.nightFor({ y, m, d }, catalog);
   assert.strictEqual(nf(2026, 12, 3), null);

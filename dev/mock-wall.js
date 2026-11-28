@@ -19,7 +19,8 @@
  *   w.state()             a copy of the state as it stands
  *   w.mode(m)             ok | down (drops connections) | slow (never answers) |
  *                         refuse (400 to every POST) | broken (not JSON) |
- *                         failAfter:N (POSTs after the first N answer 500)
+ *                         failAfter:N (POSTs after the first N answer 500) |
+ *                         failNext:N (the next N POSTs answer 500, then all is well)
  *   w.effects(fn)         change the effect list: fn(names) returns the new list
  *                         (move an id, drop the mic effects)
  *   w.set(fields)         change the state behind the hub's back ({ on, bri })
@@ -121,6 +122,8 @@ function start(opts) {
         if (mode === 'refuse') return send(res, 400, { error: 9 });
         const m = /^failAfter:(\d+)$/.exec(mode);
         if (m && posts > Number(m[1])) return send(res, 500, { error: 1 });
+        const fn = /^failNext:(\d+)$/.exec(mode);
+        if (fn && posts <= Number(fn[1])) return send(res, 500, { error: 1 });
         if (body && typeof body === 'object') apply(body);
         return send(res, 200, { success: true });
       }

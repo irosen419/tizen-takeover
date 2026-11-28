@@ -14,6 +14,7 @@ const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
 const catalogLib = require('./moods/catalog');
+const Hebrew = require('./moods/hebrew');
 const W = require('./moods/compile');
 const R = require('./moods/render');
 const P = require('./moods/preview');
@@ -361,6 +362,14 @@ check('nightFor: computed from the Hebrew calendar (no year table), dates given 
   assert.strictEqual(nf(2026, 6, 15), null);
   assert.strictEqual(nf(2026, 13, 1), null);
   assert.strictEqual(catalogLib.nightFor({ y: 2026, m: 12 }, catalog), null);
+  // Dates that do not exist are refused, not rolled into the next month.
+  [[2026, 11, 31], [2026, 2, 29], [2026, 4, 31], [2026, 12, 32], [2026, 12, 0], [2026, 13, 1]].forEach((x) => {
+    assert.strictEqual(nf(x[0], x[1], x[2]), null, x.join('-'));
+    assert.strictEqual(Hebrew.hanukkahNight({ y: x[0], m: x[1], d: x[2] }), null, x.join('-'));
+  });
+  assert.strictEqual(Hebrew.isGregorianDate({ y: 2024, m: 2, d: 29 }), true, 'a leap day exists');
+  assert.strictEqual(Hebrew.isGregorianDate({ y: 2100, m: 2, d: 29 }), false, '2100 is no leap year');
+  assert.strictEqual(nf(2026, 11, 30), null);
   // A year table entry still overrides the computed first evening.
   assert.strictEqual(catalogLib.nightFor({ y: 2026, m: 12, d: 5 }, { hanukkah: { '2026': '12-05' } }), 1);
   // Out of season Menorah with no night lights all eight.
@@ -395,7 +404,7 @@ check('Hebrew calendar: known dates, round trips over many years (leap years too
   for (let y = 5780; y <= 5800; y++) assert.ok([353, 354, 355, 383, 384, 385].indexOf(H.daysInYear(y)) >= 0, y + ': ' + H.daysInYear(y));
 });
 
-check('Menorah lighting: each step lights the shamash, then 1, 2, ... of tonight\'s candles from the right; the last step is the full mood', () => {
+check('Menorah lighting: the shamash, then tonight\'s candles newest first (night 3: candle 3, 2, 1); the last step is the full mood', () => {
   const m = mood('menorah-lighting');
   const litBulbs = (body) => body.seg.filter((s) => s.stop && s.start !== undefined && s.stop - s.start === 1 && s.on !== false).map((s) => s.start);
   const full = (night) => W.compileWled(m, ctx0({ night })).bodies[0];
@@ -406,13 +415,19 @@ check('Menorah lighting: each step lights the shamash, then 1, 2, ... of tonight
       const b = W.compileWled(m, ctx0({ night, lit: k })).bodies[0];
       assert.deepStrictEqual(W.checkState(b, wall), []);
       const candles = litBulbs(b).filter((x) => sh.indexOf(x) < 0 && wall.menorah.candles.indexOf(x) >= 0);
-      assert.deepStrictEqual(candles.sort((p, q) => p - q), wall.menorah.candles.slice(0, k).sort((p, q) => p - q), 'night ' + night + ' step ' + k);
+      assert.deepStrictEqual(candles.sort((p, q) => p - q), wall.menorah.candles.slice(night - k, night).sort((p, q) => p - q), 'night ' + night + ' step ' + k);
       assert.ok(W.budgetMa(b, ctx0()) <= wall.power.budgetMa + 0.5);
     }
     for (let k = 0; k <= night; k++) assert.deepStrictEqual(levels(W.compileWled(m, ctx0({ night, lit: k })).bodies[0]), levels(full(night)), 'the same levels every step: the wall never breathes');
     assert.deepStrictEqual(W.compileWled(m, ctx0({ night, lit: night })).bodies, W.compileWled(m, ctx0({ night })).bodies);
     assert.deepStrictEqual(W.compileWled(m, ctx0({ night, lit: 99 })).bodies, W.compileWled(m, ctx0({ night })).bodies, 'never more than tonight');
   }
+  // Night 3 in order: the newest (candles[2]) first, then candles[1], then candles[0].
+  const on = (k) => litBulbs(W.compileWled(m, ctx0({ night: 3, lit: k })).bodies[0]).filter((x) => wall.menorah.candles.indexOf(x) >= 0);
+  assert.deepStrictEqual(on(0), []);
+  assert.deepStrictEqual(on(1), [wall.menorah.candles[2]]);
+  assert.deepStrictEqual(on(2).sort(), [wall.menorah.candles[1], wall.menorah.candles[2]].sort());
+  assert.deepStrictEqual(on(3).sort(), wall.menorah.candles.slice(0, 3).sort(), 'the final step: the same three as the steady Menorah moods');
 });
 
 check('effects and palettes are resolved by name when the probe moved an id', () => {

@@ -10,7 +10,9 @@
  *   kislev25(gregorianYear) -> { y, m, d }   25 Kislev that falls in that Gregorian year's
  *                                            November or December (Hebrew year y + 3761)
  *   hanukkahNight({ y, m, d }) -> 1..8 | null   the night whose candles are lit on the
- *                                            evening of that civil date
+ *                                            evening of that civil date (null for a date
+ *                                            that does not exist, like 11-31)
+ *   isGregorianDate({ y, m, d }) -> boolean
  *
  * Hebrew months are numbered from Nisan: 1 Nisan ... 6 Elul, 7 Tishri, 8 Heshvan,
  * 9 Kislev, 10 Tevet, 11 Shevat, 12 Adar (Adar I in a leap year), 13 Adar II.
@@ -38,6 +40,14 @@ const mod = (a, b) => a - b * Math.floor(a / b);
 
 function isGregorianLeap(y) {
   return mod(y, 4) === 0 && [100, 200, 300].indexOf(mod(y, 400)) < 0;
+}
+
+// A real civil date: whole numbers, and the day within that month (no 11-31, no 2027-02-29).
+function isGregorianDate(g) {
+  if (!g || !Number.isInteger(g.y) || !Number.isInteger(g.m) || !Number.isInteger(g.d)) return false;
+  if (g.m < 1 || g.m > 12 || g.d < 1) return false;
+  const len = [31, isGregorianLeap(g.y) ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][g.m - 1];
+  return g.d <= len;
 }
 
 function fixedFromGregorian(g) {
@@ -130,8 +140,7 @@ function kislev25(gy) {
 }
 
 function hanukkahNight(date) {
-  if (!date || !Number.isInteger(date.y) || !Number.isInteger(date.m) || !Number.isInteger(date.d)) return null;
-  if (date.m < 1 || date.m > 12 || date.d < 1 || date.d > 31) return null;
+  if (!isGregorianDate(date)) return null;
   const day = fixedFromGregorian(date);
   // This autumn's Hanukkah, or last year's when it runs into January.
   const years = [date.y + 3761, date.y + 3760];
@@ -145,6 +154,6 @@ function hanukkahNight(date) {
 
 module.exports = {
   fixedFromGregorian, gregorianFromFixed, fixedFromHebrew, hebrewFromFixed,
-  isHebrewLeap, lastDayOfMonth, daysInYear, kislev25, hanukkahNight,
+  isGregorianDate, isHebrewLeap, lastDayOfMonth, daysInYear, kislev25, hanukkahNight,
   TISHRI, KISLEV, ADAR, ADAR2, NISAN
 };

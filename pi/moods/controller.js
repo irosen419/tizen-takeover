@@ -29,8 +29,10 @@
  *             until it reports that preset (at most about 2 s), before the next body
  *
  * Menorah lighting (mood.sequence light-candles): the set sends the shamash
- * alone, then the director lights tonight's candles one by one, right to left,
- * every stepSeconds (at least 3 s), and they stay lit with their flicker.
+ * alone, then the director lights tonight's candles one by one, the newest
+ * first, as the blessing is said (night 3: candle 3, then 2, then 1), every
+ * stepSeconds (at least 3 s), and they stay lit with their flicker. The
+ * candles stand from the right; the newest is the leftmost of tonight's.
  *
  * Passive: nothing is sent to WLED until a person sets a mood or runs a probe.
  * The first mood takes a snapshot of /json/state; Off puts it back
@@ -170,7 +172,7 @@ function cleanResource(r) {
 /* ---------- the state file ---------- */
 
 function emptyState() {
-  return { v: 1, current: null, briByMood: {}, pair: true, tune: {}, snapshot: null, probe: null, last: null, offAt: 0 };
+  return { v: 1, current: null, briByMood: {}, pair: true, tune: {}, snapshot: null, probe: null, last: null, offAt: 0, nightPicked: null };
 }
 
 function cleanSnapshot(s) {
@@ -196,7 +198,11 @@ function loadState(file) {
       master: isByte(c.master) ? c.master : null, look: typeof c.look === 'string' ? c.look : '',
       govee: typeof c.govee === 'string' ? c.govee : '', approx: Array.isArray(c.approx) ? c.approx.filter((x) => typeof x === 'string') : []
     };
+    if (Number.isInteger(c.lit) && c.lit >= 0 && c.lit <= 8) st.current.lit = c.lit;
   }
+  const np = raw.nightPicked;
+  if (isObj(np) && Number.isInteger(np.n) && np.n >= 1 && np.n <= 8 && typeof np.date === 'string' && /^\d{4}-\d\d-\d\d$/.test(np.date) &&
+    typeof np.key === 'string' && ID_RE.test(np.key)) st.nightPicked = { n: np.n, date: np.date, key: np.key };
   if (isObj(raw.briByMood)) Object.keys(raw.briByMood).forEach((k) => { const v = raw.briByMood[k]; if (ID_RE.test(k) && Number.isInteger(v) && v >= BRI_MIN && v <= BRI_MAX) st.briByMood[k] = v; });
   if (typeof raw.pair === 'boolean') st.pair = raw.pair;
   if (isObj(raw.tune)) Object.keys(raw.tune).forEach((k) => { if (ID_RE.test(k) && isObj(raw.tune[k])) st.tune[k] = raw.tune[k]; });
@@ -232,6 +238,12 @@ function createController(opts) {
   let wallMap = null;
   let catProblem = '';
   let st = stateFile ? loadState(stateFile) : emptyState();
+  // Menorah lighting cut short by a restart: say so until the mood is set again
+  // (nothing is sent: the hub stays passive at start).
+  if (st.current && Number.isInteger(st.current.lit) && Number.isInteger(st.current.night) && st.current.lit < st.current.night) {
+    st.last = { result: 'partial', at: st.last ? st.last.at : 0, why: 'interrupted' };
+    log('moods: candle lighting was interrupted by a restart; set the mood again to finish it');
+  }
   let closed = false;
   let chain = Promise.resolve();
   let dirGen = 0;
@@ -347,6 +359,11 @@ function createController(opts) {
     if (!Number.isInteger(v) || v < BRI_MIN || v > BRI_MAX) throw bad('"' + (what || 'bri') + '" must be a whole number from ' + BRI_MIN + ' to ' + BRI_MAX);
     return v;
   }
+
+  const pad2 = (n) => (n < 10 ? '0' : '') + n;
+  const dayKey = (d) => (d && Number.isInteger(d.y) ? d.y + '-' + pad2(d.m) + '-' + pad2(d.d) : '');
+  // Menorah moods share a picked night: the family's id (else the mood's own).
+  const nightKey = (mood) => mood.family || mood.id;
 
   const isPreset = (mood) => !!(mood && mood.wled && Number.isInteger(mood.wled.preset));
 
@@ -504,31 +521,45 @@ function createController(opts) {
   // Menorah lighting: the candles come on one step at a time (never faster than
   // LIGHT_STEP_MIN_MS), through the queue. Off, close, another set or a night
   // step end it (stopDirector). A brightness change since the set is kept:
-  // each step sends the master brightness on now.
+  // each step sends the master brightness on now. A step the wall does not take
+  // is tried once more a step later; failing again, the last step (every
+  // candle) is sent once; failing too, the resource says partial.
+  // st.current.lit is the step the wall has, kept in the state file.
   function startLighting(mood, light) {
     const gen = dirGen;
-    let k = 1;
-    const next = () => {
-      if (k >= light.steps.length) return;
+    const last = light.steps.length - 1;
+    const live = () => !closed && gen === dirGen && !!st.current && st.current.id === mood.id;
+    const run = (k, kind) => {
       const h = later(() => {
         dirHandles.delete(h);
-        if (closed || gen !== dirGen || !st.current || st.current.id !== mood.id) return;
+        if (!live()) return;
+        let n = light.steps[k].length;
         queue(() => {
-          if (closed || gen !== dirGen) return null;
-          const master = st.current && isByte(st.current.master) ? st.current.master : null;
+          if (!live()) return null;
+          const master = isByte(st.current.master) ? st.current.master : null;
           const bodies = light.steps[k].map((b) => (master !== null && isByte(b.bri) ? Object.assign({}, b, { bri: master }) : b));
+          n = bodies.length;
           return sendAll(bodies);
-        }).then((r) => {
-          if (!r) return;
-          if (r.n < light.steps[k].length) { log('moods: the wall did not take a candle, lighting stopped'); return; }
-          k += 1;
-          if (k >= light.steps.length) log('moods: all candles lit');
-          if (gen === dirGen && !closed) next();
-        }, () => { log('moods: a candle could not be sent, lighting stopped'); });
+        }).then((r) => r, () => ({ n: -1 })).then((r) => {
+          if (!r || !live()) return;
+          if (r.n === n) {
+            st.current.lit = k;
+            save();
+            if (k >= last) log('moods: all candles lit');
+            else run(k + 1, 'step');
+            return;
+          }
+          if (kind === 'step') { log('moods: the wall did not take a candle, trying once more'); run(k, 'retry'); return; }
+          if (kind === 'retry' && k < last) { log('moods: the wall did not take a candle again, lighting them all at once'); run(last, 'final'); return; }
+          log('moods: the wall did not take the candles, lighting stopped');
+          st.last = { result: 'partial', at: now(), why: 'candles' };
+          save();
+          push();
+        });
       }, light.stepMs);
       dirHandles.add(h);
     };
-    next();
+    if (last >= 1) run(1, 'step');
   }
 
   // One event: to the renderer when it runs, else the effects form to WLED.
@@ -652,7 +683,7 @@ function createController(opts) {
   function build() {
     let state = 'ok';
     let problem = '';
-    if (catProblem) { state = 'error'; problem = catProblem; } else if (!cfg.wledUrl) { state = 'notset'; problem = cfg.wledProblem || 'nowled'; } else if (st.last && st.last.result === 'failed') { state = 'error'; problem = st.last.why || 'noanswer'; }
+    if (catProblem) { state = 'error'; problem = catProblem; } else if (!cfg.wledUrl) { state = 'notset'; problem = cfg.wledProblem || 'nowled'; } else if (st.last && st.last.result === 'failed') { state = 'error'; problem = st.last.why || 'noanswer'; } else if (st.last && st.last.result === 'partial' && st.current && (st.last.why === 'interrupted' || st.last.why === 'candles')) problem = st.last.why;
     const moods = moodList().map((m) => Object.assign({}, m, { bri: st.briByMood[m.id] || m.bri }));
     return { state, problem, now: nowOf(), moods, wall: wallView(), last: st.last ? { result: st.last.result, at: st.last.at } : null };
   }
@@ -685,11 +716,14 @@ function createController(opts) {
     if (x.pair !== undefined && x.pair !== null && typeof x.pair !== 'boolean') throw bad('"pair" must be true or false');
     const dry = x.dry === true || cfg.dry;
     const pct = Number.isInteger(x.bri) ? x.bri : (st.briByMood[mood.id] || mood.bri);
-    // Menorah's night: as sent; else the night on now when Menorah is on (a
-    // screen sends it only when a person stepped it); else tonight's (nightFor),
-    // else 8 (compile's nightOf does those two).
+    // Menorah's night: as sent; else the night a person picked today for this
+    // family (screens send it only when stepped; HA, ./hub and the mailbox too),
+    // on the same civil date only; else tonight's (nightFor), else 8 (compile's
+    // nightOf does those two). A computed night is never carried to another day.
     let night = Number.isInteger(x.night) ? x.night : undefined;
-    if (night === undefined && mood.param && mood.param.night && st.current && st.current.id === mood.id && Number.isInteger(st.current.night)) night = st.current.night;
+    const pk = st.nightPicked;
+    if (night === undefined && mood.param && mood.param.night && pk && pk.key === nightKey(mood) && pk.date === dayKey(today()) &&
+      pk.n >= mood.param.night.min && pk.n <= mood.param.night.max) night = pk.n;
     const ctx = ctxFor(mood, { briPct: pct, night });
     const comp = W.compileWled(mood, ctx);
     const light = lightingOf(mood, ctx);
@@ -760,6 +794,7 @@ function createController(opts) {
     }
     if (typeof x.pair === 'boolean') st.pair = x.pair;
     if (Number.isInteger(x.bri)) st.briByMood[mood.id] = x.bri;
+    if (Number.isInteger(x.night)) st.nightPicked = { n: x.night, date: dayKey(today()), key: nightKey(mood) };
 
     let pathWord = 'wled-effects';
     let engineOut = null;
@@ -786,8 +821,10 @@ function createController(opts) {
       id: mood.id, at: now(), path: pathWord, bri: pct, night: W.nightOf(mood, ctx), master: masterOf(comp.bodies),
       look: gWord === 'set' ? govee.id : '', govee: gWord, approx: comp.approx.slice()
     };
+    if (light) st.current.lit = 0;
     st.offAt = 0;
-    st.last = { result, at: now(), why: '' };
+    // Menorah lighting cut short at the set: the shamash may be alone, no candles follow.
+    st.last = { result, at: now(), why: result === 'partial' && light ? 'candles' : '' };
     const seen = wledSeen();
     seenAtSet = seen ? JSON.stringify(seen) : null;
     startDirector(mood);
@@ -798,6 +835,7 @@ function createController(opts) {
     const out = { ok: true, result, now: nowOf(), budget: comp.budget, approx: comp.approx, govee: gWord };
     if (engineOut) out.engine = engineOut;
     if (light) out.sequence = { stepMs: light.stepMs, steps: light.steps.length - 1 };
+    if (light && result === 'partial') out.message = 'Only part of it reached the wall (the shamash may be alone), so the candles were not lit. Set it again.';
     if (engineOut && !engineOut.ok) out.message = 'The Pi-drawn form did not start (' + engineOut.why + '); the wall plays the effects form.';
     return out;
   }

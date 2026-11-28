@@ -1189,8 +1189,8 @@
    "id": "menorah-lighting",
    "name": "Menorah lighting",
    "es": "Encendido de la Menorá",
-   "desc": "The shamash first, then tonight's candles one by one from the right, then they flicker.",
-   "descEs": "Primero el shamash, luego las velas de esta noche una a una desde la derecha, y después parpadean.",
+   "desc": "The shamash first, then tonight's candles one by one, the newest first, then they flicker.",
+   "descEs": "Primero el shamash, luego las velas de esta noche una a una, la más nueva primero, y después parpadean.",
    "group": "wall",
    "sw": [
     "#1d4fe0",

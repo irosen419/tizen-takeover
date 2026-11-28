@@ -81,8 +81,11 @@
     function nightOf(d, m) {
       if (!m || !m.night) return null;
       var n = d && d.now;
-      // Not on: tonight's night from the Pi (8 outside Hanukkah), what it sets when none is sent.
-      var v = st.night !== null ? st.night : (n && n.id === m.id && typeof n.night === 'number' ? n.night : (m.night.tonight || m.night.max));
+      // Not on: the night of the Menorah mood on now (the family shares it), else
+      // tonight's from the Pi (8 outside Hanukkah), what it sets when none is sent.
+      var was = n ? find(moodsOf(d), n.id) : null;
+      var fam = was && was.night && was.family && was.family === m.family;
+      var v = st.night !== null ? st.night : (n && (n.id === m.id || fam) && typeof n.night === 'number' ? n.night : (m.night.tonight || m.night.max));
       return Math.max(m.night.min, Math.min(m.night.max, Math.round(v)));
     }
 
@@ -107,7 +110,10 @@
     function apply(id, d) {
       var ms = moodsOf(d);
       var m = id === 'off' ? null : find(ms, id);
-      if (current(d) !== id) st.night = null; // a night stepped earlier was for the mood on then
+      // A night stepped earlier was for the mood on then; the Menorah moods (one
+      // family) share it, so moving between them keeps it (the Pi does the same).
+      var was = find(ms, current(d));
+      if (current(d) !== id && !(was && m && was.night && m.night && was.family && was.family === m.family)) st.night = null;
       st.pending = { id: id, at: new Date().getTime() };
       st.bri = null;
       st.note = { text: T('sending', 'Sending…'), kind: '' };

@@ -397,13 +397,14 @@
   font-size: 0.6rem;
   line-height: 1.35;
   font-weight: 600;
-  color: #e9c98a;
+  color: var(--ok-optional);
   text-align: right;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.md-card.is-fam, .mt-card.is-fam { border-top-color: rgba(233, 201, 138, 0.38); }
+/* A thin gold line inside the card's top edge (the border stays free for focus). */
+.md-card.is-fam, .mt-card.is-fam .mt-card-in { box-shadow: inset 0 0.12rem 0 var(--ok-optional); }
 .md-card-name {
   position: relative;
   margin-top: 0.3rem;

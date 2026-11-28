@@ -296,8 +296,7 @@ function goveeLook(mood) {
 // Pure: the date is passed in, never read from a clock.
 function nightFor(date, catalog) {
   const tbl = (catalog && catalog.hanukkah) || {};
-  if (!date || !Number.isInteger(date.y) || !Number.isInteger(date.m) || !Number.isInteger(date.d)) return null;
-  if (date.m < 1 || date.m > 12 || date.d < 1 || date.d > 31) return null;
+  if (!Hebrew.isGregorianDate(date)) return null; // whole numbers, and a day the month has
   const day = Hebrew.fixedFromGregorian(date);
   // This autumn's Hanukkah, or last autumn's when it runs into January.
   const years = [date.y, date.y - 1];
@@ -462,7 +461,8 @@ function validateCatalog(catalog, wall, opt, problems) {
     if (f.steps !== undefined && !(catalog.palettes || {})[f.steps]) p('pal ' + k + ' steps ' + f.steps + ' is not in palettes');
   });
   const H = catalog.hanukkah === undefined ? {} : catalog.hanukkah; // optional overrides of the computed dates
-  if (!isObj(H) || Object.keys(H).some((y) => !/^\d{4}$/.test(y) || !/^(0[1-9]|1[0-2])-([0-2]\d|3[01])$/.test(H[y]))) p('hanukkah must map "YYYY" to "MM-DD"');
+  if (!isObj(H) || Object.keys(H).some((y) => !/^\d{4}$/.test(y) || !/^(0[1-9]|1[0-2])-([0-2]\d|3[01])$/.test(H[y]) ||
+    !Hebrew.isGregorianDate({ y: +y, m: +H[y].slice(0, 2), d: +H[y].slice(3, 5) }))) p('hanukkah must map "YYYY" to a real "MM-DD"');
 
   const designs = catalog.designs || {};
   Object.keys(designs).forEach((id) => {

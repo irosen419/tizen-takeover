@@ -1383,6 +1383,8 @@ function moodsLine(s) {
     if (n.stale) line += ' Changed somewhere else since.';
   }
   if (s.engine && s.engine.kind !== 'none') line += ' Pi-drawn engine: ' + s.engine.kind + (s.engine.running ? ', running.' : ', idle.');
+  if (s.state !== 'error' && s.problem === 'interrupted' && n.id !== 'off') line += ' Candle lighting was interrupted by a restart: set the mood again.';
+  if (s.state !== 'error' && s.problem === 'candles' && n.id !== 'off') line += ' Not every candle reached the wall: set the mood again.';
   if (s.state === 'error') line += s.problem === 'refused' ? ' Last change: the wall refused it.' : s.problem === 'reply' ? ' Last change: the wall gave an answer that could not be read.' : ' Last change: the wall did not answer.';
   if (s.dry) line += ' Dry run only (MOODS_DRY=1).';
   return line;
@@ -1476,9 +1478,11 @@ function moodsWallText(r) {
   return (r.override ? 'Wall map fix saved (' + r.sure + ' of ' + r.zones + ' zones marked sure). Set the mood again to see it.' : 'Wall map fix removed; the map in pi/moods/wall.json is used.') + kept;
 }
 
-function moodsNum(v, flag, min, max, whole) {
+// flag: an option's name (--bri); word: a number given on its own (./hub moods night 3).
+function moodsNum(v, flag, min, max, whole, word) {
   const n = Number(v);
-  if (v === true || !isFinite(n) || n < min || n > max || (whole && Math.floor(n) !== n)) stop('--' + flag + ' must be ' + (whole ? 'a whole number' : 'a number') + ' from ' + min + ' to ' + max + '.');
+  const what = word ? 'The ' + word : '--' + flag;
+  if (v === undefined || v === true || v === '' || !isFinite(n) || n < min || n > max || (whole && Math.floor(n) !== n)) stop(what + ' must be ' + (whole ? 'a whole number' : 'a number') + ' from ' + min + ' to ' + max + '.');
   return n;
 }
 
@@ -1517,7 +1521,7 @@ async function moodsCommand(args) {
     return;
   }
   if (sub === 'bri') {
-    const pct = moodsNum(a.words[0], 'pct', 10, 100, true);
+    const pct = moodsNum(a.words[0], 'pct', 10, 100, true, 'brightness');
     const body = { pct: pct };
     if (typeof a.opts.id === 'string') body.id = a.opts.id;
     const r = await call('POST', '/api/moods/bri', body);
@@ -1525,7 +1529,7 @@ async function moodsCommand(args) {
     return;
   }
   if (sub === 'night') {
-    const n = moodsNum(a.words[0], 'night', 1, 8, true);
+    const n = moodsNum(a.words[0], 'night', 1, 8, true, 'night');
     const body = { night: n };
     if (a.opts['dry-run']) body.dry = true;
     const r = await call('POST', '/api/moods/night', body);
