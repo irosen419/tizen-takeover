@@ -140,7 +140,7 @@
  *   POST /api/ambience/config  replace them, { config }, or { config: null } for the defaults
  *   GET  /api/moods      plant wall moods (moods/controller.js): list, now, engine, probe
  *   GET  /api/moods/now  flat, for Home Assistant: { ok, id, name, on, bri, path, stale, night, pair, since }
- *   POST /api/moods/set|off|bri|night|event|probe|tune|wall   see pi/moods/controller.js;
+ *   POST /api/moods/set|off|bri|night|event|probe|tune|halo|wall   see pi/moods/controller.js;
  *                        POST /api/command { type: "mood" } is handled here, never sent to screens
  *   GET  /api/lights     music lights: settings, palettes, what the engine does (lights/store.js)
  *   POST /api/lights     { on?, palette?, vibrancy?, beat?, preset?, quietMin? }
@@ -647,7 +647,20 @@ function normalizeMood(data) {
     if (!Number.isInteger(data[k]) || data[k] < lo || data[k] > hi) throw bad('"' + k + '" must be a whole number from ' + lo + ' to ' + hi);
     out[k] = data[k];
   };
-  Object.keys(data).forEach((k) => { if (['id', 'bri', 'pair', 'night', 'event', 'n'].indexOf(k) < 0) throw bad('"mood" does not take "' + k + '"'); });
+  Object.keys(data).forEach((k) => { if (['id', 'bri', 'pair', 'night', 'event', 'n', 'halo'].indexOf(k) < 0) throw bad('"mood" does not take "' + k + '"'); });
+  // { halo: { guitar|drum|mic|all: <design id|dark|mood>, reset: true } } goes alone: the picked halos (moods/controller.js checks the values).
+  if (data.halo !== undefined && data.halo !== null) {
+    if (!isObj(data.halo) || Object.keys(data.halo).length > 4 || Object.keys(data).length > 1) throw bad('"halo" goes alone, like { "halo": { "guitar": "h-comet" } }');
+    const hk = ['guitar', 'drum', 'mic', 'all', 'reset'];
+    const hh = {};
+    Object.keys(data.halo).forEach((k) => {
+      const v = data.halo[k];
+      if (hk.indexOf(k) < 0 || (k === 'reset' ? v !== true : (typeof v !== 'string' || !/^[a-z0-9][a-z0-9-]{0,39}$/.test(v)))) throw bad('"halo" takes guitar, drum, mic, all (a design id, dark or mood) or reset true');
+      hh[k] = v;
+    });
+    if (!Object.keys(hh).length) throw bad('"halo" needs a painting and a design');
+    return { halo: hh };
+  }
   if (data.id !== undefined && data.id !== null) {
     if (typeof data.id !== 'string' || !/^[a-z0-9][a-z0-9-]{0,39}$/.test(data.id)) throw bad('"mood" needs a mood id, like christmas, or "off"');
     out.id = data.id;
@@ -2029,6 +2042,7 @@ function start(options) {
     '/api/moods/event': ['POST'],
     '/api/moods/probe': ['POST'],
     '/api/moods/tune': ['POST'],
+    '/api/moods/halo': ['POST'],
     '/api/moods/wall': ['POST']
   };
 

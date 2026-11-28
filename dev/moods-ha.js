@@ -20,6 +20,8 @@
  *   { "id": "off" }             the wall as it was     (POST /api/moods/off)
  *   { "bri": 60 }               brightness, no id      (POST /api/moods/bri)
  *   { "event": "thunder" }      one thunder cue        (POST /api/moods/event)
+ *   { "halo": { "guitar": "h-comet" } }  a painting's halo (guitar|drum|mic|all: a design id, dark or mood;
+ *                               { "reset": true } hands all three back to the moods) (POST /api/moods/halo)
  *   { "night": 3 }              Hanukkah night for the Menorah mood on now (POST /api/moods/night;
  *                               refused when no Menorah mood is on)
  * Thunder and brightness ride on the same command so that no new rest_command
@@ -53,7 +55,7 @@ function exposed(catalog) {
     .sort((a, b) => a.n - b.n);
 }
 
-function button(ind, name, icon, data, cols) {
+function button(ind, name, icon, data, cols, rows) {
   const p = ' '.repeat(ind);
   return [
     p + '- type: button',
@@ -68,13 +70,45 @@ function button(ind, name, icon, data, cols) {
     p + '      data: ' + JSON.stringify(data),
     p + '  grid_options:',
     p + '    columns: ' + (cols || 4),
-    p + '    rows: 2'
+    p + '    rows: ' + (rows || 2)
   ];
 }
 
 function heading(ind, text) {
   const p = ' '.repeat(ind);
   return [p + '- type: heading', p + '  heading: ' + q(text)];
+}
+
+// The halo designs HA shows (not the hidden test one), in catalog order.
+function haloList(catalog) {
+  return Object.keys(catalog.designs || {})
+    .filter((k) => catalog.designs[k].for === 'halo' && !catalog.designs[k].hidden)
+    .map((k) => ({ id: k, name: catalog.designs[k].name, mic: (catalog.designs[k].needs || []).indexOf('mic') >= 0 }));
+}
+
+const PAINTINGS = [['guitar', 'Guitar painting'], ['drum', 'Drum painting'], ['mic', 'Mic painting']];
+
+// "Halos": one section for all three paintings, then one per painting.
+// {halo: {guitar: <design>}} sets one painting, dark turns it off, mood hands it
+// back to the mood's own; {halo: {reset: true}} hands all three back. The hub
+// sends the mood on now again with them (lamp and bars untouched) and keeps them
+// for every mood after.
+function haloSections(catalog) {
+  const list = haloList(catalog);
+  if (!list.length) return [];
+  const out = [];
+  const section = (head, key) => {
+    out.push('      - type: grid');
+    out.push('        cards:');
+    Array.prototype.push.apply(out, heading(10, head));
+    if (key === 'all') Array.prototype.push.apply(out, button(10, "Mood's own halos", 'mdi:restore', { halo: { reset: true } }, 6, 1));
+    else Array.prototype.push.apply(out, button(10, "Mood's own", 'mdi:restore', { halo: { [key]: 'mood' } }, 6, 1));
+    Array.prototype.push.apply(out, button(10, 'Dark', 'mdi:lightbulb-off-outline', { halo: { [key]: 'dark' } }, 6, 1));
+    list.forEach((d) => Array.prototype.push.apply(out, button(10, d.name, d.mic ? 'mdi:music-note' : 'mdi:lightbulb-outline', { halo: { [key]: d.id } }, 6, 1)));
+  };
+  section('Halos, all three paintings', 'all');
+  PAINTINGS.forEach((p) => section('Halo: ' + p[1], p[0]));
+  return out;
 }
 
 // The "Now" line for stage B (reads sensor.wall_mood).
@@ -113,7 +147,9 @@ function dashboardYaml(catalog, opt) {
     '  {"id": "<mood>"} sets a mood, {"id": "off"} puts the wall back as it was,',
     '  {"bri": 60} changes the brightness of the mood on now, {"event": "thunder"}',
     '  sends one thunder cue (the hub decides what the mood on now does with it),',
-    '  {"night": 3} sets the Hanukkah night of the Menorah mood on now (refused otherwise).',
+    '  {"night": 3} sets the Hanukkah night of the Menorah mood on now (refused otherwise),',
+    '  {"halo": {"guitar": "h-comet"}} picks a painting\'s halo design (guitar, drum, mic or all; dark, mood',
+    '  or reset hand it back), kept for every mood after.',
     'No new rest_command: Thunder and brightness use the same command on purpose.',
     stage === 'a'
       ? 'Stage A needs no HA file change and no restart.'
@@ -144,6 +180,7 @@ function dashboardYaml(catalog, opt) {
     Array.prototype.push.apply(out, heading(10, 'Hanukkah night'));
     for (let n = 1; n <= 8; n++) Array.prototype.push.apply(out, button(10, 'Night ' + n, 'mdi:numeric-' + n + '-circle', { night: n }, 3));
   }
+  Array.prototype.push.apply(out, haloSections(catalog));
   GROUPS.forEach((g) => {
     const list = moods.filter((m) => m.group === g[0]);
     if (!list.length) return;

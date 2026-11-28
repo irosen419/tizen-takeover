@@ -261,6 +261,10 @@ function mergeWall(base, override) {
 
 const moodById = (catalog, id) => (catalog.moods || []).find((m) => m.id === id) || null;
 const designById = (catalog, id) => (catalog.designs && Object.prototype.hasOwnProperty.call(catalog.designs, id) ? catalog.designs[id] : null);
+// The halo designs a person may pick, in catalog order (hidden test designs left out).
+const haloDesigns = (catalog) => Object.keys(catalog.designs || {})
+  .filter((k) => catalog.designs[k].for === 'halo' && !catalog.designs[k].hidden)
+  .map((k) => Object.assign({ id: k }, catalog.designs[k]));
 const visibleMoods = (catalog) => (catalog.moods || []).filter((m) => !m.hidden);
 const fxByKey = (catalog, key) => (catalog.fx && catalog.fx[key]) || null;
 const palByNumber = (catalog, n) => {
@@ -619,7 +623,7 @@ function load(dataDir) {
 module.exports = {
   MOODS_FILE, WALL_FILE, OVERRIDE_FILE, OVERRIDE_KEYS, LIMITS, VASE_DESIGNS, PAINTINGS, LAYER_KINDS,
   load, validate, nightFor, checkOverride, mergeWall, withoutBadPower,
-  moodById, designById, visibleMoods, designsOf, fxByKey, palByNumber, paletteRgb, goveeLook,
+  moodById, designById, haloDesigns, visibleMoods, designsOf, fxByKey, palByNumber, paletteRgb, goveeLook,
   zoneBulbs, sideBulbs, physicalSide, whereIs, menorahBulbs, pathFor, pointsAlong, bulbXY,
   isHex, hexToRgb
 };

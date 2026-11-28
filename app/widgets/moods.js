@@ -22,7 +22,8 @@
  * The panel and full screen (remote only, no typing): on the left the hero
  * wall, the mood's name and description, and one control list (Brightness:
  * five pips, Left/Right; Lamp and bars: OK switches; Night 1 to 8, Menorah
- * only, Left/Right). On the right the rail: two labelled rows ("Whole wall",
+ * only, Left/Right; Halo, one row: OK picks the painting (guitar, drums, mic or all
+ * three), Left/Right its design, Dark, or the mood's own, kept for every mood). On the right the rail: two labelled rows ("Whole wall",
  * "Vases"), Off first. Focus on a card previews it in the hero at once
  * ("Preview"); OK applies it ("Sending...", then the Pi's push confirms it or
  * it rolls back with a plain line). Back from a preview returns the hero to
@@ -43,6 +44,8 @@
   var localBri = {};       // id -> pct shown at once while it is sent
   var localNight = null;   // Menorah's night shown at once
   var localPair = null;    // true / false once changed here, until the Pi says
+  var localHalo = {};      // painting -> halo choice shown at once, until the Pi says
+  var haloTarget = 'guitar'; // which painting the halo row sets: guitar, drum, mic or all
   var sendTimer = null;
   var note = null;         // { text, kind, at } in the panel head
   var noteTimer = null;
@@ -520,6 +523,67 @@
     return node;
   }
 
+  /* ---------- halos: one choice per painting, for every mood ---------- */
+
+  var PAINTS = ['guitar', 'drum', 'mic'];
+  var TARGETS = ['guitar', 'drum', 'mic', 'all'];
+  function haloLabel(p) {
+    if (p === 'guitar') return T('haloGuitar', 'Halo: guitar');
+    if (p === 'drum') return T('haloDrum', 'Halo: drums');
+    if (p === 'mic') return T('haloMic', 'Halo: mic');
+    return T('haloAll', 'Halo: all three');
+  }
+
+  function haloDesigns() { return data && isArr(data.haloDesigns) ? data.haloDesigns : []; }
+  // 'mood' (the mood's own halos), 'dark' (that painting off), then each design.
+  function haloIds() {
+    var out = ['mood', 'dark'], d = haloDesigns();
+    for (var i = 0; i < d.length; i++) if (d[i] && typeof d[i].id === 'string') out.push(d[i].id);
+    return out;
+  }
+  function haloOf(p) {
+    if (localHalo[p]) return localHalo[p];
+    var h = data && data.halos && typeof data.halos === 'object' ? data.halos[p] : null;
+    return typeof h === 'string' && h ? h : 'mood';
+  }
+  // The choice for a painting; for "all three", the one they share, else '' (mixed).
+  function haloFor(t) {
+    if (t !== 'all') return haloOf(t);
+    var a = haloOf('guitar');
+    return a === haloOf('drum') && a === haloOf('mic') ? a : '';
+  }
+  function haloName(id) {
+    if (id === '') return T('haloMixed', 'Mixed');
+    if (id === 'mood') return T('haloMood', 'Mood’s own');
+    if (id === 'dark') return T('haloDark', 'Dark');
+    var d = haloDesigns();
+    for (var i = 0; i < d.length; i++) if (d[i].id === id) return lang() === 'es' && d[i].es ? str(d[i].es, 40) : str(d[i].name, 40);
+    return id;
+  }
+
+  // OK on the halo row: the next painting (guitar, drums, mic, all three).
+  function nextHaloTarget() {
+    haloTarget = TARGETS[(TARGETS.indexOf(haloTarget) + 1) % TARGETS.length];
+    repaintControls();
+  }
+
+  function changeHalo(dir) {
+    var ids = haloIds();
+    if (ids.length < 3) return;
+    var at = ids.indexOf(haloFor(haloTarget));
+    if (at < 0) at = dir > 0 ? -1 : ids.length; // mixed: Right goes to the first choice, Left to the last
+    var next = ids[(at + dir + ids.length) % ids.length];
+    var list = haloTarget === 'all' ? PAINTS : [haloTarget];
+    for (var i = 0; i < list.length; i++) localHalo[list[i]] = next;
+    repaintControls();
+    // Every painting changed since the last send goes in one message.
+    sendLater(function () {
+      var h = {}, any = false;
+      for (var k in localHalo) if (localHalo.hasOwnProperty(k)) { h[k] = localHalo[k]; any = true; }
+      return any ? { halo: h } : null;
+    }, safe(function (err) { if (err) localHalo = {}; }));
+  }
+
   function drawControls(box, v) {
     var m = v.cur;
     // Brightness: five pips.
@@ -565,6 +629,20 @@
       var candles = el('span', 'md-candles', ni);
       for (var k = 1; k <= m.night.max; k++) el('i', 'md-candle' + (k <= n ? ' is-lit' : ''), candles);
       page.ctls.push(ni);
+    }
+
+    // The halo: one row, OK picks the painting (guitar, drums, mic, all three), Left/Right its design.
+    if (haloDesigns().length) {
+      var hid = haloFor(haloTarget);
+      var hc = el('div', 'f md-ctl md-ctl-halo', box);
+      hc.setAttribute('data-key', 'ctl:halo');
+      hc.setAttribute('data-ctl', 'halo');
+      el('span', 'md-ctl-label', hc, haloLabel(haloTarget));
+      var hs = el('span', 'md-step md-step-halo', hc);
+      glyph('left', 'md-step-btn', hs).setAttribute('data-step', '-1');
+      el('span', 'md-step-value md-halo-value' + (hid === 'mood' || hid === '' ? ' is-own' : ''), hs, haloName(hid));
+      glyph('right', 'md-step-btn', hs).setAttribute('data-step', '1');
+      page.ctls.push(hc);
     }
   }
 
@@ -623,6 +701,7 @@
     else if (k === 'bri') text = currentId() ? T('hintBri', '◀ ▶ dimmer or brighter') : T('hintBriOff', 'Pick a mood first');
     else if (k === 'pair') text = T('hintPair', 'OK switches · ▶ back to the moods');
     else if (k === 'night') text = T('hintNight', '◀ ▶ picks the night');
+    else if (k === 'halo') text = T('hintHalo', '◀ ▶ picks the halo · OK picks the painting');
     page.hint = text;
     paintStatus();
   }
@@ -710,13 +789,14 @@
   }
 
   // A brightness, night or pairing change for what is on: shown at once, sent once the arrows rest.
-  function sendLater(build) {
+  function sendLater(build, done) {
     if (sendTimer) clearTimeout(sendTimer);
     sendTimer = setTimeout(function () {
       sendTimer = null;
       var body = build();
       if (!body) return;
       post(body, safe(function (err, r, code) {
+        if (done) done(err);
         if (err) {
           localBri = {};
           localNight = null;
@@ -789,7 +869,7 @@
   function signature() {
     var v = view();
     return JSON.stringify([lang(), v.kind, v.stale, v.changed, v.note, v.curId, data && data.now, data && data.moods, data && data.wall ? 1 : 0,
-      pending && pending.id, localPair]);
+      pending && pending.id, localPair, data && data.halos, localHalo]);
   }
 
   function redraw() {
@@ -851,6 +931,9 @@
           if (n && typeof n.pair === 'boolean' && n.pair === localPair) localPair = null;
           if (n && typeof n.night === 'number' && n.night === localNight) localNight = null;
           if (n && n.id && localBri[n.id] && n.bri === localBri[n.id]) delete localBri[n.id];
+          for (var hk in localHalo) {
+            if (localHalo.hasOwnProperty(hk) && (data && data.halos && data.halos[hk] ? data.halos[hk] : 'mood') === localHalo[hk]) delete localHalo[hk];
+          }
           refresh(false);
         }));
         ctx.live.onStatus(safe(function () { refresh(false); }));
@@ -910,6 +993,9 @@
       } else if (k === 'night') {
         var st = tapped('data-step');
         if (st) changeNight(Number(st));
+      } else if (k === 'halo') {
+        var hst = tapped('data-step');
+        if (hst) changeHalo(Number(hst)); else nextHaloTarget();
       }
     }),
 
@@ -944,6 +1030,7 @@
           var d = dir === 'left' ? -1 : 1;
           if (k === 'bri') { changeBri(d); return true; }
           if (k === 'night') { changeNight(d); return true; }
+          if (k === 'halo') { changeHalo(d); return true; }
           if (k === 'pair') return dir === 'right' ? (remembered(rowW) || true) : true;
         }
         if (dir === 'up') return ci > 0 ? ctls[ci - 1] : undefined;

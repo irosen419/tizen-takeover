@@ -64,6 +64,7 @@ const PRESET_WAIT_MAX_MS = 2000;
 const LIGHT_STEP_MIN_MS = 3000; // Menorah lighting: never a candle faster than this
 // WLED's colour gamma that the power estimate and forest-render assume.
 const GAMMA = 2.8;
+const HALO_BRI_MIN = 120; // a picked halo is never dimmer than this (0-255)
 const BRI_MIN = 10;
 const BRI_MAX = 100;
 const MAX_N = 6;
@@ -163,7 +164,7 @@ function cleanResource(r) {
     rev,
     data: {
       state: d.state, problem: typeof d.problem === 'string' ? d.problem.slice(0, 20) : '',
-      now: d.now, moods: d.moods, wall: isObj(d.wall) ? d.wall : null,
+      now: d.now, moods: d.moods, halos: isObj(d.halos) ? d.halos : {}, haloDesigns: Array.isArray(d.haloDesigns) ? d.haloDesigns : [], wall: isObj(d.wall) ? d.wall : null,
       last: isObj(d.last) && RESULTS.indexOf(d.last.result) >= 0 ? { result: d.last.result, at: Number(d.last.at) || 0 } : null
     }
   };
@@ -172,7 +173,7 @@ function cleanResource(r) {
 /* ---------- the state file ---------- */
 
 function emptyState() {
-  return { v: 1, current: null, briByMood: {}, pair: true, tune: {}, snapshot: null, probe: null, last: null, offAt: 0, nightPicked: null };
+  return { v: 1, current: null, briByMood: {}, pair: true, tune: {}, snapshot: null, probe: null, last: null, offAt: 0, nightPicked: null, halos: {} };
 }
 
 function cleanSnapshot(s) {
@@ -205,6 +206,7 @@ function loadState(file) {
   if (isObj(np) && Number.isInteger(np.n) && np.n >= 1 && np.n <= 8 && typeof np.date === 'string' && /^\d{4}-\d\d-\d\d$/.test(np.date) &&
     typeof np.key === 'string' && ID_RE.test(np.key)) st.nightPicked = { n: np.n, date: np.date, key: np.key };
   if (isObj(raw.briByMood)) Object.keys(raw.briByMood).forEach((k) => { const v = raw.briByMood[k]; if (ID_RE.test(k) && Number.isInteger(v) && v >= BRI_MIN && v <= BRI_MAX) st.briByMood[k] = v; });
+  if (isObj(raw.halos)) C.PAINTINGS.forEach((p) => { const v = raw.halos[p]; if (typeof v === 'string' && (v === 'dark' || ID_RE.test(v))) st.halos[p] = v; });
   if (typeof raw.pair === 'boolean') st.pair = raw.pair;
   if (isObj(raw.tune)) Object.keys(raw.tune).forEach((k) => { if (ID_RE.test(k) && isObj(raw.tune[k])) st.tune[k] = raw.tune[k]; });
   st.snapshot = cleanSnapshot(raw.snapshot);
@@ -356,7 +358,30 @@ function createController(opts) {
     if (typeof id !== 'string' || !ID_RE.test(id)) throw bad('send a mood id, like christmas (./hub moods list)');
     const m = C.moodById(catalog, id);
     if (!m) throw bad('there is no mood with that id (./hub moods list)');
-    return m;
+    return withHalos(m);
+  }
+
+  // A mood with the painting halos a person picked (Moods halo) in place of its
+  // own, per painting. A wash mood (no vases) has no halos to swap. A design that
+  // listens to the board mic moves the whole mood to its effects form: the
+  // Pi-drawn engine never streams the mic, so the effects form is the one that reacts.
+  function withHalos(m) {
+    const picks = C.PAINTINGS.filter((p) => st.halos[p] && (st.halos[p] === 'dark' || C.designById(catalog, st.halos[p])));
+    if (!picks.length || m.wash || !m.vases) return m;
+    const c = copy(m);
+    const own = c.halos || { bri: 0, guitar: null, drum: null, mic: null };
+    c.halos = { bri: own.bri, guitar: own.guitar, drum: own.drum, mic: own.mic };
+    picks.forEach((p) => { c.halos[p] = st.halos[p] === 'dark' ? null : st.halos[p]; });
+    const lit = C.PAINTINGS.map((p) => C.designById(catalog, c.halos[p])).filter(Boolean);
+    if (lit.length) c.halos.bri = Math.max(c.halos.bri, HALO_BRI_MIN);
+    const needs = Object.assign({}, c.needs);
+    if (lit.some((d) => (d.needs || []).indexOf('mic') >= 0)) {
+      needs.mic = true;
+      if (c.render && c.render.type === 'pi-drawn') c.render = { type: 'wled-effects', fps: c.render.fps, maxMa: c.render.maxMa };
+    }
+    if (lit.some((d) => W.isPerSide(d))) needs.sides = true;
+    c.needs = needs;
+    return c;
   }
 
   function briArg(v, what) {
@@ -648,11 +673,12 @@ function createController(opts) {
   // The list the screens draw. Menorah's preview and its night follow the day
   // and the night picked today, so the list is built again when either changes.
   function moodList() {
-    const day = JSON.stringify([today(), st.nightPicked]);
+    const day = JSON.stringify([today(), st.nightPicked, st.halos]);
     if (listCache && day === listDay) return listCache;
     if (!catalog) return [];
     listDay = day;
-    listCache = C.visibleMoods(catalog).map((m) => {
+    listCache = C.visibleMoods(catalog).map((m0) => {
+      const m = withHalos(m0);
       const ctx = ctxFor(m, { night: pickedToday(m) || undefined });
       let comp = null;
       let pv = null;
@@ -693,12 +719,27 @@ function createController(opts) {
     return { id: c.id, bri: c.bri, path: c.path, approx: c.approx.slice(), night: c.night, pair: st.pair, govee: c.govee, stale: stale(), at: c.at };
   }
 
+  // The halos picked per painting ('dark' = that painting off), only the ones set.
+  function haloView() {
+    const o = {};
+    C.PAINTINGS.forEach((p) => { if (st.halos[p]) o[p] = st.halos[p]; });
+    return o;
+  }
+
+  // What a screen may pick for a painting: id, names, words, and whether it listens to the mic.
+  function haloChoices() {
+    if (!catalog) return [];
+    return C.haloDesigns(catalog).map((d) => ({
+      id: d.id, name: d.name, es: d.es, desc: d.desc, descEs: d.descEs, mic: (d.needs || []).indexOf('mic') >= 0, pv: copy(d.pv) || null
+    }));
+  }
+
   function build() {
     let state = 'ok';
     let problem = '';
     if (catProblem) { state = 'error'; problem = catProblem; } else if (!cfg.wledUrl) { state = 'notset'; problem = cfg.wledProblem || 'nowled'; } else if (st.last && st.last.result === 'failed') { state = 'error'; problem = st.last.why || 'noanswer'; } else if (st.current && st.current.lightStop) problem = st.current.lightStop; // Menorah lighting stopped short (a brightness change keeps it)
     const moods = moodList().map((m) => Object.assign({}, m, { bri: st.briByMood[m.id] || m.bri }));
-    return { state, problem, now: nowOf(), moods, wall: wallView(), last: st.last ? { result: st.last.result, at: st.last.at } : null };
+    return { state, problem, now: nowOf(), moods, halos: haloView(), haloDesigns: haloChoices(), wall: wallView(), last: st.last ? { result: st.last.result, at: st.last.at } : null };
   }
 
   function push() {
@@ -852,6 +893,64 @@ function createController(opts) {
     return out;
   }
 
+  // Halos per painting. spec: { guitar?, drum?, mic?, all?, reset? }, each a halo
+  // design id, 'dark' (that painting off) or 'mood' (back to the mood's own).
+  // Kept until changed; every mood uses them in place of its own halos (a wash
+  // mood has none to swap). The mood on now is sent again, lamp and bars untouched.
+  async function doHalo(spec, opt) {
+    needWall();
+    const s = isObj(spec) ? spec : {};
+    const dry = (opt && opt.dry === true) || cfg.dry;
+    const keys = Object.keys(s).filter((k) => s[k] !== undefined);
+    const bad1 = keys.filter((k) => ['guitar', 'drum', 'mic', 'all', 'reset'].indexOf(k) < 0)[0];
+    if (bad1) throw bad('a halo change takes guitar, drum, mic, all or reset (not "' + bad1 + '")');
+    if (!keys.length) throw bad('say what to change: guitar, drum, mic, all or reset (./hub moods halo list shows the designs)');
+    if (s.reset !== undefined && s.reset !== true) throw bad('"reset" must be true');
+    if (s.reset && keys.length > 1) throw bad('reset goes alone');
+    const next = Object.assign({}, st.halos);
+    const pick = (v, what) => {
+      if (v === 'mood') return null;
+      if (v === 'dark') return 'dark';
+      const d = typeof v === 'string' && ID_RE.test(v) ? C.designById(catalog, v) : null;
+      if (!d || d.for !== 'halo' || d.hidden) throw bad('"' + what + '" must be a halo design id, dark or mood (./hub moods halo list)');
+      return v;
+    };
+    if (s.reset) C.PAINTINGS.forEach((p) => { delete next[p]; });
+    const put1 = (p, v, what) => { const r = pick(v, what); if (r) next[p] = r; else delete next[p]; };
+    if (s.all !== undefined) C.PAINTINGS.forEach((p) => put1(p, s.all, 'all'));
+    C.PAINTINGS.forEach((p) => { if (s[p] !== undefined) put1(p, s[p], p); });
+    const before = st.halos;
+    st.halos = next;
+    const cur = st.current;
+    try {
+      if (dry) {
+        log('moods: dry run, nothing sent');
+        if (!cur) return { ok: true, dry: true, halos: haloView(), plan: { wled: [], applied: false } };
+        const r = await doSet(cur.id, { pair: false, dry: true, bri: cur.bri });
+        return Object.assign({ halos: haloView() }, r);
+      }
+      listCache = null;
+      let out = { ok: true, result: 'ok', applied: false, now: nowOf() };
+      if (cur) {
+        try {
+          out = Object.assign({ applied: true }, await doSet(cur.id, { pair: false, bri: cur.bri }));
+        } catch (e) {
+          // The picks stay for the next mood set; the wall keeps what it had.
+          save();
+          push();
+          throw e;
+        }
+      }
+      save();
+      push();
+      log('moods: halos set (' + plural(Object.keys(st.halos).length, 'painting') + ' picked)');
+      out.halos = haloView();
+      return out;
+    } finally {
+      if (dry) { st.halos = before; listCache = null; }
+    }
+  }
+
   async function doOff(opt) {
     needWall();
     const dry = (opt && opt.dry === true) || cfg.dry;
@@ -943,7 +1042,7 @@ function createController(opts) {
     if (typeof pair !== 'boolean') throw bad('"pair" must be true or false');
     if (cfg.dry) return { ok: true, dry: true, plan: { pair } };
     const cur = st.current && (id === undefined || id === null || st.current.id === id) ? st.current : null;
-    const mood = cur ? C.moodById(catalog, cur.id) : null;
+    const mood = cur && C.moodById(catalog, cur.id) ? withHalos(C.moodById(catalog, cur.id)) : null;
     st.pair = pair;
     let word = 'off';
     if (cur && mood && pair) {
@@ -974,7 +1073,7 @@ function createController(opts) {
   async function doNight(n, opt) {
     needWall();
     const cur = st.current;
-    const mood = cur ? C.moodById(catalog, cur.id) : null;
+    const mood = cur && C.moodById(catalog, cur.id) ? withHalos(C.moodById(catalog, cur.id)) : null;
     if (!mood || !mood.param || !mood.param.night) throw err(409, 'no Menorah mood is on; set one first (the night goes with a Menorah mood)');
     const p = mood.param.night;
     if (!Number.isInteger(n) || n < p.min || n > p.max) throw bad('"night" must be a whole number from ' + p.min + ' to ' + p.max);
@@ -992,7 +1091,7 @@ function createController(opts) {
     const dry = x.dry === true || cfg.dry;
     const cur = st.current;
     if (!cur) throw err(409, 'no mood is on');
-    const mood = C.moodById(catalog, cur.id);
+    const mood = withHalos(C.moodById(catalog, cur.id));
     const ev = mood && mood.render && mood.render.events && mood.render.events[name];
     if (!ev) throw bad('the mood on now has no "' + name + '" event');
     if (x.outside !== false && !dry) {
@@ -1161,7 +1260,7 @@ function createController(opts) {
       moods: d.moods.map((m) => ({ id: m.id, name: m.name, group: m.group, bri: m.bri, tags: m.tags, night: !!(m.param && m.param.night) })),
       engine: { kind: engine ? engine.kind : 'none', running: !!(es && es.running), fps: es ? es.fps : null, scale: es ? es.scale : null, estMa: es ? es.estMa : null },
       probe: pr ? { at: pr.at, effects: pr.fx ? pr.fx.length : null, palettes: pr.pal ? pr.pal.length : null, ledMa: pr.ledMa, maxPwr: pr.maxPwr, segments: pr.segments, realtime: pr.realtime, mic: pr.mic, gamma: pr.gamma === undefined ? null : pr.gamma, ver: pr.ver } : null,
-      snapshot: !!st.snapshot, pair: st.pair, last: d.last,
+      snapshot: !!st.snapshot, pair: st.pair, last: d.last, halos: d.halos, haloDesigns: d.haloDesigns.map((h) => ({ id: h.id, name: h.name, mic: h.mic })),
       director: { events: dirHandles.size, pausedFor: Math.max(0, Math.round((pausedUntil - now()) / 1000)) },
       tune: copy(st.tune)
     };
@@ -1218,6 +1317,11 @@ function createController(opts) {
     const only = (list) => keys.every((k) => list.indexOf(k) >= 0);
     return answer(() => {
       if (b.off === true) return off({});
+      // { halo: { guitar|drum|mic|all: <design id|dark|mood>, reset?: true } }: the halos, for the mood on now and the next ones.
+      if (b.halo !== undefined) {
+        if (keys.length !== 1 || !isObj(b.halo)) throw bad('a halo change goes alone, like { "halo": { "guitar": "h-comet" } }');
+        return halo(b.halo, {});
+      }
       if (b.id === undefined && keys.length === 1 && keys[0] === 'bri') return bri(b.bri, null, {});
       if (typeof b.id !== 'string' || !catalog || !C.visibleMoods(catalog).some((m) => m.id === b.id)) throw bad('send the id of a saved mood, or { "off": true }');
       if (b.step !== undefined && b.step !== true) throw bad('"step" must be true');
@@ -1241,6 +1345,7 @@ function createController(opts) {
     const d = isObj(data) ? data : {};
     return answer(() => {
       if (d.event !== undefined) return event(d.event, d.n, { outside: true });
+      if (d.halo !== undefined) return halo(d.halo, { dry: d.dry === true });
       if (d.id === 'off') return off({});
       if (d.id !== undefined) {
         const x = {};
@@ -1270,6 +1375,7 @@ function createController(opts) {
     if (sub === '/moods/event') return answer(() => event(b.name, b.n, Object.assign({ outside: true }, opt(['dry']))));
     if (sub === '/moods/probe') return answer(() => probe(opt(['dry'])), (r) => (r.dry ? 'dry run' : 'read ' + r.read + ' of ' + r.of));
     if (sub === '/moods/tune') return answer(() => tune(b.id, b), (r) => (r.dry ? 'dry run' : 'saved'));
+    if (sub === '/moods/halo') return answer(() => halo(opt(['guitar', 'drum', 'mic', 'all', 'reset']), opt(['dry'])), (r) => (r.dry ? 'dry run' : r.result || 'ok'));
     if (sub === '/moods/wall') return answer(() => wall(b.override, opt(['dry'])), (r) => (r.dry ? 'dry run' : r.override ? 'saved' : 'removed'));
     return Promise.resolve({ status: 404, body: { ok: false, error: 'no such call' } });
   }
@@ -1282,6 +1388,7 @@ function createController(opts) {
   function probe(x) { return queue(() => doProbe(x)); }
   function tune(id, t) { return queue(() => doTune(id, t)); }
   function wall(override, x) { return queue(() => doWall(override, x)); }
+  function halo(spec, x) { return queue(() => doHalo(spec, x)); }
 
   function start() {
     if (catProblem) log('moods: the catalog could not be read, moods off');
@@ -1311,7 +1418,7 @@ function createController(opts) {
   }
 
   return {
-    start, close, refresh, status, nowFlat, list, set, off, bri, night, event, probe, tune, wall, looks,
+    start, close, refresh, status, nowFlat, list, set, off, bri, night, event, probe, tune, wall, halo, looks,
     screenAllowed, screenSet, command, http: httpCall,
     resource: build, engine: () => engine,
     debug: () => ({ director: dirHandles.size, ups: upHandles.size, pausedUntil, snapshot: copy(st.snapshot), state: copy(st) })

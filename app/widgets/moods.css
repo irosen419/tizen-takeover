@@ -343,6 +343,11 @@
 .md-step-btn { width: 1.1rem; height: 1.1rem; color: var(--text-2); }
 .md-step-btn.is-end { opacity: 0.3; }
 .md-step-value { min-width: 3.2rem; padding: 0 0.3rem; text-align: center; font-size: 0.9rem; line-height: 1.35; color: var(--text); white-space: nowrap; }
+.md-ctl-halo { min-height: 1.5rem; padding-top: 0.05rem; padding-bottom: 0.05rem; margin-bottom: 0; }
+.md-ctl-halo .md-ctl-label { white-space: nowrap; }
+.md-step-halo { min-width: 0; max-width: 62%; }
+.md-halo-value { min-width: 6.2rem; max-width: 12rem; overflow: hidden; text-overflow: ellipsis; }
+.md-halo-value.is-own { color: var(--text-2); }
 .md-candles { display: flex; align-items: flex-end; margin-left: 0.8rem; flex: 0 0 auto; }
 .md-candle { display: block; width: 0.22rem; height: 0.8rem; margin-left: 0.18rem; border-radius: 0.1rem; background: rgba(255, 255, 255, 0.16); }
 .md-candle.is-lit { background: #ffb347; box-shadow: 0 -0.15rem 0.35rem rgba(255, 179, 71, 0.65); }
@@ -463,6 +468,7 @@
 .md-page.is-full .md-state { font-size: 0.82rem; padding: 0.06rem 0.55rem 0.1rem; }
 .md-page.is-full .md-ctls { margin-top: 0.9rem; }
 .md-page.is-full .md-ctl { min-height: 3rem; padding: 0.45rem 0.9rem; }
+.md-page.is-full .md-ctl-halo { min-height: 2.5rem; padding-top: 0.25rem; padding-bottom: 0.25rem; }
 .md-page.is-full .md-ctl-label { font-size: 1.15rem; }
 .md-page.is-full .md-pip { margin-left: 0.6rem; }
 .md-page.is-full .md-pip-dot { width: 0.95rem; height: 0.95rem; }
