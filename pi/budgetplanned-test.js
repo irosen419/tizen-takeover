@@ -136,11 +136,13 @@ async function main() {
       { id: 'p-1', label: 'Winter boots', amount: 120, date: day(5), match: null, state: 'upcoming', matchedDate: day(1) },
       { id: 'p-2', label: 'Gift', amount: 40, date: day(-3), state: 'overdue' },
       { id: 'p-3', label: 'Desk lamp', amount: 35, date: day(-2), match: 'lamps', state: 'matched', matchedDate: day(-1), matchedAmount: 34.5 },
-      { id: 'p-4', label: 'Sofa', amount: 900, date: null, state: 'later' }
+      { id: 'p-4', label: 'Sofa', amount: 900, date: null, state: 'later' },
+      { id: 'p-5', label: 'Watch', amount: 60, date: null, state: 'undated' }
     ];
     const s = budget.checkSection('planned', { cardDay: day(4), items: items }, '2026-11-27T12:00:00Z');
     assert.strictEqual(s.cardDay, day(4));
-    assert.strictEqual(s.items.length, 4);
+    assert.strictEqual(s.items.length, 5);
+    assert.strictEqual(s.items[4].state, 'undated', 'a buy with no date keeps the whole section');
     assert.ok(!('matchedDate' in s.items[0]), 'only a matched buy keeps matchedDate');
     assert.deepStrictEqual([s.items[2].matchedAmount, s.items[2].match], [34.5, 'lamps']);
     assert.deepStrictEqual([s.items[3].date, s.items[3].match, s.items[1].match], [null, null, null]);
@@ -150,8 +152,8 @@ async function main() {
     snap.planned = { items: items };
     const n = budget.normalizeSnapshot(snap, Date.now());
     const lines = budget.summaryLines(budget.merge(budget.emptyData(), n, Date.now()).data).join('\n');
-    assert.ok(/4 planned buys \(1 upcoming, 1 later, 1 overdue, 1 matched\)/.test(lines), lines);
-    assert.ok(!/boots|Gift|Lamp|120|34/.test(lines), 'no label, shop or amount: ' + lines);
+    assert.ok(/5 planned buys \(1 upcoming, 1 later, 1 overdue, 1 matched, 1 undated\)/.test(lines), lines);
+    assert.ok(!/boots|Gift|Lamp|Watch|\b120\b|34\.5/.test(lines), 'no label, shop or amount: ' + lines);
   });
 
   await check('server: a change goes to the budget app with the token, its list reaches screens at once, logs say no label or amount', async () => {
