@@ -62,11 +62,11 @@ function snapshot(items) {
 function fakeBudgetApp(env) {
   const app = { seen: [], refuse: false, items: [
     { id: 'a0000001', label: 'Gift for Sam', amount: 40, date: day(-2), match: null, state: 'overdue' },
+    { id: 'a0000006', label: 'Haircut', amount: 30, date: null, match: null, state: 'upcoming' },
     { id: 'a0000002', label: 'Concert tickets', amount: 85, date: day(2), match: null, state: 'upcoming' },
     { id: 'a0000003', label: 'Winter boots', amount: 120, date: day(6), match: 'zappos', state: 'upcoming' },
     { id: 'a0000004', label: 'Desk lamp', amount: 35, date: day(-4), match: 'Lamp Shop', state: 'matched', matchedDate: day(-3), matchedAmount: 34.5 },
-    { id: 'a0000005', label: 'Sofa', amount: 900, date: day(20), match: null, state: 'later' },
-    { id: 'a0000006', label: 'Haircut', amount: 30, date: null, match: null, state: 'upcoming' }
+    { id: 'a0000005', label: 'Sofa', amount: 900, date: day(20), match: null, state: 'later' }
   ], next: 7 };
   app.srv = http.createServer((req, res) => {
     let text = '';
@@ -137,7 +137,7 @@ async function main() {
       await H.openPanel(page, 'budget-lab');
       if (await page.evaluate(() => window.HUB_TEST.mode()) !== 'full') await H.fullScreen(page);
 
-      await check('list: in the reading column, the owner\'s order, state lines, Add last', async () => {
+      await check('list: in the reading column, the owner\'s order with undated last (Haircut is stored second), state lines, Add last', async () => {
         const r = await rows(page);
         assert.deepStrictEqual(r.map((x) => x.label), ['Gift for Sam', 'Concert tickets', 'Winter boots', 'Desk lamp', 'Sofa', 'Haircut', 'Add a planned buy']);
         assert.strictEqual(r[0].amount, '$40');
@@ -221,7 +221,7 @@ async function main() {
       });
 
       await check('a refusal: the budget app\'s reason in a toast, the form stays open', async () => {
-        await focusTo(page, 'planned-a0000003', 'ArrowDown');
+        await focusTo(page, 'planned-a0000003', 'ArrowUp');
         await H.key(page, 'Enter');
         await H.sleep(300);
         await focusTo(page, 'planned-save');
