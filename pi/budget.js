@@ -67,7 +67,7 @@ const MAX_INVEST_HISTORY = 92;
 const MAX_TREND_ROWS = 8;
 const WEEKDAYS = 7;
 // Planned buys (the budget app owns them; Budget lab shows and edits them).
-const PLANNED_STATES = ['upcoming', 'later', 'overdue', 'matched'];
+const PLANNED_STATES = ['upcoming', 'later', 'overdue', 'matched', 'undated'];
 const MAX_PLANNED = 50;
 // Sections that are lists; sent as a plain list or as { asOf, items }.
 const LISTS = { goals: 8, alerts: 5, planned: MAX_PLANNED };
@@ -336,12 +336,13 @@ const CHECK = {
   },
 
   // Planned buys, as the budget app keeps them (it is their only home; the
-  // hub never keeps a list of its own), in the owner's order. Each has a
+  // hub never keeps a list of its own), dated ones first and undated last. Each has a
   // label, an amount, a day (or none) and the shop text a charge must hold
   // (or none), and its state: upcoming (counted before card day), later (on
   // or after card day), overdue (the day passed with no charge) or matched
   // (the charge is in: matchedDate and matchedAmount say when and how
-  // much, and it stays out of the daily goal and streak).
+  // much, and it stays out of the daily goal and streak) or undated (no
+  // day: a wish list entry, counted nowhere).
   planned: (s) => {
     const out = {};
     F.put(out, 'cardDay', F.dateOf(s, 'cardDay', '', false));
