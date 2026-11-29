@@ -126,7 +126,7 @@ var HUB_CONFIG = {
       { widget: 'awws',           x: 6, y: 0, w: 3, h: 3 },
       { widget: 'ambience',       x: 3, y: 5, w: 3, h: 1 },
       { widget: 'wotd',           x: 0, y: 1, w: 3, h: 1 },
-      { widget: 'budget-room',    x: 9, y: 3, w: 3, h: 3 },
+      { widget: 'budget-lab',     x: 9, y: 3, w: 3, h: 3 },
       { widget: 'investments',    x: 9, y: 0, w: 3, h: 3 },
       { widget: 'nowplaying',      x: 0, y: 4, w: 3, h: 1 },
       { widget: 'grocery',        x: 6, y: 3, w: 3, h: 3 }
