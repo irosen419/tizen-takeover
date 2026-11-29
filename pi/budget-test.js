@@ -601,6 +601,47 @@ async function main() {
     assert.ok(!('investments' in budget.cleanResource({ rev: 1, data: broken }).data));
   });
 
+  const NET = {
+    total: 39095.65, checking: 1400.05, savings: 8000.25, investments: 30120.75, cards: 425.4,
+    accounts: [{ label: 'Total Checking', kind: 'checking', value: 1400.05 }, { label: 'Online Savings', kind: 'savings', value: 8000.25 },
+      { label: 'Roth IRA', kind: 'investment', value: 30120.75 }, { label: 'Sapphire Reserve', kind: 'card', value: 425.4 }]
+  };
+
+  await check('networth: the clean copy, signed figures, loans, a counted more row, unknown fields dropped', () => {
+    const c = Object.assign({}, one('networth', NET).clean); delete c.asOf;
+    assert.deepStrictEqual(c, NET);
+    assert.strictEqual(one('networth', withField(NET, 'total', -2500.556)).clean.total, -2500.56);
+    assert.strictEqual(one('networth', withField(NET, 'checking', -20)).clean.checking, -20);
+    const loan = withField(withField(NET, 'loans', 9000), 'accounts', NET.accounts.concat([{ label: 'Auto loan', kind: 'loan', value: 9000 }]));
+    assert.strictEqual(one('networth', loan).clean.loans, 9000);
+    const more = withField(NET, 'accounts', [{ label: '3 more', kind: 'checking', value: 5, more: 3, mask: '1234' }]);
+    assert.deepStrictEqual(one('networth', more).clean.accounts, [{ label: '3 more', kind: 'checking', value: 5, more: 3 }]);
+    assert.ok(!('balance' in one('networth', withField(NET, 'balance', 5)).clean));
+  });
+
+  await check('networth: required fields, kinds, limits, a loan row needs loans, no emails or links', () => {
+    const err = (k, v) => one('networth', withField(NET, k, v)).error;
+    assert.ok(/"total" is missing/.test(one('networth', withField(NET, 'total', undefined)).error));
+    assert.ok(/"cards" is missing/.test(one('networth', withField(NET, 'cards', undefined)).error));
+    assert.ok(/"accounts" is missing/.test(one('networth', withField(NET, 'accounts', undefined)).error));
+    assert.ok(/from -10,000,000/.test(err('savings', 10000001)));
+    assert.ok(/"kind" must be/.test(err('accounts', [{ label: 'X', kind: 'crypto', value: 1 }])));
+    assert.ok(/"more" must be a whole number/.test(err('accounts', [{ label: 'X', kind: 'card', value: 1, more: 1 }])));
+    assert.ok(/"loans" is missing/.test(err('accounts', [{ label: 'Loan', kind: 'loan', value: 1 }])));
+    assert.ok(/holds an email address/.test(err('accounts', [{ label: 'me@example.com', kind: 'card', value: 1 }])));
+    const many = []; for (let i = 0; i < 21; i++) many.push({ label: 'A' + i, kind: 'checking', value: 1 });
+    assert.ok(err('accounts', many));
+    assert.strictEqual(one('networth', withField(NET, 'accounts', many.slice(0, 20))).clean.accounts.length, 20);
+  });
+
+  await check('./hub budget show for networth: counts only, never a name or an amount', () => {
+    const data = budget.merge(null, budget.normalizeSnapshot(snap({ networth: NET }), NOW), NOW).data;
+    const lines = budget.summaryLines(data);
+    assert.strictEqual(lines[1], '  networth  4 accounts (1 checking, 1 savings, 1 investment, 1 card), as of 2026-11-16 15:10 UTC');
+    const all = JSON.stringify(lines) + JSON.stringify(budget.summaryData(data));
+    ['Checking', 'Sapphire', 'Roth', '39095', '1400', '8000', '425'].forEach((w) => assert.ok(all.indexOf(w) < 0, 'shows ' + w));
+  });
+
   await check('./hub budget show for investments: counts and dates only, never a name or an amount', () => {
     const n = budget.normalizeSnapshot(snap({ investments: INVEST }), NOW);
     const data = budget.merge(null, n, NOW).data;

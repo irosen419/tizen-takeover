@@ -15,7 +15,9 @@
  * total, its accounts and top holdings in dollars (also hidden in guest mode),
  * and a third on 2026-11-24: the trends section, everyday spending this month
  * by category and by merchant against the usual, and an average per weekday
- * (blurred in guest mode too).
+ * (blurred in guest mode too), and a fourth on 2026-11-29: the networth
+ * section, checking, savings, investments, what the cards and any loan owe,
+ * the net and each account by name (hidden in guest mode).
  * The budget app talks to the server on the Pi itself, so none of it goes
  * through the cloud.
  *
@@ -39,7 +41,7 @@ const MAX_BYTES = 48 * 1024; // 49,152 bytes of JSON
 const MAX_FUTURE_MS = 10 * 60 * 1000;
 const MAX_AMOUNT = 1000000;
 const MAX_DAYS = 366;
-const SECTIONS = ['room', 'cardDay', 'goals', 'alerts', 'lab', 'merchants', 'pace', 'runway', 'investments', 'trends', 'planned'];
+const SECTIONS = ['room', 'cardDay', 'goals', 'alerts', 'lab', 'merchants', 'pace', 'runway', 'investments', 'trends', 'planned', 'networth'];
 const GOAL_STATES = ['clean', 'on-pace', 'over', 'under'];
 // Budget lab: where spare money on card day goes, and the runway's steps.
 const SPLIT_KEYS = ['savings', 'awws', 'buffer', 'extra'];
@@ -63,6 +65,9 @@ const MAX_INVEST = 10000000;
 const MAX_INVEST_ACCOUNTS = 6;
 const MAX_INVEST_TOP = 8;
 const MAX_INVEST_HISTORY = 92;
+// networth: balances by kind; rows per kind (the budget app folds the rest).
+const NET_KINDS = ['checking', 'savings', 'investment', 'card', 'loan'];
+const MAX_NET_ROWS = 20;
 // trends (the Spending widget's Where it goes page): rows per list, weekdays.
 const MAX_TREND_ROWS = 8;
 const WEEKDAYS = 7;
@@ -395,6 +400,25 @@ const CHECK = {
     };
   },
 
+  // Net worth: the owner asked for his balances on the TV on 2026-11-29
+  // (guest mode hides them there). One total per kind and the net, then each
+  // account by name. No account numbers: a field not named here is dropped.
+  networth: (s) => {
+    const sbig = { max: MAX_INVEST, signed: true };
+    const out = { total: amountOf(s, 'total', '', true, sbig) };
+    ['checking', 'savings', 'investments', 'cards'].forEach((k) => { out[k] = amountOf(s, k, '', true, sbig); });
+    F.put(out, 'loans', amountOf(s, 'loans', '', false, sbig));
+    const rows = F.listOf(s, 'accounts', MAX_NET_ROWS, '', true);
+    out.accounts = F.eachEntry(rows, 'account', (e, where) => {
+      const a = { label: F.textOf(e, 'label', 30, where, true), kind: F.choiceOf(e, 'kind', NET_KINDS, where),
+        value: amountOf(e, 'value', where, true, sbig) };
+      F.put(a, 'more', F.wholeOf(e, 'more', where, false, { min: 2, max: MAX_COUNT }));
+      return a;
+    });
+    if (out.accounts.some((a) => a.kind === 'loan') && out.loans === undefined) throw wrong('"loans" is missing (an account is a loan)');
+    return out;
+  },
+
   // The portfolio: the owner approved dollar figures on the TV on 2026-11-19
   // (guest mode hides them there). Totals, accounts and top holdings, plus one
   // total per date so the TV can draw a trend. No quantities, no account
@@ -625,6 +649,11 @@ function sectionCounts(name, s) {
     return { month: s.month, categories: (s.categories || []).length, merchants: (s.merchants || []).length,
       weekdays: (s.weekdays || []).filter((v) => v !== null).length };
   }
+  if (name === 'networth') {
+    const c = { accounts: s.accounts.length };
+    NET_KINDS.forEach((k) => { c[k] = s.accounts.filter((a) => a.kind === k).length; });
+    return c;
+  }
   if (name === 'investments') {
     const n = s.history ? s.history.length : 0;
     return { accounts: s.accounts.length, holdings: (s.top || []).length, days: n, from: n ? s.history[0].date : null, to: n ? s.history[n - 1].date : null };
@@ -675,6 +704,10 @@ function sectionLine(name, s) {
   if (name === 'trends') {
     return plural(c.categories, 'category', 'categories') + ', ' + plural(c.merchants, 'merchant') + ', ' +
       (c.weekdays ? c.weekdays + ' of 7 weekdays' : 'no weekdays') + ' in ' + c.month;
+  }
+  if (name === 'networth') {
+    const parts = NET_KINDS.filter((k) => c[k]).map((k) => c[k] + ' ' + k);
+    return plural(c.accounts, 'account') + (parts.length ? ' (' + parts.join(', ') + ')' : '');
   }
   if (name === 'investments') {
     return plural(c.accounts, 'account') + ', ' + plural(c.holdings, 'holding') + ', ' +

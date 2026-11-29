@@ -44,7 +44,7 @@
   'use strict';
 
   var KEY = 'homeHub.guest.v1';
-  var MONEY = ['awws', 'awws-money', 'budget-room', 'budget-card', 'budget-goals', 'budget-lab', 'investments', 'spending'];
+  var MONEY = ['awws', 'awws-money', 'budget-room', 'budget-card', 'budget-goals', 'budget-lab', 'investments', 'networth', 'spending'];
   var CLS = 'guest-blur';
   var TEXT = 'hubGuestText';   // the span's property holding the amount it replaced
 

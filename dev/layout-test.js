@@ -464,9 +464,9 @@ async function checkNoLoop() {
 }
 
 async function checkBudgetLayout() {
-  // config.js's "Budget" layout: Budget lab at 4 x 3 under Daily room, Goals
-  // at 4 x 3, Calendar on it, the whole grid covered, every tile drawn, and
-  // Down from Daily room reaches the lab.
+  // config.js's "Budget" layout: Budget lab at 4 x 3 under Net worth (which
+  // took Daily room's place on 2026-11-29), Goals at 4 x 3, the whole grid
+  // covered, every tile drawn, and Down from Net worth reaches the lab.
   await setLayout(null);
   const box = { window: {} };
   require('vm').runInNewContext(fs.readFileSync(path.join(ROOT, 'app', 'config.js'), 'utf8') + ';this.C = HUB_CONFIG;', box);
@@ -483,7 +483,10 @@ async function checkBudgetLayout() {
   assert(lab && lab.x === 0 && lab.y === 3 && lab.w === 4 && lab.h === 3, 'budget-lab: ' + JSON.stringify(lab));
   const goals = budget.filter((t) => t.widget === 'budget-goals')[0];
   assert(goals && goals.w === 4 && goals.h === 3, 'budget-goals: ' + JSON.stringify(goals));
-  // Spending on top beside Daily room; Card day and Goals moved down beside the lab.
+  const nw = budget.filter((t) => t.widget === 'networth')[0];
+  assert(nw && nw.x === 0 && nw.y === 0 && nw.w === 4 && nw.h === 3, 'networth: ' + JSON.stringify(nw));
+  assert(!budget.some((t) => t.widget === 'budget-room'), 'Daily room is still on the Budget layout');
+  // Spending on top beside Net worth; Card day and Goals moved down beside the lab.
   const sp = budget.filter((t) => t.widget === 'spending')[0];
   assert(sp && sp.x === 4 && sp.y === 0 && sp.w === 8 && sp.h === 3, 'spending: ' + JSON.stringify(sp));
   const context = await newContext();
@@ -497,13 +500,13 @@ async function checkBudgetLayout() {
   assert(await cellAt(page, 'budget-lab', 0, 3, 4, 3), 'budget-lab cell: ' + JSON.stringify(await look.cell(page, 'budget-lab')));
   assert(await cellAt(page, 'budget-goals', goals.x, goals.y, 4, 3), 'budget-goals cell: ' + JSON.stringify(await look.cell(page, 'budget-goals')));
   await waitIdle(page);
-  await page.evaluate(() => { const t = document.querySelector('.cell[data-widget="budget-room"] .tile'); if (t) t.click(); });
-  await until(async () => (await look.open(page)) === 'budget-room', 4000, 'Daily room did not open');
+  await page.evaluate(() => { const t = document.querySelector('.cell[data-widget="networth"] .tile'); if (t) t.click(); });
+  await until(async () => (await look.open(page)) === 'networth', 4000, 'Net worth did not open');
   await page.keyboard.press('Escape');
   await until(async () => (await look.open(page)) === null, 4000, 'the panel did not close');
   await waitIdle(page);
   await page.keyboard.press('ArrowDown');
-  assert((await look.focused(page)) === 'budget-lab', 'Down from Daily room: ' + (await look.focused(page)));
+  assert((await look.focused(page)) === 'budget-lab', 'Down from Net worth: ' + (await look.focused(page)));
   // OK on the lab opens full screen at once (no small panel); one Back closes it.
   await page.keyboard.press('Enter');
   await until(async () => (await look.open(page)) === 'budget-lab', 4000, 'the lab did not open');
@@ -592,7 +595,7 @@ async function main() {
   await check('4. A layout waits while a panel is open, then applies', checkWaitsForPanel);
   await check('5. A new set of widgets reloads once; the reset reloads once more', checkReload);
   await check('6. A layout that cannot be saved does not reload in a loop', checkNoLoop);
-  await check('7. config.js\'s Budget layout: Budget lab at 4 x 3 under Daily room, Goals 4 x 3, Spending 8 x 3 on top, no gaps, OK opens it full screen', checkBudgetLayout);
+  await check('7. config.js\'s Budget layout: Budget lab at 4 x 3 under Net worth, Goals 4 x 3, Spending 8 x 3 on top, no gaps, OK opens it full screen', checkBudgetLayout);
   await check('8b. The bar\'s Main follows the Pi; another layout stays put; Guest mode on/off never changes either', checkMainFollowsPi);
   await check('8. Focus starts on the top-left tile; a layout arriving refocuses it unless the remote was just used', checkTopLeftFocus);
 }
