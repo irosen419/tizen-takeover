@@ -152,6 +152,12 @@ h1, h2, p { margin: 0; }
 }
 .t-bar .t-pill-retry { display: none; }
 .t-body { padding-top: 20px; }
+/* A phone held sideways stays one widget (app/touch.js device()); a slimmer
+ * bar gives the widget the height. Side insets come from .t-app's padding. */
+@media (orientation: landscape) and (max-height: 499px) {
+  .t-app.is-phone .t-bar { min-height: 48px; }
+  .t-app.is-phone .t-body { padding-top: 12px; }
+}
 
 .t-view.is-entering { animation: t-in 260ms var(--ease) both; }
 .t-menu.is-back { animation: t-back 220ms var(--ease) both; }
