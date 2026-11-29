@@ -468,6 +468,25 @@ async function main() {
       await page.ctx.close();
     });
 
+    await check('rows fit their pane: a tablet column (1024x768) and a phone sideways (844x390), Spanish, names never squeezed', async () => {
+      for (const size of [{ width: 1024, height: 768 }, { width: 844, height: 390 }]) {
+        const page = await open({ size: { viewport: size, deviceScaleFactor: 1, hasTouch: true, isMobile: true }, lang: 'es' });
+        const s = await page.evaluate(() => {
+          const out = [];
+          document.querySelectorAll('.px-row').forEach((row) => {
+            const box = (row.closest('.t-pane') || row.closest('.t-body')).getBoundingClientRect();
+            row.querySelectorAll('*').forEach((n) => { const r = n.getBoundingClientRect(); if (r.width && r.right > box.right + 1) out.push('past the edge: ' + n.className); });
+            const name = row.querySelector('.px-name').getBoundingClientRect().width;
+            if (name < 120) out.push('name ' + Math.round(name) + ' px');
+          });
+          return out;
+        });
+        assert(!s.length, size.width + 'x' + size.height + ': ' + s.slice(0, 4).join(', '));
+        assert(!page.errors.length, page.errors.join('; '));
+        await page.ctx.close();
+      }
+    });
+
     await check('files: pantry.js is ES5; pantry.css ends with .css-end, is in the loader list and touch.html; the TV never loads pantry.js', async () => {
       const js = fs.readFileSync(path.join(ROOT, 'app/widgets/pantry.js'), 'utf8');
       assert(!/=>|`|\b(let|const|class)\s/.test(js), 'pantry.js is not ES5');

@@ -3,6 +3,7 @@
  * served by the Pi. Never loaded by the TV.
  *
  *   device    Tizen in the user agent = tv; else by width: phone (< 600 px,
+ *             or under 500 tall and 1000 wide, i.e. a phone held sideways:
  *             one widget at a time), tablet (< 1200, two side by side),
  *             desktop (three). ?as=phone|tablet|tv overrides.
  *   widgets   every widget in app/config.js (the layouts and the widgets
@@ -61,7 +62,11 @@
     if (forced) return forced;
     if (/Tizen/i.test(navigator.userAgent)) return 'tv';
     var w = window.innerWidth || document.documentElement.clientWidth;
-    return w < 600 ? 'phone' : w < 1200 ? 'tablet' : 'desktop';
+    var h = window.innerHeight || document.documentElement.clientHeight;
+    // A phone turned sideways (iPhone Pro Max: 932 x 430) stays a phone, so
+    // the widget it shows stays the only thing on the screen, only wider.
+    if (w < 600 || (h < 500 && w < 1000)) return 'phone';
+    return w < 1200 ? 'tablet' : 'desktop';
   }
 
   var COLS = { phone: 1, tablet: 2, desktop: 3, tv: 3 };

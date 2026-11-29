@@ -343,6 +343,30 @@ async function main() {
       await page.ctx.close();
     });
 
+    await check('a phone turned sideways (844x390, 932x430) keeps the one widget it shows, full width, no panes', async () => {
+      const page = await open(phone, '/app/touch.html#/grocery', 'en');
+      await page.waitForSelector('.t-view .gx-input');
+      for (const [w, h] of [[844, 390], [932, 430]]) {
+        await page.setViewportSize({ width: w, height: h });
+        await settle();
+        const s = await page.evaluate(() => {
+          const body = document.querySelector('.t-view .t-body');
+          const r = body ? body.getBoundingClientRect() : { width: 0 };
+          return { dev: window.HUB_TOUCH.device(), panes: document.querySelectorAll('.t-panes, .t-pane').length,
+            views: document.querySelectorAll('.t-view').length, width: r.width, vw: innerWidth, bar: document.querySelector('.t-bar').getBoundingClientRect().height };
+        });
+        assert(s.dev === 'phone' && !s.panes && s.views === 1, w + 'x' + h + ' ' + JSON.stringify(s));
+        assert(s.width > s.vw - 40, 'the widget fills the width ' + JSON.stringify(s));
+        assert(s.bar < 56, 'a slim bar sideways ' + s.bar);
+      }
+      // An iPad-sized screen is still a tablet.
+      await page.setViewportSize({ width: 1024, height: 768 });
+      await settle();
+      assert(await page.evaluate(() => window.HUB_TOUCH.device()) === 'tablet', 'tablet at 1024x768');
+      assert(!page.errors.length, page.errors.join('; '));
+      await page.ctx.close();
+    });
+
     await check('?as= overrides the width: ?as=phone on a tablet, ?as=tablet and ?as=tv on a phone', async () => {
       let page = await open(tablet, '/app/touch.html?as=phone');
       assert(await page.locator('.t-menu').count() === 1, 'phone menu on a tablet');
