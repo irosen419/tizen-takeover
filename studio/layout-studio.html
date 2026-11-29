@@ -1021,6 +1021,8 @@ a.ar-cm-path:hover { color: var(--accent); text-decoration-color: currentColor; 
     'budget-lab':   { title: 'Budget lab',           sub: 'The pace streak, yesterday against its cap, one move for today, and a daily cap to try out' },
     // app/widgets/investments.js (v0.36.0): the portfolio from the budget app's investments section; standalone, in no layout. Dollar figures hide in guest mode (percentages only).
     investments:   { title: 'Investments',           sub: 'The portfolio total and its gain against cost, a trend line, an allocation bar by account and the top holdings' },
+    // app/widgets/networth.js (2026-11-29): checking, savings, investments, cards (and loans when Plaid has one) and the net, from the budget app's networth section. On the Budget layout where Daily room was. Dollars blur in guest mode.
+    networth:      { title: 'Net worth',             sub: 'The net, what you have against what you owe as two bars, and a row per kind: checking, savings, investments, cards' },
     // app/widgets/spending.js: everyday spending day by day against the goal in force that day; the Trend page at full screen. On the Budget layout.
     spending:      { title: 'Spending',              sub: 'The 7-day average against 30 days, days under your goal, what you kept, and 31 days of bars with the goal and 7-day lines' },
     wotd:          { title: 'Word of the day',       sub: 'One Spanish word a day with its English, from A1 in January to B1 in December' },
@@ -1084,7 +1086,7 @@ a.ar-cm-path:hover { color: var(--accent); text-decoration-color: currentColor; 
       { id: 'awws-todo', x: 0, y: 3, w: 6, h: 3 }, { id: 'entertainment', x: 6, y: 3, w: 3, h: 3 }
     ] },
     { id: 'budget', name: 'Budget', layout: [
-      { id: 'budget-room', x: 0, y: 0, w: 4, h: 3 }, { id: 'spending', x: 4, y: 0, w: 8, h: 3 },
+      { id: 'networth', x: 0, y: 0, w: 4, h: 3 }, { id: 'spending', x: 4, y: 0, w: 8, h: 3 },
       { id: 'budget-lab', x: 0, y: 3, w: 4, h: 3 }, { id: 'budget-card', x: 4, y: 3, w: 4, h: 3 }, { id: 'budget-goals', x: 8, y: 3, w: 4, h: 3 }
     ] },
     { id: 'plant-wall', name: 'Plants', layout: [
@@ -1693,6 +1695,25 @@ a.ar-cm-path:hover { color: var(--accent); text-decoration-color: currentColor; 
                es: 'Se abre en su lugar: el total, la ganancia y la tendencia, cada cuenta (valor, porcentaje, ganancia) y cada posición principal (símbolo, nombre, valor, porcentaje, ganancia). Modo invitados: ningún dólar, solo porcentajes y la forma de la tendencia.' },
       full: { en: 'The same, bigger, with a taller trend line.', es: 'Lo mismo, más grande, con una línea de tendencia más alta.' }
     },
+    // app/widgets/networth.js (2026-11-29). On the Budget layout, 4 x 3, where Daily room was. Figures are made up.
+    networth: {
+      title: { en: 'Net worth', es: 'Patrimonio neto' },
+      sample: {
+        en: { n: '$39,096', cap: 'net worth', line: 'have $39,521 · owe $425', strip: '$39,096  have $39,521 · owe $425',
+              rows: [['Checking', '$1,400', ''], ['Savings', '$8,000', ''], ['Investments', '$30,121', ''], ['Cards', '−$425', 'bu-neg']] },
+        es: { n: '$39,096', cap: 'patrimonio neto', line: 'tienes $39,521 · debes $425', strip: '$39,096  tienes $39,521 · debes $425',
+              rows: [['Cuenta corriente', '$1,400', ''], ['Ahorros', '$8,000', ''], ['Inversiones', '$30,121', ''], ['Tarjetas', '−$425', 'bu-neg']] }
+      },
+      strip: { en: 'One line: the net, then “have $39,521 · owe $425” as far as it fits whole. 1 column: the net and “net”.',
+               es: 'Una línea: el neto y luego «tienes $39,521 · debes $425» hasta donde quepa entero. 1 columna: el neto y «neto».' },
+      standard: { en: 'The net big with “net worth”, then “have $39,521 · owe $425”, then the have bar (checking, savings, investments) and a thin coral owe bar on the same scale. A negative net is coral.',
+                  es: 'El neto en grande con «patrimonio neto», luego «tienes $39,521 · debes $425», luego la barra de lo que tienes (cuenta corriente, ahorros, inversiones) y una barra coral fina de lo que debes, a la misma escala. Un neto negativo va en coral.' },
+      tall: { en: 'Standard plus a row per kind: Checking, Savings, Investments, Cards (owed in coral), and Loans only when the budget app sends one.',
+              es: 'Estándar más una fila por tipo: Cuenta corriente, Ahorros, Inversiones, Tarjetas (lo que se debe en coral), y Préstamos solo si la app de presupuesto envía uno.' },
+      panel: { en: 'Opens in place: the net and the bars, then What you have and What you owe side by side, each with its total and every account by name. Guest mode blurs every dollar.',
+               es: 'Se abre en su lugar: el neto y las barras, luego Lo que tienes y Lo que debes lado a lado, cada uno con su total y cada cuenta por nombre. El modo invitados difumina cada dólar.' },
+      full: { en: 'The same, bigger.', es: 'Lo mismo, más grande.' }
+    },
     wotd: {
       title: { en: 'Word of the day', es: 'Palabra del día' },
       sample: {
@@ -1776,7 +1797,7 @@ a.ar-cm-path:hover { color: var(--accent); text-decoration-color: currentColor; 
   })();
   var CELLS = ['strip', 'standard', 'tall', 'panel', 'full'];
   var SZ_ORDER = ['today', 'entertainment', 'weather', 'todo', 'calendar', 'nowplaying',
-    'awws', 'awws-visits', 'awws-agenda', 'awws-todo', 'awws-reach', 'awws-outreach', 'awws-pipeline', 'awws-money', 'wotd', 'budget-room', 'budget-card', 'budget-goals', 'budget-lab', 'budget-runway', 'investments', 'spending', 'sunpath', 'plantwall', 'ambience', 'moods', 'ambiance', 'mirror', 'soundctl', 'architecture', 'grocery', 'pantry', 'list', 'photos', 'flashcards', 'conjugate'];
+    'awws', 'awws-visits', 'awws-agenda', 'awws-todo', 'awws-reach', 'awws-outreach', 'awws-pipeline', 'awws-money', 'wotd', 'budget-room', 'budget-card', 'budget-goals', 'budget-lab', 'budget-runway', 'investments', 'networth', 'spending', 'sunpath', 'plantwall', 'ambience', 'moods', 'ambiance', 'mirror', 'soundctl', 'architecture', 'grocery', 'pantry', 'list', 'photos', 'flashcards', 'conjugate'];
   var TIER_EN = { strip: 'Strip', standard: 'Standard', tall: 'Tall', panel: 'Clicked', full: 'Full screen' };
   var I18N = {
     en: { title: 'What shows at each size', lang: 'Language',
@@ -2312,7 +2333,7 @@ a.ar-cm-path:hover { color: var(--accent); text-decoration-color: currentColor; 
   };
   var WICON = { moods: 'sparkle', today: 'clock', entertainment: 'tv', todo: 'list', calendar: 'cal', nowplaying: 'music', awws: 'globe', ambiance: 'sparkle', mirror: 'camera',
     'awws-visits': 'globe', 'awws-agenda': 'globe', 'awws-todo': 'globe', 'awws-reach': 'globe', 'awws-outreach': 'globe', 'awws-pipeline': 'globe', 'awws-money': 'globe', wotd: 'speech',
-    'budget-room': 'wallet', 'budget-card': 'card', 'budget-goals': 'target', 'budget-runway': 'trend', investments: 'trend', spending: 'wallet', 'budget-lab': 'wallet', soundctl: 'music', sunpath: 'plantsun', plantwall: 'bulb', architecture: 'sitemap', grocery: 'basket', pantry: 'jar', list: 'basket', photos: 'photo', flashcards: 'speech', conjugate: 'speech' };
+    'budget-room': 'wallet', 'budget-card': 'card', 'budget-goals': 'target', 'budget-runway': 'trend', investments: 'trend', networth: 'wallet', spending: 'wallet', 'budget-lab': 'wallet', soundctl: 'music', sunpath: 'plantsun', plantwall: 'bulb', architecture: 'sitemap', grocery: 'basket', pantry: 'jar', list: 'basket', photos: 'photo', flashcards: 'speech', conjugate: 'speech' };
   function ic(name, cls) { return '<svg class="' + (cls || '') + '" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">' + ICON[name] + '</svg>'; }
   function sunCloud(cls) {
     return '<svg class="' + cls + '" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><g stroke="#f5c242"><circle cx="9" cy="9" r="3.2"/><path d="M9 2.6v1.5M3.7 4.7l1 1M2.6 9h1.5M14.3 4.7l-1 1"/></g><path stroke="currentColor" d="M8.2 19.5h9a3.6 3.6 0 0 0 .3-7.2 5 5 0 0 0-9.5 1.4 2.9 2.9 0 0 0 .2 5.8z"/></svg>';
@@ -2567,6 +2588,13 @@ a.ar-cm-path:hover { color: var(--accent); text-decoration-color: currentColor; 
       }
       return '<div class="' + cls + '">' + h + '</div>';
     },
+    networth: function (S, T, tier, cls, id) {
+      if (tier === 'strip') return '<div class="' + cls + '">' + head(id, T, '', '', true) + '<div class="l1"><b>' + esc(S.n) + '</b><span class="mu"> ' + esc(S.line) + '</span></div></div>';
+      var h = head(id, T) + '<div class="td-hero"><span class="big td-num">' + esc(S.n) + '</span><span class="td-cap wr">' + esc(S.cap) + '</span></div>' +
+        '<div class="bu-pline mu l1">' + esc(S.line) + '</div>' + buMeter(1, 'bu-blue') + buMeter(0.011, 'bu-neg');
+      if (tier === 'tall') h += S.rows.map(function (r) { return '<div class="bu-trow"><span class="l1">' + esc(r[0]) + '</span><b class="' + r[2] + '">' + esc(r[1]) + '</b></div>'; }).join('');
+      return '<div class="' + cls + '">' + h + '</div>';
+    },
     'budget-goals': function (S, T, tier, cls, id) {
       if (tier === 'strip') return '<div class="' + cls + '">' + head(id, T, '', '', true) + '<div class="l1"><b class="bu-neg">' + esc(S.head) + '</b><span class="mu"> · ' + esc(S.goals[0][0] + ' ' + S.goals[0][1]) + '</span></div></div>';
       var tone = { over: 'bu-neg', 'on-pace': 'bu-blue', under: 'bu-ok', clean: 'bu-ok' };
@@ -2577,6 +2605,7 @@ a.ar-cm-path:hover { color: var(--accent); text-decoration-color: currentColor; 
     }
   };
   var X_PANEL = {
+    networth: function (S, full) { return '<div class="pl-lead">' + esc(SIZE_MATRIX.networth[full ? 'full' : 'panel'][lang]) + '</div>'; },
     plantwall: function (S, full) { return '<div class="pl-lead">' + esc(SIZE_MATRIX.plantwall[full ? 'full' : 'panel'][lang]) + '</div>'; },
     moods: function (S, full) { return '<div class="pl-lead">' + esc(SIZE_MATRIX.moods[full ? 'full' : 'panel'][lang]) + '</div>'; },
     photos: function (S, full) {
