@@ -36,7 +36,9 @@ const path = require('path');
 const COMMAND = 'rest_command.hub_command';
 const BRIGHTNESS = [20, 40, 60, 80, 100];
 const BRI_ICONS = ['mdi:brightness-3', 'mdi:brightness-4', 'mdi:brightness-5', 'mdi:brightness-6', 'mdi:brightness-7'];
-const GROUPS = [['wall', 'Whole wall'], ['vases', 'Vases']];
+// Still moods (steady whole-wall light) get their own section, first.
+const GROUPS = [['still', 'Still light'], ['wall', 'Whole wall'], ['vases', 'Vases']];
+const groupOf = (m) => (m.still === true ? 'still' : m.group);
 const HOLD_DEFAULT = 8;
 
 const q = (s) => JSON.stringify(String(s));
@@ -182,7 +184,7 @@ function dashboardYaml(catalog, opt) {
   }
   Array.prototype.push.apply(out, haloSections(catalog));
   GROUPS.forEach((g) => {
-    const list = moods.filter((m) => m.group === g[0]);
+    const list = moods.filter((m) => groupOf(m) === g[0]);
     if (!list.length) return;
     out.push('      - type: grid');
     out.push('        cards:');
@@ -191,7 +193,7 @@ function dashboardYaml(catalog, opt) {
       Array.prototype.push.apply(out, button(10, m.name, m.ha.icon, { id: m.id }));
     });
   });
-  const stray = moods.filter((m) => !GROUPS.some((g) => g[0] === m.group));
+  const stray = moods.filter((m) => !GROUPS.some((g) => g[0] === groupOf(m)));
   if (stray.length) throw new Error('mood group not shown in HA: ' + stray[0].id);
   return out.join('\n') + '\n';
 }

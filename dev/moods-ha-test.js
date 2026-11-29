@@ -34,7 +34,7 @@ const all = Object.assign({ 'test script': sh }, yamls);
 
 const exposed = catalog.moods.filter((m) => !m.hidden && m.ha && m.ha.expose === true);
 const hidden = catalog.moods.filter((m) => m.hidden || !m.ha || m.ha.expose !== true);
-check(exposed.length === 25, '25 exposed moods (got ' + exposed.length + ')');
+check(exposed.length === 39, '39 exposed moods (got ' + exposed.length + ')');
 ['menorah', 'menorah-glow', 'menorah-lighting', 'menorah-silver'].forEach((id) => check(exposed.some((m) => m.id === id), 'the Menorah family gets buttons: ' + id));
 check(ha.exposed(catalog).length === exposed.length, 'exposed() agrees with the catalog');
 const count = (text, s) => text.split(s).length - 1;
@@ -57,16 +57,17 @@ const HALO_BTNS = 4 * (HALOS.length + 2); // all, guitar, drum, mic: each design
     check(yamls[k].indexOf('name: "Night ' + n + '"') >= 0 && yamls[k].indexOf('icon: mdi:numeric-' + n + '-circle') >= 0, k + ': Night ' + n + ' name and icon');
   }
   check(/heading: "Hanukkah night"/.test(yamls[k]) && yamls[k].indexOf('heading: "Hanukkah night"') < yamls[k].indexOf('data: {"night":1}'), k + ': the night buttons under their heading');
-  check(count(yamls[k], '- type: button') === 25 + 2 + 5 + 8 + HALO_BTNS, k + ': ' + (40 + HALO_BTNS) + ' buttons');
+  check(count(yamls[k], '- type: button') === 39 + 2 + 5 + 8 + HALO_BTNS, k + ': ' + (54 + HALO_BTNS) + ' buttons');
   ['all', 'guitar', 'drum', 'mic'].forEach((key) => HALOS.forEach((id) => check(count(yamls[k], 'data: {"halo":{"' + key + '":"' + id + '"}}') === 1, k + ': halo ' + key + ' ' + id)));
   ['guitar', 'drum', 'mic'].forEach((key) => check(count(yamls[k], 'data: {"halo":{"' + key + '":"dark"}}') === 1 && count(yamls[k], 'data: {"halo":{"' + key + '":"mood"}}') === 1, k + ': dark and mood\'s own for ' + key));
   check(count(yamls[k], 'data: {"halo":{"reset":true}}') === 1 && !/h-check/.test(yamls[k]), k + ': one reset, never the hidden test design');
-  check(/heading: "Whole wall"/.test(yamls[k]) && /heading: "Vases"/.test(yamls[k]), k + ': two groups');
-  // Group order: each mood under its own group heading.
-  const wallAt = yamls[k].indexOf('heading: "Whole wall"'), vaseAt = yamls[k].indexOf('heading: "Vases"');
+  check(/heading: "Still light"/.test(yamls[k]) && /heading: "Whole wall"/.test(yamls[k]) && /heading: "Vases"/.test(yamls[k]), k + ': three groups');
+  // Group order: Still light, Whole wall, Vases; each mood under its own group heading.
+  const stillAt = yamls[k].indexOf('heading: "Still light"'), wallAt = yamls[k].indexOf('heading: "Whole wall"'), vaseAt = yamls[k].indexOf('heading: "Vases"');
+  check(stillAt < wallAt && wallAt < vaseAt, k + ': Still light first');
   exposed.forEach((m) => {
     const at = yamls[k].indexOf('data: {"id":"' + m.id + '"}');
-    const ok = m.group === 'wall' ? (at > wallAt && (vaseAt < wallAt || at < vaseAt)) : (at > vaseAt && (wallAt < vaseAt || at < wallAt));
+    const ok = m.still ? (at > stillAt && at < wallAt) : m.group === 'wall' ? (at > wallAt && at < vaseAt) : at > vaseAt;
     check(ok, k + ': ' + m.id + ' under its group');
   });
 });
@@ -130,7 +131,7 @@ check(dashA.indexOf('!secret') < 0 && dashA.indexOf('HUB_BASE') < 0, 'dashboard 
 
 // Stage A: only rest_command.hub_command, no sensor or select.
 const actions = (dashA.match(/perform_action: \S+/g) || []).map((s) => s.split(' ')[1]);
-check(actions.length === 40 + HALO_BTNS && actions.every((a) => a === 'rest_command.hub_command'), 'dashboard a: only rest_command.hub_command');
+check(actions.length === 54 + HALO_BTNS && actions.every((a) => a === 'rest_command.hub_command'), 'dashboard a: only rest_command.hub_command');
 check(!/(sensor|select|script)\.wall_mood/.test(dashA), 'dashboard a: needs nothing from stage B');
 check(/sensor\.wall_mood/.test(dashB) && /entity: select\.wall_mood/.test(dashB), 'dashboard b: Now line and select');
 check(dashA.indexOf('type: sections') >= 0 && dashA.indexOf('title: "Wall moods"') >= 0, 'dashboard a: sections view "Wall moods"');
@@ -175,9 +176,9 @@ const pr = cp.spawnSync('python3', ['-I', '-c', py].concat(files), { encoding: '
 if (pr.status === 0) {
   const d = JSON.parse(pr.stdout);
   const secs = d['moods-dashboard.yaml'].views[0].sections;
-  check(secs.length === 3 + 4, 'yaml: stage a has 7 sections');
+  check(secs.length === 4 + 4, 'yaml: stage a has 8 sections');
   const btns = [].concat.apply([], secs.map((s) => s.cards)).filter((c) => c.type === 'button');
-  check(btns.length === 40 + HALO_BTNS, 'yaml: ' + (40 + HALO_BTNS) + ' buttons');
+  check(btns.length === 54 + HALO_BTNS, 'yaml: ' + (54 + HALO_BTNS) + ' buttons');
   check(btns.filter((b) => b.tap_action.data.data && b.tap_action.data.data.night).map((b) => b.tap_action.data.data.night).join() === '1,2,3,4,5,6,7,8', 'yaml: Night 1 to 8 send { night }');
   check(btns.every((b) => b.tap_action.perform_action === 'rest_command.hub_command' && b.tap_action.data.type === 'mood'), 'yaml: every button is a mood command');
   const p = d['moods-package.yaml'];

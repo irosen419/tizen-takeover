@@ -135,7 +135,9 @@ const HALOS = {
 const byId = {};
 catalog.moods.forEach((m) => { byId[m.id] = m; });
 const fxId = (key) => catalog.fx[key].id;
-const visible = catalog.moods.filter((m) => !m.hidden);
+// The plan's moods; the still ones (Still light, 2026-11-29) are checked on their own below.
+const visible = catalog.moods.filter((m) => !m.hidden && !m.still);
+const still = catalog.moods.filter((m) => !m.hidden && m.still);
 const lookIds = looksLib.BUILT_IN.map((l) => l.id);
 
 check('validate() finds nothing wrong (with the built-in look ids)', () => {
@@ -153,8 +155,30 @@ check('25 visible moods with exactly the ids of plan 2.3 plus the Menorah varian
   assert.strictEqual(visible.length, 25);
   assert.deepStrictEqual(visible.map((m) => m.id), IDS.map((x) => x[0]));
   assert.deepStrictEqual(visible.map((m) => m.n), IDS.map((x, i) => i + 1));
+  // The still moods come after them in numbering, but first in the Whole wall row (before Rainforest).
+  assert.deepStrictEqual(still.map((m) => m.n), still.map((x, i) => 26 + i));
+  const order = catalog.moods.map((m) => m.id);
+  assert.ok(still.every((m) => order.indexOf(m.id) < order.indexOf('rainforest')), 'still moods before Rainforest');
   assert.strictEqual(new Set(catalog.moods.map((m) => m.id)).size, catalog.moods.length);
   assert.strictEqual(new Set(catalog.moods.map((m) => m.n)).size, catalog.moods.length);
+});
+
+check('14 still moods: whole wall, steady vases and halos, a lamp and bars look, in HA, Spanish fits', () => {
+  assert.deepStrictEqual(still.map((m) => m.id), ['warm-glow', 'golden-hour', 'candle-glow', 'gallery-uplight', 'reading-light', 'soft-daylight',
+    'color-splash', 'rose-glow', 'lavender-dusk', 'teal-amber', 'greenhouse', 'moonlight', 'deep-sea', 'night-light']);
+  still.forEach((m) => {
+    assert.strictEqual(m.group, 'wall', m.id);
+    assert.strictEqual(m.vases.design, 'v-static', m.id);
+    ['guitar', 'drum', 'mic'].forEach((p) => assert.strictEqual(catalog.designs[m.halos[p]].pv.anim, 'still', m.id + ' ' + p));
+    assert.ok(m.halos.bri > 0 && m.vases.bri > 0, m.id + ' lit');
+    assert.ok(m.govee && m.govee.look && m.govee.look.lamp && m.govee.look.bars && !m.govee.look.motion, m.id + ' still lamp and bars');
+    assert.strictEqual(m.sound, null, m.id);
+    assert.strictEqual(m.ha.expose, true, m.id);
+    assert.deepStrictEqual(m.needs, { mic: false, sides: m.halos.guitar !== 'h-warm', candles: false, song: null }, m.id);
+  });
+  assert.deepStrictEqual(byId['warm-glow'].halos, { bri: 200, guitar: 'h-warm', drum: 'h-warm', mic: 'h-warm' }, 'Warm glow uses the Warm glow halo');
+  assert.strictEqual(byId['gallery-uplight'].halos.guitar, 'h-gallery');
+  assert.strictEqual(byId['color-splash'].halos.guitar, 'h-splash');
 });
 
 check('the hidden check mood: 20%, red green blue yellow vases, white drops, gold candles, not in HA', () => {
@@ -571,21 +595,25 @@ check('validate() catches bad data', () => {
     assert.ok(p.some((x) => re.test(x)), 'expected ' + re + ', got ' + JSON.stringify(p.slice(0, 3)));
   };
   bad((c) => { c.moods[0].vases.design = 'v-nope'; }, /not a vase design/);
-  bad((c) => { c.moods[5].halos.drum = 'v-static'; }, /not a halo design/);
+  bad((c) => { c.moods[19].halos.drum = 'v-static'; }, /not a halo design/);
+  bad((c) => { c.moods[3].still = 'yes'; }, /still may only be true/);
+  bad((c) => { c.moods[3].halos.drum = 'h-comet'; }, /still halo on the drum/);
+  bad((c) => { c.moods[3].vases.design = 'v-breathe'; }, /still vase design/);
+  bad((c) => { c.moods[3].halos.bri = 0; }, /keeps its halos lit/);
   bad((c) => { c.moods[1].desc = 'x'.repeat(91); }, /desc is 91/);
   bad((c) => { c.moods[1].descEs = 'Una – raya'; }, /dash/);
   bad((c) => { c.moods[2].sw[0] = '#12345'; }, /not #rrggbb/);
   bad((c) => { c.moods[2].vases.bri = 256; }, /0-255/);
-  bad((c) => { c.moods[3].wled = { preset: 2, psave: 2 }; }, /preset: N/);
-  bad((c) => { c.moods[3].wled = { preset: 7 }; }, /live presets/);
-  bad((c) => { c.moods[5].govee = { ref: 'nope' }; }, /not a look/);
-  bad((c) => { c.moods[6].n = 1; }, /n repeats/);
-  bad((c) => { c.moods[7].id = c.moods[8].id; }, /id repeats/);
+  bad((c) => { c.moods[17].wled = { preset: 2, psave: 2 }; }, /preset: N/);
+  bad((c) => { c.moods[17].wled = { preset: 7 }; }, /live presets/);
+  bad((c) => { c.moods[19].govee = { ref: 'nope' }; }, /not a look/);
+  bad((c) => { c.moods[20].n = 1; }, /n repeats/);
+  bad((c) => { c.moods[21].id = c.moods[22].id; }, /id repeats/);
   bad((c) => { c.designs['h-storm'].wled.fx = 'nope'; }, /not in fx/);
   bad((c) => { c.designs['h-storm'].wled.pal = 77; }, /not in pals/);
   bad((c) => { c.designs['h-thunder'].fallback = null; }, /no fallback/);
-  bad((c) => { c.moods[5].needs.mic = false; }, /needs.mic does not match/);
-  bad((c) => { c.moods[6].render.events.thunder.zones.push('halo.nope'); }, /zone halo.nope/);
+  bad((c) => { c.moods[19].needs.mic = false; }, /needs.mic does not match/);
+  bad((c) => { c.moods[20].render.events.thunder.zones.push('halo.nope'); }, /zone halo.nope/);
   bad((c, w) => { w.zones.vase2.r = [[15, 21]]; }, /bulb 15 is in vase1 and vase2/);
   bad((c, w) => { w.zones['halo.mic'].r = [[141, 162]]; }, /outside 0-161/);
   bad((c, w) => { w.sides['halo.drum'].s[3][2] = 110; }, /do not add up/);

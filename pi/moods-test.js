@@ -108,6 +108,7 @@ function fakeTimers() {
 }
 
 const cat = C.load(null);
+const VISIBLE_N = C.visibleMoods(cat.catalog).length; // 25 themed and vase moods + 14 still ones
 const moodBy = (id) => C.moodById(cat.catalog, id);
 // The context the controller builds before any probe.
 function baseCtx(mood, x) {
@@ -152,10 +153,10 @@ async function main() {
     assert.strictEqual(st.ok, true);
     assert.strictEqual(st.configured, true);
     assert.strictEqual(st.now.id, 'off');
-    assert.strictEqual(st.moods.length, 25);
+    assert.strictEqual(st.moods.length, VISIBLE_N);
     const live = (await scr('GET', '/live/state')).body.resources.moods.data;
     assert.strictEqual(live.state, 'ok');
-    assert.strictEqual(live.moods.length, 25);
+    assert.strictEqual(live.moods.length, VISIBLE_N);
     assert.ok(!live.moods.some((m) => m.id === 'check'), 'the hidden check mood is not on the rail');
     assert.deepStrictEqual(Object.keys(live).sort(), ['haloDesigns', 'halos', 'last', 'moods', 'now', 'problem', 'state', 'wall']);
     assert.deepStrictEqual(Object.keys(live.moods[0]).sort(), ['bri', 'desc', 'descEs', 'es', 'family', 'group', 'id', 'name', 'param', 'pv', 'sw', 'tags']);
@@ -168,7 +169,7 @@ async function main() {
     live.moods.filter((m) => m.family === 'menorah').forEach((m) => assert.strictEqual(m.param.night.tonight, 3, m.id + ': tonight\'s night'));
     assert.strictEqual(live.moods.find((m) => m.id === 'christmas').family, null);
     const touch = (await scr('GET', '/touch/state')).body;
-    assert.strictEqual(touch.moods.data.moods.length, 25);
+    assert.strictEqual(touch.moods.data.moods.length, VISIBLE_N);
     assert.ok(Number.isInteger(touch.moods.rev));
     assert.strictEqual(wall.calls.length, 0);
   });
@@ -272,7 +273,14 @@ async function main() {
     assert.strictEqual((await api('POST', '/api/moods/bri', { pct: 5 })).status, 400);
     assert.strictEqual((await api('POST', '/api/moods/set', { id: 'christmas', bri: 101 })).status, 400);
     await api('POST', '/api/moods/off', {});
-    assert.strictEqual((await api('POST', '/api/moods/bri', { pct: 40 })).status, 409, 'no mood on and no id');
+    // No mood on and no id: Warm glow at that brightness (one click lights the wall).
+    const st0 = await api('POST', '/api/moods/bri', { pct: 40 });
+    assert.strictEqual(st0.status, 200, JSON.stringify(st0.body));
+    assert.strictEqual(st0.body.started, 'warm-glow');
+    assert.strictEqual(st0.body.applied, true);
+    assert.deepStrictEqual([(await nowOf()).id, (await nowOf()).bri], ['warm-glow', 40]);
+    assert.strictEqual(hubctl.moodsBriText(st0.body, 40), 'No mood was on, so warm-glow is on at 40%.');
+    await api('POST', '/api/moods/off', {});
   });
 
   await check('Menorah: a given night, and the automatic one from today\'s date (numbers, no clock)', async () => {
@@ -566,11 +574,11 @@ async function main() {
     assert.ok(hubctl.WIDGETS.indexOf('moods') >= 0);
     assert.deepStrictEqual(hubServer.normalizeCommand({ type: 'show', data: { widget: 'moods' } }).data.widget, 'moods');
     const st = (await api('GET', '/api/moods')).body;
-    assert.strictEqual(hubctl.moodsLine(st), 'Moods: off, the wall as it was (25 moods). Pi-drawn engine: fake, idle.');
+    assert.strictEqual(hubctl.moodsLine(st), 'Moods: off, the wall as it was (' + VISIBLE_N + ' moods). Pi-drawn engine: fake, idle.');
     assert.strictEqual(hubctl.moodsLine({ now: { id: 'off' }, configured: false, moods: [] }), 'Moods: not set up (add WLED_URL to pi/.env, then restart the hub).');
     assert.strictEqual(hubctl.moodsLine(null), 'This server does not know Moods yet (it needs an update): run git pull, then restart the hub (hubup).');
     const lines = hubctl.moodsListLines(st.moods);
-    assert.strictEqual(lines[0], '25 moods (id, name, group, brightness, tags):');
+    assert.strictEqual(lines[0], VISIBLE_N + ' moods (id, name, group, brightness, tags):');
     assert.ok(lines.some((l) => l === '  menorah  Menorah  (wall, 100%, approx, night 1-8)'), lines.join('\n'));
     const run = (args) => new Promise((resolve) => {
       execFile(process.execPath, [path.join(__dirname, 'hubctl.js')].concat(args), {
@@ -618,7 +626,7 @@ async function main() {
     ['moods.status', 'moods.list', 'moods.set', 'moods.off', 'moods.bri', 'moods.night', 'moods.event', 'moods.probe', 'moods.tune', 'moods.wall']
       .forEach((c) => assert.ok(mailbox.COMMANDS[c], c));
     assert.match((await mail('moods.status')).message, /^Moods: off/);
-    assert.match((await mail('moods.list')).message, /^25 moods/);
+    assert.match((await mail('moods.list')).message, new RegExp('^' + VISIBLE_N + ' moods'));
     const d = await mail('moods.set', { id: 'christmas', dry: true });
     assert.strictEqual(d.data.dry, true);
     assert.strictEqual(wall.calls.length, 0);
@@ -650,14 +658,28 @@ async function main() {
     const hl = (await api('GET', '/api/moods')).body;
     assert.deepStrictEqual(hl.halos, {});
     assert.ok(hl.haloDesigns.length === 28 && hl.haloDesigns.some((d) => d.id === 'h-comet') && !hl.haloDesigns.some((d) => d.id === 'h-check'), '28 designs, never the hidden test one');
-    // Nothing on: saved, the wall untouched.
+    // Right after Off (a screen's late halo send): saved only, the wall stays as Off left it.
     let r = await api('POST', '/api/moods/halo', { guitar: 'h-comet', drum: 'dark' });
-    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
     assert.strictEqual(r.body.applied, false);
+    assert.strictEqual(r.body.started, undefined);
+    assert.strictEqual(wall.posts().length, 0);
+    assert.strictEqual((await nowOf()).id, 'off');
+    // Later, nothing on: saved, and the still Warm glow lights the wall with them (one click does something).
+    clock += 10000;
+    r = await api('POST', '/api/moods/halo', { guitar: 'h-comet', drum: 'dark' });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    assert.strictEqual(r.body.applied, true);
+    assert.strictEqual(r.body.started, 'warm-glow');
     assert.deepStrictEqual(r.body.halos, { guitar: 'h-comet', drum: 'dark' });
-    assert.strictEqual(wall.calls.length, 0);
+    const want0 = withHalos('warm-glow', { guitar: 'h-comet', drum: null });
+    const now0 = await nowOf();
+    assert.strictEqual(now0.id, 'warm-glow');
+    // At its kept brightness (40% from the brightness check above).
+    assert.deepStrictEqual(wall.posts(), W.compileWled(want0, baseCtx(want0, { briPct: now0.bri })).bodies);
     assert.deepStrictEqual(stateFile().halos, { guitar: 'h-comet', drum: 'dark' });
     assert.deepStrictEqual((await scr('GET', '/live/state')).body.resources.moods.data.halos, { guitar: 'h-comet', drum: 'dark' });
+    await api('POST', '/api/moods/off', {});
+    wall.reset();
     // A vase mood now uses them, the other painting keeps the mood's own.
     r = await api('POST', '/api/moods/set', { id: 'dinner-party', pair: false });
     assert.strictEqual(r.body.result, 'ok');
@@ -747,8 +769,10 @@ async function main() {
 
   await check('halos: Home Assistant command, mailbox, ./hub texts, and they survive a restart', async () => {
     wall.reset();
+    clock += 10000; // past the window after Off in which a halo pick only saves
     const c = await api('POST', '/api/command', { type: 'mood', data: { halo: { guitar: 'h-aurora', mic: 'dark' } } });
     assert.strictEqual(c.status, 200, JSON.stringify(c.body));
+    assert.strictEqual((await nowOf()).id, 'warm-glow', 'nothing was on: Warm glow lights the wall with the picks');
     assert.deepStrictEqual((await api('GET', '/api/moods')).body.halos, { guitar: 'h-aurora', mic: 'dark' });
     assert.strictEqual((await api('POST', '/api/command', { type: 'mood', data: { halo: { guitar: 'h-aurora' }, id: 'christmas' } })).status, 400);
     assert.strictEqual((await api('POST', '/api/command', { type: 'mood', data: { halo: { color: 'red' } } })).status, 400);
@@ -762,10 +786,9 @@ async function main() {
     assert.match(lines, /h-comet {2}Comet/);
     assert.match(lines, /h-drumbeat {2}Drum beat {2}\(listens to sound\)/);
     const m1 = await mail('moods.halo', { drum: 'h-comet', dry: true });
-    assert.match(m1.message, /^Dry run, nothing sent: halos would be guitar h-aurora, drums h-comet, mic dark; no mood is on/);
+    assert.match(m1.message, /^Dry run, nothing sent: halos would be guitar h-aurora, drums h-comet, mic dark; \d+ changes? for the wall\.$/);
     const m2 = await mail('moods.halo', { drum: 'h-comet' });
-    assert.match(m2.message, /^Halos: guitar h-aurora, drums h-comet, mic dark\. No mood is on; they show from the next one\.$/);
-    assert.strictEqual(wall.calls.length, 0);
+    assert.match(m2.message, /^Halos: guitar h-aurora, drums h-comet, mic dark\. The mood on now was sent again \(lamp and bars left alone\)\.$/);
     // The screens' door: a halo goes alone, saved designs only.
     clock += 10000;
     const sc = await scr('POST', '/moods/set', { halo: { mic: 'h-ocean' } });
@@ -774,7 +797,15 @@ async function main() {
     assert.strictEqual((await scr('POST', '/moods/set', { halo: { mic: 'dark' }, id: 'christmas' })).status, 400);
     assert.deepStrictEqual((await api('GET', '/api/moods')).body.halos, { guitar: 'h-aurora', drum: 'h-comet', mic: 'h-ocean' });
     await api('POST', '/api/moods/halo', { mic: 'dark' });
-    assert.strictEqual(wall.calls.length, 0);
+    assert.ok(wall.calls.length > 0, 'Warm glow is on, so each change was sent');
+    await api('POST', '/api/moods/off', {});
+    // Off again: a halo pick by mailbox says it lit Warm glow; a dry run plans it and sends nothing.
+    clock += 10000;
+    wall.reset();
+    assert.match((await mail('moods.halo', { mic: 'dark', dry: true })).message, /^Dry run, nothing sent: halos would be guitar h-aurora, drums h-comet, mic dark; \d+ changes? for the wall \(no mood is on, so warm-glow would come on\)\.$/);
+    assert.strictEqual(wall.posts().length, 0);
+    assert.match((await mail('moods.halo', { mic: 'dark' })).message, /^Halos: guitar h-aurora, drums h-comet, mic dark\. No mood was on, so warm-glow is on with them\.$/);
+    await api('POST', '/api/moods/off', {});
     await stop(h);
     h = await startHub(dir);
     assert.deepStrictEqual((await api('GET', '/api/moods')).body.halos, { guitar: 'h-aurora', drum: 'h-comet', mic: 'dark' });
@@ -824,7 +855,7 @@ async function main() {
     const live = (await request(hn.port, 'GET', '/live/state')).body.resources.moods.data;
     assert.strictEqual(live.state, 'notset');
     assert.strictEqual(live.problem, 'nowled');
-    assert.strictEqual(live.moods.length, 25, 'the drawing still has its moods');
+    assert.strictEqual(live.moods.length, VISIBLE_N, 'the drawing still has its moods');
     await stop(hn);
     const c = ctl.configFromEnv({ WLED_URL: 'ftp://nope', MOODS_ENGINE: 'Forest', MOODS_ENGINE_PORT: '5000', MOODS_DRY: '1' });
     assert.deepStrictEqual(c, { wledUrl: '', wledProblem: 'badurl', engine: 'forest', enginePort: 5000, dry: true });
@@ -922,7 +953,7 @@ async function main() {
         }
       }
     }
-    assert.strictEqual(n, 25 * 9);
+    assert.strictEqual(n, VISIBLE_N * 9);
     await c.set('check', { pair: false });
     assert.ok(W.budgetMa(fw.posts.slice(-1), baseCtx()) <= budget + 0.5);
     const k = fw.posts.length;
@@ -998,7 +1029,9 @@ async function main() {
     assert.strictEqual(c.nowFlat().night, 8, 'outside Hanukkah: all eight');
     assert.strictEqual((await c.screenSet({ bri: 40 })).body.applied, true, '{ bri } alone: the mood on now');
     await c.screenSet({ off: true });
-    assert.strictEqual((await c.screenSet({ bri: 40 })).status, 409);
+    const sb = await c.screenSet({ bri: 40 });
+    assert.strictEqual(sb.status, 200, '{ bri } alone with nothing on: Warm glow at 40%');
+    assert.strictEqual(c.nowFlat().id, 'warm-glow');
     await c.close();
   });
 

@@ -1095,7 +1095,10 @@ const COMMANDS = {
       const body = { pct: a.pct };
       if (a.id !== undefined) body.id = a.id;
       const r = await ctx.call('POST', '/api/moods/bri', body);
-      return { message: hubctl.moodsBriText(r, a.pct), data: { result: r.result, applied: !!r.applied, now: r.now } };
+      const out = { message: hubctl.moodsBriText(r, a.pct), data: { result: r.result, applied: !!r.applied, now: r.now } };
+      if (r.started) out.data.started = r.started;
+      if (r.result === 'partial') out.ok = false;
+      return out;
     }
   },
   'moods.night': {
@@ -1145,6 +1148,7 @@ const COMMANDS = {
       ['guitar', 'drum', 'mic', 'all', 'reset', 'dry'].forEach((k) => { if (a[k] !== undefined) body[k] = a[k]; });
       const r = await ctx.call('POST', '/api/moods/halo', body);
       const out = { message: hubctl.moodsHaloText(r), data: r.dry ? { dry: true, halos: r.halos, plan: r.plan } : { result: r.result, halos: r.halos, applied: !!r.applied, now: r.now } };
+      if (r.started) out.data.started = r.started;
       if (r.result === 'partial' || (r.dry && r.ok === false)) out.ok = false;
       return out;
     }

@@ -209,6 +209,914 @@
    "family": null
   },
   {
+   "id": "warm-glow",
+   "name": "Warm glow",
+   "es": "Brillo cálido",
+   "desc": "Soft 2700K warm white on every painting and vase. The everyday evening light.",
+   "descEs": "Blanco cálido suave de 2700 K en cada cuadro y jarrón. La luz de cada tarde.",
+   "group": "wall",
+   "sw": [
+    "#ffa957",
+    "#ffa957",
+    "#ffa957",
+    "#ffa957"
+   ],
+   "bri": 100,
+   "tags": [],
+   "param": null,
+   "pv": {
+    "z": {
+     "halo.guitar": [
+      "#ffa25a"
+     ],
+     "halo.drum": [
+      "#ffa25a"
+     ],
+     "halo.mic": [
+      "#ffa25a"
+     ],
+     "vase1": [
+      "#ffa957"
+     ],
+     "vase2": [
+      "#ffa957"
+     ],
+     "vase3": [
+      "#ffa957"
+     ],
+     "vase4": [
+      "#ffa957"
+     ]
+    },
+    "pat": {
+     "halo.guitar": "solid",
+     "halo.drum": "solid",
+     "halo.mic": "solid",
+     "vase1": "solid",
+     "vase2": "solid",
+     "vase3": "solid",
+     "vase4": "solid"
+    },
+    "glint": null,
+    "anim": "still",
+    "lvl": {
+     "halo.guitar": 0.89,
+     "halo.drum": 0.89,
+     "halo.mic": 0.89,
+     "vase1": 0.82,
+     "vase2": 0.82,
+     "vase3": 0.82,
+     "vase4": 0.82
+    }
+   },
+   "family": null
+  },
+  {
+   "id": "golden-hour",
+   "name": "Golden hour",
+   "es": "Hora dorada",
+   "desc": "Honey gold on the outer paintings, deeper amber in the middle, like late sun.",
+   "descEs": "Oro miel en los cuadros de los lados y ámbar más hondo en el centro, como el sol de la tarde.",
+   "group": "wall",
+   "sw": [
+    "#ffc06a",
+    "#ff9330",
+    "#ff9330",
+    "#ffc06a"
+   ],
+   "bri": 100,
+   "tags": [
+    "approx"
+   ],
+   "param": null,
+   "pv": {
+    "z": {
+     "halo.guitar": [
+      "#ffa84c"
+     ],
+     "halo.drum": [
+      "#ff9330"
+     ],
+     "halo.mic": [
+      "#ffab4e"
+     ],
+     "vase1": [
+      "#ffc06a"
+     ],
+     "vase2": [
+      "#ff9330"
+     ],
+     "vase3": [
+      "#ff9330"
+     ],
+     "vase4": [
+      "#ffc06a"
+     ]
+    },
+    "pat": {
+     "halo.guitar": "solid",
+     "halo.drum": "solid",
+     "halo.mic": "solid",
+     "vase1": "solid",
+     "vase2": "solid",
+     "vase3": "solid",
+     "vase4": "solid"
+    },
+    "glint": null,
+    "anim": "still",
+    "lvl": {
+     "halo.guitar": 0.86,
+     "halo.drum": 0.86,
+     "halo.mic": 0.86,
+     "vase1": 0.82,
+     "vase2": 0.82,
+     "vase3": 0.82,
+     "vase4": 0.82
+    }
+   },
+   "family": null
+  },
+  {
+   "id": "candle-glow",
+   "name": "Candle glow",
+   "es": "Luz de vela",
+   "desc": "Steady 1900K candle amber, low and cozy. No flicker.",
+   "descEs": "Ámbar de vela fijo a 1900 K, bajo y acogedor. Sin parpadeo.",
+   "group": "wall",
+   "sw": [
+    "#ff8a1e",
+    "#ff8a1e",
+    "#ff8a1e",
+    "#ff8a1e"
+   ],
+   "bri": 60,
+   "tags": [
+    "approx"
+   ],
+   "param": null,
+   "pv": {
+    "z": {
+     "halo.guitar": [
+      "#ff8a1e"
+     ],
+     "halo.drum": [
+      "#ff8a1e"
+     ],
+     "halo.mic": [
+      "#ff8a1e"
+     ],
+     "vase1": [
+      "#ff8a1e"
+     ],
+     "vase2": [
+      "#ff8a1e"
+     ],
+     "vase3": [
+      "#ff8a1e"
+     ],
+     "vase4": [
+      "#ff8a1e"
+     ]
+    },
+    "pat": {
+     "halo.guitar": "solid",
+     "halo.drum": "solid",
+     "halo.mic": "solid",
+     "vase1": "solid",
+     "vase2": "solid",
+     "vase3": "solid",
+     "vase4": "solid"
+    },
+    "glint": null,
+    "anim": "still",
+    "lvl": {
+     "halo.guitar": 0.71,
+     "halo.drum": 0.71,
+     "halo.mic": 0.71,
+     "vase1": 0.69,
+     "vase2": 0.69,
+     "vase3": 0.69,
+     "vase4": 0.69
+    }
+   },
+   "family": null
+  },
+  {
+   "id": "gallery-uplight",
+   "name": "Gallery uplight",
+   "es": "Luz de galería",
+   "desc": "Only the bottom edge of each frame glows, warm white washing up the wall.",
+   "descEs": "Solo brilla el borde inferior de cada marco: blanco cálido que sube por la pared.",
+   "group": "wall",
+   "sw": [
+    "#ffd2a1",
+    "#ffd2a1",
+    "#ffd2a1",
+    "#ffd2a1"
+   ],
+   "bri": 100,
+   "tags": [
+    "approx"
+   ],
+   "param": null,
+   "pv": {
+    "z": {
+     "halo.guitar": [
+      "#ffd2a1"
+     ],
+     "halo.drum": [
+      "#ffd2a1"
+     ],
+     "halo.mic": [
+      "#ffd2a1"
+     ],
+     "vase1": [
+      "#ffd2a1"
+     ],
+     "vase2": [
+      "#ffd2a1"
+     ],
+     "vase3": [
+      "#ffd2a1"
+     ],
+     "vase4": [
+      "#ffd2a1"
+     ]
+    },
+    "pat": {
+     "halo.guitar": "solid",
+     "halo.drum": "solid",
+     "halo.mic": "solid",
+     "vase1": "solid",
+     "vase2": "solid",
+     "vase3": "solid",
+     "vase4": "solid"
+    },
+    "glint": null,
+    "anim": "still",
+    "lvl": {
+     "halo.guitar": 1,
+     "halo.drum": 1,
+     "halo.mic": 1,
+     "vase1": 0.66,
+     "vase2": 0.66,
+     "vase3": 0.66,
+     "vase4": 0.66
+    }
+   },
+   "family": null
+  },
+  {
+   "id": "reading-light",
+   "name": "Reading light",
+   "es": "Luz de lectura",
+   "desc": "Bright 3500K white, the most light the wall gives, for reading or cleaning.",
+   "descEs": "Blanco brillante de 3500 K, la mayor luz que da la pared, para leer o limpiar.",
+   "group": "wall",
+   "sw": [
+    "#ffc489",
+    "#ffc489",
+    "#ffc489",
+    "#ffc489"
+   ],
+   "bri": 100,
+   "tags": [
+    "approx"
+   ],
+   "param": null,
+   "pv": {
+    "z": {
+     "halo.guitar": [
+      "#ffc489"
+     ],
+     "halo.drum": [
+      "#ffc489"
+     ],
+     "halo.mic": [
+      "#ffc489"
+     ],
+     "vase1": [
+      "#ffc489"
+     ],
+     "vase2": [
+      "#ffc489"
+     ],
+     "vase3": [
+      "#ffc489"
+     ],
+     "vase4": [
+      "#ffc489"
+     ]
+    },
+    "pat": {
+     "halo.guitar": "solid",
+     "halo.drum": "solid",
+     "halo.mic": "solid",
+     "vase1": "solid",
+     "vase2": "solid",
+     "vase3": "solid",
+     "vase4": "solid"
+    },
+    "glint": null,
+    "anim": "still",
+    "lvl": {
+     "halo.guitar": 1,
+     "halo.drum": 1,
+     "halo.mic": 1,
+     "vase1": 0.93,
+     "vase2": 0.93,
+     "vase3": 0.93,
+     "vase4": 0.93
+    }
+   },
+   "family": null
+  },
+  {
+   "id": "soft-daylight",
+   "name": "Soft daylight",
+   "es": "Luz de día suave",
+   "desc": "Neutral 4500K white for daytime, crisp without going blue.",
+   "descEs": "Blanco neutro de 4500 K para el día, nítido sin volverse azul.",
+   "group": "wall",
+   "sw": [
+    "#ffdbba",
+    "#ffdbba",
+    "#ffdbba",
+    "#ffdbba"
+   ],
+   "bri": 100,
+   "tags": [
+    "approx"
+   ],
+   "param": null,
+   "pv": {
+    "z": {
+     "halo.guitar": [
+      "#ffdbba"
+     ],
+     "halo.drum": [
+      "#ffdbba"
+     ],
+     "halo.mic": [
+      "#ffdbba"
+     ],
+     "vase1": [
+      "#ffdbba"
+     ],
+     "vase2": [
+      "#ffdbba"
+     ],
+     "vase3": [
+      "#ffdbba"
+     ],
+     "vase4": [
+      "#ffdbba"
+     ]
+    },
+    "pat": {
+     "halo.guitar": "solid",
+     "halo.drum": "solid",
+     "halo.mic": "solid",
+     "vase1": "solid",
+     "vase2": "solid",
+     "vase3": "solid",
+     "vase4": "solid"
+    },
+    "glint": null,
+    "anim": "still",
+    "lvl": {
+     "halo.guitar": 0.95,
+     "halo.drum": 0.95,
+     "halo.mic": 0.95,
+     "vase1": 0.89,
+     "vase2": 0.89,
+     "vase3": 0.89,
+     "vase4": 0.89
+    }
+   },
+   "family": null
+  },
+  {
+   "id": "color-splash",
+   "name": "Color splash",
+   "es": "Salpicadura fija",
+   "desc": "The paint splash colors held still: blue, orange, pink and green on the frames.",
+   "descEs": "Los colores de la salpicadura, quietos: azul, naranja, rosa y verde en los marcos.",
+   "group": "wall",
+   "sw": [
+    "#3d7bff",
+    "#ff8a3d",
+    "#ff4f6a",
+    "#2fbf6f"
+   ],
+   "bri": 100,
+   "tags": [
+    "approx"
+   ],
+   "param": null,
+   "pv": {
+    "z": {
+     "halo.guitar": [
+      "#ac8490"
+     ],
+     "halo.drum": [
+      "#a75cad"
+     ],
+     "halo.mic": [
+      "#8c7c86"
+     ],
+     "vase1": [
+      "#ff4f8a"
+     ],
+     "vase2": [
+      "#ff8a3d"
+     ],
+     "vase3": [
+      "#8f5bd6"
+     ],
+     "vase4": [
+      "#2fbf8f"
+     ]
+    },
+    "pat": {
+     "halo.guitar": "solid",
+     "halo.drum": "solid",
+     "halo.mic": "solid",
+     "vase1": "solid",
+     "vase2": "solid",
+     "vase3": "solid",
+     "vase4": "solid"
+    },
+    "glint": null,
+    "anim": "still",
+    "lvl": {
+     "halo.guitar": 0.84,
+     "halo.drum": 0.84,
+     "halo.mic": 0.84,
+     "vase1": 0.77,
+     "vase2": 0.77,
+     "vase3": 0.77,
+     "vase4": 0.77
+    }
+   },
+   "family": null
+  },
+  {
+   "id": "rose-glow",
+   "name": "Rose glow",
+   "es": "Brillo rosado",
+   "desc": "Dusty rose on the sides, warm peach in the middle. Soft and flattering.",
+   "descEs": "Rosa empolvado en los lados y melocotón cálido en el centro. Suave y favorecedor.",
+   "group": "wall",
+   "sw": [
+    "#ff7a8a",
+    "#ffa36b",
+    "#ffa36b",
+    "#ff7a8a"
+   ],
+   "bri": 100,
+   "tags": [
+    "approx"
+   ],
+   "param": null,
+   "pv": {
+    "z": {
+     "halo.guitar": [
+      "#ff8f7a"
+     ],
+     "halo.drum": [
+      "#ffa36b"
+     ],
+     "halo.mic": [
+      "#ff8e7b"
+     ],
+     "vase1": [
+      "#ff7a8a"
+     ],
+     "vase2": [
+      "#ffa36b"
+     ],
+     "vase3": [
+      "#ffa36b"
+     ],
+     "vase4": [
+      "#ff7a8a"
+     ]
+    },
+    "pat": {
+     "halo.guitar": "solid",
+     "halo.drum": "solid",
+     "halo.mic": "solid",
+     "vase1": "solid",
+     "vase2": "solid",
+     "vase3": "solid",
+     "vase4": "solid"
+    },
+    "glint": null,
+    "anim": "still",
+    "lvl": {
+     "halo.guitar": 0.82,
+     "halo.drum": 0.82,
+     "halo.mic": 0.82,
+     "vase1": 0.79,
+     "vase2": 0.79,
+     "vase3": 0.79,
+     "vase4": 0.79
+    }
+   },
+   "family": null
+  },
+  {
+   "id": "lavender-dusk",
+   "name": "Lavender dusk",
+   "es": "Lavanda al anochecer",
+   "desc": "Lavender on the sides meets an apricot middle, the sky just after sunset.",
+   "descEs": "Lavanda en los lados con un centro de albaricoque, el cielo justo después del atardecer.",
+   "group": "wall",
+   "sw": [
+    "#a58cff",
+    "#ff9a6a",
+    "#ff9a6a",
+    "#a58cff"
+   ],
+   "bri": 100,
+   "tags": [
+    "approx"
+   ],
+   "param": null,
+   "pv": {
+    "z": {
+     "halo.guitar": [
+      "#d493b1"
+     ],
+     "halo.drum": [
+      "#ff9a6a"
+     ],
+     "halo.mic": [
+      "#d093b8"
+     ],
+     "vase1": [
+      "#a58cff"
+     ],
+     "vase2": [
+      "#ff9a6a"
+     ],
+     "vase3": [
+      "#ff9a6a"
+     ],
+     "vase4": [
+      "#a58cff"
+     ]
+    },
+    "pat": {
+     "halo.guitar": "solid",
+     "halo.drum": "solid",
+     "halo.mic": "solid",
+     "vase1": "solid",
+     "vase2": "solid",
+     "vase3": "solid",
+     "vase4": "solid"
+    },
+    "glint": null,
+    "anim": "still",
+    "lvl": {
+     "halo.guitar": 0.82,
+     "halo.drum": 0.82,
+     "halo.mic": 0.82,
+     "vase1": 0.79,
+     "vase2": 0.79,
+     "vase3": 0.79,
+     "vase4": 0.79
+    }
+   },
+   "family": null
+  },
+  {
+   "id": "teal-amber",
+   "name": "Teal and amber",
+   "es": "Turquesa y ámbar",
+   "desc": "Cinema teal and warm amber shared across the frames. Calm, with some contrast.",
+   "descEs": "Turquesa de cine y ámbar cálido repartidos por los marcos. Tranquilo, con algo de contraste.",
+   "group": "wall",
+   "sw": [
+    "#18b8a8",
+    "#ffa040",
+    "#ffa040",
+    "#18b8a8"
+   ],
+   "bri": 100,
+   "tags": [
+    "approx"
+   ],
+   "param": null,
+   "pv": {
+    "z": {
+     "halo.guitar": [
+      "#91ab72"
+     ],
+     "halo.drum": [
+      "#ffa040"
+     ],
+     "halo.mic": [
+      "#86ad76"
+     ],
+     "vase1": [
+      "#18b8a8"
+     ],
+     "vase2": [
+      "#ffa040"
+     ],
+     "vase3": [
+      "#ffa040"
+     ],
+     "vase4": [
+      "#18b8a8"
+     ]
+    },
+    "pat": {
+     "halo.guitar": "solid",
+     "halo.drum": "solid",
+     "halo.mic": "solid",
+     "vase1": "solid",
+     "vase2": "solid",
+     "vase3": "solid",
+     "vase4": "solid"
+    },
+    "glint": null,
+    "anim": "still",
+    "lvl": {
+     "halo.guitar": 0.82,
+     "halo.drum": 0.82,
+     "halo.mic": 0.82,
+     "vase1": 0.79,
+     "vase2": 0.79,
+     "vase3": 0.79,
+     "vase4": 0.79
+    }
+   },
+   "family": null
+  },
+  {
+   "id": "greenhouse",
+   "name": "Greenhouse",
+   "es": "Invernadero",
+   "desc": "Leaf green with warm white between, so the plants look lush and the room stays warm.",
+   "descEs": "Verde hoja con blanco cálido en medio: las plantas lucen frondosas y la sala sigue cálida.",
+   "group": "wall",
+   "sw": [
+    "#5fd06a",
+    "#ffb877",
+    "#ffb877",
+    "#5fd06a"
+   ],
+   "bri": 100,
+   "tags": [
+    "approx"
+   ],
+   "param": null,
+   "pv": {
+    "z": {
+     "halo.guitar": [
+      "#b3c371"
+     ],
+     "halo.drum": [
+      "#ffb877"
+     ],
+     "halo.mic": [
+      "#abc570"
+     ],
+     "vase1": [
+      "#5fd06a"
+     ],
+     "vase2": [
+      "#ffb877"
+     ],
+     "vase3": [
+      "#ffb877"
+     ],
+     "vase4": [
+      "#5fd06a"
+     ]
+    },
+    "pat": {
+     "halo.guitar": "solid",
+     "halo.drum": "solid",
+     "halo.mic": "solid",
+     "vase1": "solid",
+     "vase2": "solid",
+     "vase3": "solid",
+     "vase4": "solid"
+    },
+    "glint": null,
+    "anim": "still",
+    "lvl": {
+     "halo.guitar": 0.84,
+     "halo.drum": 0.84,
+     "halo.mic": 0.84,
+     "vase1": 0.79,
+     "vase2": 0.79,
+     "vase3": 0.79,
+     "vase4": 0.79
+    }
+   },
+   "family": null
+  },
+  {
+   "id": "moonlight",
+   "name": "Moonlight",
+   "es": "Luz de luna",
+   "desc": "Cool silver blue, low and quiet, for late nights.",
+   "descEs": "Azul plateado frío, bajo y tranquilo, para la noche.",
+   "group": "wall",
+   "sw": [
+    "#9db8ff",
+    "#9db8ff",
+    "#9db8ff",
+    "#9db8ff"
+   ],
+   "bri": 60,
+   "tags": [
+    "approx"
+   ],
+   "param": null,
+   "pv": {
+    "z": {
+     "halo.guitar": [
+      "#9db8ff"
+     ],
+     "halo.drum": [
+      "#9db8ff"
+     ],
+     "halo.mic": [
+      "#9db8ff"
+     ],
+     "vase1": [
+      "#9db8ff"
+     ],
+     "vase2": [
+      "#9db8ff"
+     ],
+     "vase3": [
+      "#9db8ff"
+     ],
+     "vase4": [
+      "#9db8ff"
+     ]
+    },
+    "pat": {
+     "halo.guitar": "solid",
+     "halo.drum": "solid",
+     "halo.mic": "solid",
+     "vase1": "solid",
+     "vase2": "solid",
+     "vase3": "solid",
+     "vase4": "solid"
+    },
+    "glint": null,
+    "anim": "still",
+    "lvl": {
+     "halo.guitar": 0.69,
+     "halo.drum": 0.69,
+     "halo.mic": 0.69,
+     "vase1": 0.66,
+     "vase2": 0.66,
+     "vase3": 0.66,
+     "vase4": 0.66
+    }
+   },
+   "family": null
+  },
+  {
+   "id": "deep-sea",
+   "name": "Deep sea",
+   "es": "Mar profundo",
+   "desc": "Deep blue on the sides and aqua in the middle, held still.",
+   "descEs": "Azul profundo en los lados y aguamarina en el centro, sin movimiento.",
+   "group": "wall",
+   "sw": [
+    "#1e5fd9",
+    "#22b8cf",
+    "#22b8cf",
+    "#1e5fd9"
+   ],
+   "bri": 100,
+   "tags": [
+    "approx"
+   ],
+   "param": null,
+   "pv": {
+    "z": {
+     "halo.guitar": [
+      "#208ed4"
+     ],
+     "halo.drum": [
+      "#22b8cf"
+     ],
+     "halo.mic": [
+      "#2089d4"
+     ],
+     "vase1": [
+      "#1e5fd9"
+     ],
+     "vase2": [
+      "#22b8cf"
+     ],
+     "vase3": [
+      "#22b8cf"
+     ],
+     "vase4": [
+      "#1e5fd9"
+     ]
+    },
+    "pat": {
+     "halo.guitar": "solid",
+     "halo.drum": "solid",
+     "halo.mic": "solid",
+     "vase1": "solid",
+     "vase2": "solid",
+     "vase3": "solid",
+     "vase4": "solid"
+    },
+    "glint": null,
+    "anim": "still",
+    "lvl": {
+     "halo.guitar": 0.82,
+     "halo.drum": 0.82,
+     "halo.mic": 0.82,
+     "vase1": 0.79,
+     "vase2": 0.79,
+     "vase3": 0.79,
+     "vase4": 0.79
+    }
+   },
+   "family": null
+  },
+  {
+   "id": "night-light",
+   "name": "Night light",
+   "es": "Luz nocturna",
+   "desc": "The dimmest warm amber, just enough to find your way.",
+   "descEs": "El ámbar cálido más tenue, lo justo para orientarse.",
+   "group": "wall",
+   "sw": [
+    "#ff6a14",
+    "#ff6a14",
+    "#ff6a14",
+    "#ff6a14"
+   ],
+   "bri": 25,
+   "tags": [
+    "approx"
+   ],
+   "param": null,
+   "pv": {
+    "z": {
+     "halo.guitar": [
+      "#ff6a14"
+     ],
+     "halo.drum": [
+      "#ff6a14"
+     ],
+     "halo.mic": [
+      "#ff6a14"
+     ],
+     "vase1": [
+      "#ff6a14"
+     ],
+     "vase2": [
+      "#ff6a14"
+     ],
+     "vase3": [
+      "#ff6a14"
+     ],
+     "vase4": [
+      "#ff6a14"
+     ]
+    },
+    "pat": {
+     "halo.guitar": "solid",
+     "halo.drum": "solid",
+     "halo.mic": "solid",
+     "vase1": "solid",
+     "vase2": "solid",
+     "vase3": "solid",
+     "vase4": "solid"
+    },
+    "glint": null,
+    "anim": "still",
+    "lvl": {
+     "halo.guitar": 0.49,
+     "halo.drum": 0.49,
+     "halo.mic": 0.49,
+     "vase1": 0.49,
+     "vase2": 0.49,
+     "vase3": 0.49,
+     "vase4": 0.49
+    }
+   },
+   "family": null
+  },
+  {
    "id": "rainforest",
    "name": "Rainforest",
    "es": "Selva tropical",

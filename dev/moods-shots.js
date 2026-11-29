@@ -11,6 +11,7 @@
  *   tiles-en.png, tiles-es.png                     the tile at 1x1, 3x1, 6x1, 3x2, 6x2, 6x4
  *   panel-en.png, panel-es.png, panel-preview.png  the panel (and a card previewed)
  *   full-en.png, full-es.png, full-menorah.png     full screen
+ *   full-off-en.png, full-off-es.png               full screen, nothing on
  *   tablet.png                                     the wall tablet (?as=tablet), full screen
  *   phone-en.png, phone-es.png                     the phone (touch.html?as=phone, 390 wide)
  *   notset.png, away.png                           not set up, not answering
@@ -108,6 +109,16 @@ const STILL = new Function('let cfg; Object.defineProperty(window, "HUB_CONFIG",
     if (want('layout-day')) {
       const p = await page({ extra: { query: 'theme=day' } });
       await save(p, 'layout-day');
+      await p.ctx.close();
+    }
+    // Nothing on: the Whole wall row from its start (Off, then the first moods).
+    for (const lang of ['en', 'es']) {
+      if (!want('full-off-' + lang)) continue;
+      const p = await page({ lang, fake: { now: { id: 'off', bri: null, pair: true } } });
+      await H.openPanel(p, 'moods');
+      await H.fullScreen(p);
+      await H.sleep(400);
+      await save(p, 'full-off-' + lang);
       await p.ctx.close();
     }
     if (want('full-menorah')) {

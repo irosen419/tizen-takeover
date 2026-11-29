@@ -1430,6 +1430,7 @@ function moodsOffText(r) {
 
 function moodsBriText(r, pct) {
   if (r.dry) return moodsDryText(r);
+  if (r.started) return r.result === 'partial' ? 'No mood was on, so ' + r.started + ' was set at ' + pct + '%, but the wall stopped answering part way. Run the command again.' : 'No mood was on, so ' + r.started + ' is on at ' + pct + '%.';
   if (!r.applied) return 'Kept ' + pct + '% for that mood; it is used the next time it is set.';
   return 'Brightness ' + pct + '%.';
 }
@@ -1481,8 +1482,8 @@ function moodsHaloLines(r) {
 
 function moodsHaloText(r) {
   if (r.dry && r.ok === false) return 'Dry run: those halos FAIL the safety checks' + (r.plan && r.plan.checks && r.plan.checks.length ? ' (' + r.plan.checks.join('; ') + ')' : '') + '. Nothing was sent or saved.';
-  if (r.dry) return 'Dry run, nothing sent: halos would be ' + moodsHaloPicks(r.halos) + (r.plan && r.plan.wled && r.plan.wled.length ? '; ' + plain(r.plan.wled.length, 'change') + ' for the wall' : '; no mood is on, so nothing would be drawn yet') + '.';
-  const on = r.applied ? ' The mood on now was sent again (lamp and bars left alone).' : ' No mood is on; they show from the next one.';
+  if (r.dry) return 'Dry run, nothing sent: halos would be ' + moodsHaloPicks(r.halos) + (r.plan && r.plan.wled && r.plan.wled.length ? '; ' + plain(r.plan.wled.length, 'change') + ' for the wall' + (r.started ? ' (no mood is on, so ' + r.started + ' would come on)' : '') : '; no mood is on, so nothing would be drawn yet') + '.';
+  const on = r.started ? ' No mood was on, so ' + r.started + ' is on with them.' : r.applied ? ' The mood on now was sent again (lamp and bars left alone).' : ' No mood is on; they show from the next one.';
   if (r.result === 'partial') return 'Halos saved (' + moodsHaloPicks(r.halos) + '), but the wall stopped answering part way. Run the command again.';
   return 'Halos: ' + moodsHaloPicks(r.halos) + '.' + on;
 }

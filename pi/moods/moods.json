@@ -787,6 +787,384 @@
       "ha": { "expose": true, "icon": "mdi:headphones" }
     },
     {
+      "id": "warm-glow",
+      "n": 26,
+      "still": true,
+      "name": "Warm glow",
+      "es": "Brillo cálido",
+      "desc": "Soft 2700K warm white on every painting and vase. The everyday evening light.",
+      "descEs": "Blanco cálido suave de 2700 K en cada cuadro y jarrón. La luz de cada tarde.",
+      "group": "wall",
+      "sw": ["#ffa957", "#ffa957", "#ffa957", "#ffa957"],
+      "bri": 100,
+      "wash": null,
+      "vases": { "design": "v-static", "c": ["#ffa957", "#ffa957", "#ffa957", "#ffa957"], "bri": 170, "sx": 128 },
+      "halos": { "bri": 200, "guitar": "h-warm", "drum": "h-warm", "mic": "h-warm" },
+      "wled": null,
+      "render": { "type": "pi-drawn", "engine": "mood", "fps": 30, "maxMa": 800 },
+      "needs": { "mic": false, "sides": false, "candles": false, "song": null },
+      "param": null,
+      "govee": {
+        "look": {
+          "lamp": { "brightness": 60, "color": [255, 169, 87] },
+          "bars": { "brightness": 45, "color": [255, 169, 87] }
+        }
+      },
+      "sound": null,
+      "ha": { "expose": true, "icon": "mdi:lightbulb-on" }
+    },
+    {
+      "id": "golden-hour",
+      "n": 27,
+      "still": true,
+      "name": "Golden hour",
+      "es": "Hora dorada",
+      "desc": "Honey gold on the outer paintings, deeper amber in the middle, like late sun.",
+      "descEs": "Oro miel en los cuadros de los lados y ámbar más hondo en el centro, como el sol de la tarde.",
+      "group": "wall",
+      "sw": ["#ffc06a", "#ff9330", "#ff9330", "#ffc06a"],
+      "bri": 100,
+      "wash": null,
+      "vases": { "design": "v-static", "c": ["#ffc06a", "#ff9330", "#ff9330", "#ffc06a"], "bri": 170, "sx": 128 },
+      "halos": { "bri": 190, "guitar": "h-vases", "drum": "h-vases", "mic": "h-vases" },
+      "wled": null,
+      "render": { "type": "pi-drawn", "engine": "mood", "fps": 30, "maxMa": 800 },
+      "needs": { "mic": false, "sides": true, "candles": false, "song": null },
+      "param": null,
+      "govee": {
+        "look": {
+          "lamp": { "brightness": 55, "color": [255, 150, 40] },
+          "bars": { "brightness": 45, "color": [255, 120, 20] }
+        }
+      },
+      "sound": null,
+      "ha": { "expose": true, "icon": "mdi:weather-sunset-down" }
+    },
+    {
+      "id": "candle-glow",
+      "n": 28,
+      "still": true,
+      "name": "Candle glow",
+      "es": "Luz de vela",
+      "desc": "Steady 1900K candle amber, low and cozy. No flicker.",
+      "descEs": "Ámbar de vela fijo a 1900 K, bajo y acogedor. Sin parpadeo.",
+      "group": "wall",
+      "sw": ["#ff8a1e", "#ff8a1e", "#ff8a1e", "#ff8a1e"],
+      "bri": 60,
+      "wash": null,
+      "vases": { "design": "v-static", "c": ["#ff8a1e", "#ff8a1e", "#ff8a1e", "#ff8a1e"], "bri": 120, "sx": 128 },
+      "halos": { "bri": 130, "guitar": "h-vases", "drum": "h-vases", "mic": "h-vases" },
+      "wled": null,
+      "render": { "type": "pi-drawn", "engine": "mood", "fps": 30, "maxMa": 800 },
+      "needs": { "mic": false, "sides": true, "candles": false, "song": null },
+      "param": null,
+      "govee": {
+        "look": {
+          "lamp": { "brightness": 25, "color": [255, 120, 20] },
+          "bars": { "brightness": 20, "color": [255, 100, 10] }
+        }
+      },
+      "sound": null,
+      "ha": { "expose": true, "icon": "mdi:lamp" }
+    },
+    {
+      "id": "gallery-uplight",
+      "n": 29,
+      "still": true,
+      "name": "Gallery uplight",
+      "es": "Luz de galería",
+      "desc": "Only the bottom edge of each frame glows, warm white washing up the wall.",
+      "descEs": "Solo brilla el borde inferior de cada marco: blanco cálido que sube por la pared.",
+      "group": "wall",
+      "sw": ["#ffd2a1", "#ffd2a1", "#ffd2a1", "#ffd2a1"],
+      "bri": 100,
+      "wash": null,
+      "vases": { "design": "v-static", "c": ["#ffd2a1", "#ffd2a1", "#ffd2a1", "#ffd2a1"], "bri": 110, "sx": 128 },
+      "halos": { "bri": 255, "guitar": "h-gallery", "drum": "h-gallery", "mic": "h-gallery" },
+      "wled": null,
+      "render": { "type": "pi-drawn", "engine": "mood", "fps": 30, "maxMa": 800 },
+      "needs": { "mic": false, "sides": true, "candles": false, "song": null },
+      "param": null,
+      "govee": {
+        "look": {
+          "lamp": { "brightness": 50, "color": [255, 196, 137] },
+          "bars": { "brightness": 30, "color": [255, 180, 107] }
+        }
+      },
+      "sound": null,
+      "ha": { "expose": true, "icon": "mdi:image-frame" }
+    },
+    {
+      "id": "reading-light",
+      "n": 30,
+      "still": true,
+      "name": "Reading light",
+      "es": "Luz de lectura",
+      "desc": "Bright 3500K white, the most light the wall gives, for reading or cleaning.",
+      "descEs": "Blanco brillante de 3500 K, la mayor luz que da la pared, para leer o limpiar.",
+      "group": "wall",
+      "sw": ["#ffc489", "#ffc489", "#ffc489", "#ffc489"],
+      "bri": 100,
+      "wash": null,
+      "vases": { "design": "v-static", "c": ["#ffc489", "#ffc489", "#ffc489", "#ffc489"], "bri": 220, "sx": 128 },
+      "halos": { "bri": 255, "guitar": "h-vases", "drum": "h-vases", "mic": "h-vases" },
+      "wled": null,
+      "render": { "type": "pi-drawn", "engine": "mood", "fps": 30, "maxMa": 800 },
+      "needs": { "mic": false, "sides": true, "candles": false, "song": null },
+      "param": null,
+      "govee": {
+        "look": {
+          "lamp": { "brightness": 100, "color": [255, 196, 137] },
+          "bars": { "brightness": 80, "color": [255, 209, 163] }
+        }
+      },
+      "sound": null,
+      "ha": { "expose": true, "icon": "mdi:book-open-variant" }
+    },
+    {
+      "id": "soft-daylight",
+      "n": 31,
+      "still": true,
+      "name": "Soft daylight",
+      "es": "Luz de día suave",
+      "desc": "Neutral 4500K white for daytime, crisp without going blue.",
+      "descEs": "Blanco neutro de 4500 K para el día, nítido sin volverse azul.",
+      "group": "wall",
+      "sw": ["#ffdbba", "#ffdbba", "#ffdbba", "#ffdbba"],
+      "bri": 100,
+      "wash": null,
+      "vases": { "design": "v-static", "c": ["#ffdbba", "#ffdbba", "#ffdbba", "#ffdbba"], "bri": 200, "sx": 128 },
+      "halos": { "bri": 230, "guitar": "h-vases", "drum": "h-vases", "mic": "h-vases" },
+      "wled": null,
+      "render": { "type": "pi-drawn", "engine": "mood", "fps": 30, "maxMa": 800 },
+      "needs": { "mic": false, "sides": true, "candles": false, "song": null },
+      "param": null,
+      "govee": {
+        "look": {
+          "lamp": { "brightness": 80, "color": [255, 219, 186] },
+          "bars": { "brightness": 60, "color": [255, 219, 186] }
+        }
+      },
+      "sound": null,
+      "ha": { "expose": true, "icon": "mdi:white-balance-sunny" }
+    },
+    {
+      "id": "color-splash",
+      "n": 32,
+      "still": true,
+      "name": "Color splash",
+      "es": "Salpicadura fija",
+      "desc": "The paint splash colors held still: blue, orange, pink and green on the frames.",
+      "descEs": "Los colores de la salpicadura, quietos: azul, naranja, rosa y verde en los marcos.",
+      "group": "wall",
+      "sw": ["#3d7bff", "#ff8a3d", "#ff4f6a", "#2fbf6f"],
+      "bri": 100,
+      "wash": null,
+      "vases": { "design": "v-static", "c": ["#ff4f8a", "#ff8a3d", "#8f5bd6", "#2fbf8f"], "bri": 150, "sx": 128 },
+      "halos": { "bri": 180, "guitar": "h-splash", "drum": "h-splash", "mic": "h-splash" },
+      "wled": null,
+      "render": { "type": "pi-drawn", "engine": "mood", "fps": 30, "maxMa": 800 },
+      "needs": { "mic": false, "sides": true, "candles": false, "song": null },
+      "param": null,
+      "govee": {
+        "look": {
+          "lamp": { "brightness": 45, "color": [255, 79, 138] },
+          "bars": { "brightness": 45, "color": [61, 123, 255] }
+        }
+      },
+      "sound": null,
+      "ha": { "expose": true, "icon": "mdi:palette" }
+    },
+    {
+      "id": "rose-glow",
+      "n": 33,
+      "still": true,
+      "name": "Rose glow",
+      "es": "Brillo rosado",
+      "desc": "Dusty rose on the sides, warm peach in the middle. Soft and flattering.",
+      "descEs": "Rosa empolvado en los lados y melocotón cálido en el centro. Suave y favorecedor.",
+      "group": "wall",
+      "sw": ["#ff7a8a", "#ffa36b", "#ffa36b", "#ff7a8a"],
+      "bri": 100,
+      "wash": null,
+      "vases": { "design": "v-static", "c": ["#ff7a8a", "#ffa36b", "#ffa36b", "#ff7a8a"], "bri": 160, "sx": 128 },
+      "halos": { "bri": 170, "guitar": "h-vases", "drum": "h-vases", "mic": "h-vases" },
+      "wled": null,
+      "render": { "type": "pi-drawn", "engine": "mood", "fps": 30, "maxMa": 800 },
+      "needs": { "mic": false, "sides": true, "candles": false, "song": null },
+      "param": null,
+      "govee": {
+        "look": {
+          "lamp": { "brightness": 40, "color": [255, 110, 130] },
+          "bars": { "brightness": 35, "color": [255, 150, 100] }
+        }
+      },
+      "sound": null,
+      "ha": { "expose": true, "icon": "mdi:flower" }
+    },
+    {
+      "id": "lavender-dusk",
+      "n": 34,
+      "still": true,
+      "name": "Lavender dusk",
+      "es": "Lavanda al anochecer",
+      "desc": "Lavender on the sides meets an apricot middle, the sky just after sunset.",
+      "descEs": "Lavanda en los lados con un centro de albaricoque, el cielo justo después del atardecer.",
+      "group": "wall",
+      "sw": ["#a58cff", "#ff9a6a", "#ff9a6a", "#a58cff"],
+      "bri": 100,
+      "wash": null,
+      "vases": { "design": "v-static", "c": ["#a58cff", "#ff9a6a", "#ff9a6a", "#a58cff"], "bri": 160, "sx": 128 },
+      "halos": { "bri": 170, "guitar": "h-vases", "drum": "h-vases", "mic": "h-vases" },
+      "wled": null,
+      "render": { "type": "pi-drawn", "engine": "mood", "fps": 30, "maxMa": 800 },
+      "needs": { "mic": false, "sides": true, "candles": false, "song": null },
+      "param": null,
+      "govee": {
+        "look": {
+          "lamp": { "brightness": 40, "color": [150, 110, 255] },
+          "bars": { "brightness": 35, "color": [255, 140, 90] }
+        }
+      },
+      "sound": null,
+      "ha": { "expose": true, "icon": "mdi:flower-tulip" }
+    },
+    {
+      "id": "teal-amber",
+      "n": 35,
+      "still": true,
+      "name": "Teal and amber",
+      "es": "Turquesa y ámbar",
+      "desc": "Cinema teal and warm amber shared across the frames. Calm, with some contrast.",
+      "descEs": "Turquesa de cine y ámbar cálido repartidos por los marcos. Tranquilo, con algo de contraste.",
+      "group": "wall",
+      "sw": ["#18b8a8", "#ffa040", "#ffa040", "#18b8a8"],
+      "bri": 100,
+      "wash": null,
+      "vases": { "design": "v-static", "c": ["#18b8a8", "#ffa040", "#ffa040", "#18b8a8"], "bri": 160, "sx": 128 },
+      "halos": { "bri": 170, "guitar": "h-vases", "drum": "h-vases", "mic": "h-vases" },
+      "wled": null,
+      "render": { "type": "pi-drawn", "engine": "mood", "fps": 30, "maxMa": 800 },
+      "needs": { "mic": false, "sides": true, "candles": false, "song": null },
+      "param": null,
+      "govee": {
+        "look": {
+          "lamp": { "brightness": 40, "color": [255, 150, 50] },
+          "bars": { "brightness": 40, "color": [20, 180, 170] }
+        }
+      },
+      "sound": null,
+      "ha": { "expose": true, "icon": "mdi:filmstrip" }
+    },
+    {
+      "id": "greenhouse",
+      "n": 36,
+      "still": true,
+      "name": "Greenhouse",
+      "es": "Invernadero",
+      "desc": "Leaf green with warm white between, so the plants look lush and the room stays warm.",
+      "descEs": "Verde hoja con blanco cálido en medio: las plantas lucen frondosas y la sala sigue cálida.",
+      "group": "wall",
+      "sw": ["#5fd06a", "#ffb877", "#ffb877", "#5fd06a"],
+      "bri": 100,
+      "wash": null,
+      "vases": { "design": "v-static", "c": ["#5fd06a", "#ffb877", "#ffb877", "#5fd06a"], "bri": 160, "sx": 128 },
+      "halos": { "bri": 180, "guitar": "h-vases", "drum": "h-vases", "mic": "h-vases" },
+      "wled": null,
+      "render": { "type": "pi-drawn", "engine": "mood", "fps": 30, "maxMa": 800 },
+      "needs": { "mic": false, "sides": true, "candles": false, "song": null },
+      "param": null,
+      "govee": {
+        "look": {
+          "lamp": { "brightness": 50, "color": [255, 184, 119] },
+          "bars": { "brightness": 40, "color": [80, 210, 100] }
+        }
+      },
+      "sound": null,
+      "ha": { "expose": true, "icon": "mdi:sprout" }
+    },
+    {
+      "id": "moonlight",
+      "n": 37,
+      "still": true,
+      "name": "Moonlight",
+      "es": "Luz de luna",
+      "desc": "Cool silver blue, low and quiet, for late nights.",
+      "descEs": "Azul plateado frío, bajo y tranquilo, para la noche.",
+      "group": "wall",
+      "sw": ["#9db8ff", "#9db8ff", "#9db8ff", "#9db8ff"],
+      "bri": 60,
+      "wash": null,
+      "vases": { "design": "v-static", "c": ["#9db8ff", "#9db8ff", "#9db8ff", "#9db8ff"], "bri": 110, "sx": 128 },
+      "halos": { "bri": 120, "guitar": "h-vases", "drum": "h-vases", "mic": "h-vases" },
+      "wled": null,
+      "render": { "type": "pi-drawn", "engine": "mood", "fps": 30, "maxMa": 800 },
+      "needs": { "mic": false, "sides": true, "candles": false, "song": null },
+      "param": null,
+      "govee": {
+        "look": {
+          "lamp": { "brightness": 20, "color": [150, 180, 255] },
+          "bars": { "brightness": 15, "color": [120, 150, 255] }
+        }
+      },
+      "sound": null,
+      "ha": { "expose": true, "icon": "mdi:moon-waning-crescent" }
+    },
+    {
+      "id": "deep-sea",
+      "n": 38,
+      "still": true,
+      "name": "Deep sea",
+      "es": "Mar profundo",
+      "desc": "Deep blue on the sides and aqua in the middle, held still.",
+      "descEs": "Azul profundo en los lados y aguamarina en el centro, sin movimiento.",
+      "group": "wall",
+      "sw": ["#1e5fd9", "#22b8cf", "#22b8cf", "#1e5fd9"],
+      "bri": 100,
+      "wash": null,
+      "vases": { "design": "v-static", "c": ["#1e5fd9", "#22b8cf", "#22b8cf", "#1e5fd9"], "bri": 160, "sx": 128 },
+      "halos": { "bri": 170, "guitar": "h-vases", "drum": "h-vases", "mic": "h-vases" },
+      "wled": null,
+      "render": { "type": "pi-drawn", "engine": "mood", "fps": 30, "maxMa": 800 },
+      "needs": { "mic": false, "sides": true, "candles": false, "song": null },
+      "param": null,
+      "govee": {
+        "look": {
+          "lamp": { "brightness": 35, "color": [30, 100, 230] },
+          "bars": { "brightness": 35, "color": [30, 190, 210] }
+        }
+      },
+      "sound": null,
+      "ha": { "expose": true, "icon": "mdi:waves" }
+    },
+    {
+      "id": "night-light",
+      "n": 39,
+      "still": true,
+      "name": "Night light",
+      "es": "Luz nocturna",
+      "desc": "The dimmest warm amber, just enough to find your way.",
+      "descEs": "El ámbar cálido más tenue, lo justo para orientarse.",
+      "group": "wall",
+      "sw": ["#ff6a14", "#ff6a14", "#ff6a14", "#ff6a14"],
+      "bri": 25,
+      "wash": null,
+      "vases": { "design": "v-static", "c": ["#ff6a14", "#ff6a14", "#ff6a14", "#ff6a14"], "bri": 60, "sx": 128 },
+      "halos": { "bri": 60, "guitar": "h-vases", "drum": "h-vases", "mic": "h-vases" },
+      "wled": null,
+      "render": { "type": "pi-drawn", "engine": "mood", "fps": 30, "maxMa": 800 },
+      "needs": { "mic": false, "sides": true, "candles": false, "song": null },
+      "param": null,
+      "govee": {
+        "look": {
+          "lamp": { "brightness": 1, "color": [255, 90, 10] },
+          "bars": { "brightness": 5, "color": [255, 90, 10] }
+        }
+      },
+      "sound": null,
+      "ha": { "expose": true, "icon": "mdi:lightbulb-night" }
+    },
+    {
       "id": "rainforest",
       "n": 4,
       "name": "Rainforest",
@@ -1426,7 +1804,7 @@
     },
     {
       "id": "check",
-      "n": 26,
+      "n": 40,
       "hidden": true,
       "name": "Wall check",
       "es": "Prueba de la pared",
