@@ -34,7 +34,7 @@
  *   - the phone (touch.html?as=phone, 390 wide): the wall, a real slider,
  *     cards in two columns, a tap applies, nothing wider than the screen;
  *   - no console errors;
- *   - the real Pi: nothing sent at start; 162 bulbs and all 25 moods from the
+ *   - the real Pi: nothing sent at start; 162 bulbs and all 39 moods from the
  *     real resource ("Pi-drawn" only where the engine can draw it); OK sends
  *     { id } and the wall gets exactly the golden body (pi/fixtures/moods/);
  *     brightness pips; Off puts the wall back; Menorah nights 1, 2 and 8;
@@ -719,7 +719,7 @@ async function startRealPi(o) {
     const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
     const rp = await openReal(env.real);
-    await check('real Pi: nothing reaches the wall at start; the resource draws 162 bulbs and all 25 moods on the rail', async () => {
+    await check('real Pi: nothing reaches the wall at start; the resource draws 162 bulbs and all 39 moods on the rail', async () => {
       assert(!wallPosts().length, 'the wall got ' + wallPosts().length + ' changes at start');
       const s = await rp.evaluate(survey, 'tile');
       const leds = s.leds.slice().sort((a, b) => a - b);
@@ -728,7 +728,7 @@ async function startRealPi(o) {
       await H.openPanel(rp, 'moods');
       const ids = await rp.evaluate(() => [].map.call(document.querySelectorAll('#panel .md-card'), (c) => c.getAttribute('data-mood')));
       const real = realResource().moods.map((m) => m.id);
-      assert(ids[0] === 'off' && ids.length === 26, ids.join());
+      assert(ids[0] === 'off' && ids.length === 40, ids.join());
       assert(same(ids.slice(1).sort(), real.slice().sort()), 'rail ' + ids.join());
       const hero = await rp.evaluate(() => document.querySelectorAll('#panel .md-hero [data-led]').length);
       assert(hero === 162, hero + ' bulbs in the hero');
@@ -888,7 +888,7 @@ async function startRealPi(o) {
 
     await check('real Pi: the phone door: /touch/state carries moods; touch.html?as=phone draws the wall, a tap sends and the wall follows; Spanish refusal', async () => {
       const ts = await httpJson(env.real.port, 'GET', '/touch/state');
-      assert(ts.status === 200 && ts.body.moods && ts.body.moods.data && ts.body.moods.data.moods.length === 25 && ts.body.moods.data.now.id === 'aurora', JSON.stringify(ts.body).slice(0, 200));
+      assert(ts.status === 200 && ts.body.moods && ts.body.moods.data && ts.body.moods.data.moods.length === 39 && ts.body.moods.data.now.id === 'aurora', JSON.stringify(ts.body).slice(0, 200));
       const ctx = await env.browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
       const errors = [];
       const p = await ctx.newPage();
@@ -896,7 +896,7 @@ async function startRealPi(o) {
       await p.goto(env.real.url + '/app/touch.html?as=phone#/moods');
       await p.waitForSelector('.mt-hero svg', { timeout: 10000 });
       const s = await p.evaluate(() => ({ wide: document.documentElement.scrollWidth, leds: document.querySelectorAll('.mt-hero [data-led]').length, name: (document.querySelector('.mt-name') || {}).textContent, cards: document.querySelectorAll('.mt-card').length }));
-      assert(s.wide <= 390 && s.leds === 162 && s.name === 'Aurora' && s.cards >= 25, JSON.stringify(s));
+      assert(s.wide <= 390 && s.leds === 162 && s.name === 'Aurora' && s.cards >= 39, JSON.stringify(s));
       const mark = wallPosts().length;
       await p.click('.mt-card[data-mood="sunset"]');
       await H.until(() => p.evaluate(() => (document.querySelector('.mt-name') || {}).textContent === 'Sunset'), 6000, 'the phone did not follow');

@@ -65,6 +65,11 @@ const LIGHT_STEP_MIN_MS = 3000; // Menorah lighting: never a candle faster than 
 // WLED's colour gamma that the power estimate and forest-render assume.
 const GAMMA = 2.8;
 const HALO_BRI_MIN = 120; // a picked halo is never dimmer than this (0-255)
+// With no mood on, a halo pick or a brightness lights the wall with this still mood
+// (one click does something; earlier, both only changed a mood already on).
+const START_MOOD = 'warm-glow';
+// A halo pick that lands this soon after Off (a screen's delayed send) only saves.
+const START_AFTER_OFF_MS = 3000;
 const BRI_MIN = 10;
 const BRI_MAX = 100;
 const MAX_N = 6;
@@ -955,17 +960,21 @@ function createController(opts) {
       throw err(500, 'those halos did not pass the safety checks; nothing was sent or saved', { checks: unsafe.slice(0, 5) });
     }
     try {
+      const start = !cur && C.moodById(catalog, START_MOOD) && !(st.offAt && now() - st.offAt < START_AFTER_OFF_MS) ? START_MOOD : null;
       if (dry) {
         log('moods: dry run, nothing sent');
+        if (!cur && start) return Object.assign({ halos: haloView(), started: start }, await doSet(start, { dry: true }));
         if (!cur) return { ok: true, dry: true, halos: haloView(), plan: { wled: [], applied: false } };
         const r = await doSet(cur.id, { resend: true, dry: true, bri: cur.bri });
         return Object.assign({ halos: haloView() }, r);
       }
       listCache = null;
       let out = { ok: true, result: 'ok', applied: false, now: nowOf() };
-      if (cur) {
+      if (cur || start) {
         try {
-          out = Object.assign({ applied: true }, await doSet(cur.id, { resend: true, bri: cur.bri }));
+          // Nothing on: the start mood, at its own kept brightness, with these halos.
+          out = Object.assign({ applied: true }, cur ? await doSet(cur.id, { resend: true, bri: cur.bri }) : await doSet(start, {}));
+          if (!cur) out.started = start;
         } catch (e) {
           // The wall did not answer: the picks stay for the next mood set. Anything else: back to what it was.
           if (e && (e.status === 502 || e.status === 503)) { save(); push(); } else { st.halos = before; listCache = null; }
@@ -1027,6 +1036,11 @@ function createController(opts) {
     const dry = (opt && opt.dry === true) || cfg.dry;
     const cur = st.current;
     if (id === undefined || id === null) {
+      // Nothing on: the start mood at this brightness (one click lights the wall).
+      if (!cur && C.moodById(catalog, START_MOOD)) {
+        const r = await doSet(START_MOOD, { bri: pct, dry });
+        return Object.assign({ started: START_MOOD }, r, r.dry ? {} : { applied: true });
+      }
       if (!cur) throw err(409, 'no mood is on; say which mood (id) to keep this brightness for');
       id = cur.id;
     }

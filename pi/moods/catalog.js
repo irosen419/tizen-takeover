@@ -572,6 +572,17 @@ function validateCatalog(catalog, wall, opt, problems) {
     if (m.sound !== null && !(isObj(m.sound) && typeof m.sound.kind === 'string' && typeof m.sound.hint === 'string' && typeof m.sound.hintEs === 'string')) p(what + ' sound needs kind, hint, hintEs');
     if (!isObj(m.ha) || typeof m.ha.expose !== 'boolean') p(what + ' ha needs expose');
     if (m.hidden && m.ha && m.ha.expose) p(what + ' is hidden but exposed to Home Assistant');
+    // A still mood (the "Still light" moods): steady colour on the whole wall, nothing moves.
+    if (m.still !== undefined) {
+      if (m.still !== true) p(what + ' still may only be true');
+      else if (m.group !== 'wall' || m.wash || !isObj(m.vases) || !isObj(m.halos)) p(what + ' a still mood lights vases and halos on the whole wall');
+      else {
+        const vd = designs[m.vases.design];
+        if (!vd || vd.pv.anim !== 'still') p(what + ' a still mood needs a still vase design');
+        PAINTINGS.forEach((k) => { const hd = designs[m.halos[k]]; if (!hd || hd.pv.anim !== 'still') p(what + ' a still mood needs a still halo on the ' + k); });
+        if (!(m.halos.bri > 0)) p(what + ' a still mood keeps its halos lit');
+      }
+    }
     // A family (the Menorah moods): the moods shown together, named by one of them.
     if (m.family !== undefined && !(typeof m.family === 'string' && moods.some((x) => x && x.id === m.family && x.family === m.family))) p(what + ' family must be the id of a mood in that family');
     // The lighting-up sequence: candles lit one by one through WLED, never faster than 3 s a step.
