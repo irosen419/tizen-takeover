@@ -112,6 +112,7 @@ More detail: "Writing a widget" in `README.md` and the top of `app/hub.js`.
 - Laptop preview: `node dev/preview.js` (serves `app/`, fakes `service.js`, and runs the real Pi server on :8097; open the hub with `?live=http://127.0.0.1:8097`).
 - Version: a PR never changes it. Right before merging, run `node dev/bump.js minor` (or `patch`) (see `docs/process.md`). The Pi server has its own version in `pi/server.js`.
 - Deploy: merge to `main`, then jsDelivr serves it to the TV (the About panel on the Clock page shows the real version). The Pi pulls `main` by itself every 5 minutes (`pi/autopull/autopull.sh`, a systemd user timer from `pi/autopull/install.sh`; test `pi/autopull-test.js`) and restarts the hub, then the budget app, only when a server file in `pi/` changed; pages the Pi serves reload through `app/appver.js` (test `dev/appver-test.js`). `hubup` (`pi/aliases.sh`) is for the first install or a stuck pull. Data changes go through the mailbox and need no restart.
+- Wall heat watchdog: `pi/heatwatch.js` (test `pi/heatwatch-test.js`), run once a minute by a systemd user timer from `pi/heatwatch/install.sh` (nothing idles). Reads the Zigbee Environment sensor from Home Assistant, warns at 38 C, sends Wall off (`POST /api/moods/look`) at 45 C, never turns the wall back on.
 
 ## 8. Where to look when...
 
