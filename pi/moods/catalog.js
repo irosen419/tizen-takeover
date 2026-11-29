@@ -362,6 +362,7 @@ function validateWall(wall, problems) {
   const lv = wall.live;
   if (!isObj(lv) || !Array.isArray(lv.segments) || !Array.isArray(lv.protectedPresets) || !Number.isInteger(lv.restorePreset) || !(lv.maxSegments > 0 && lv.maxSegments <= 32)) p('live needs segments, protectedPresets, restorePreset, maxSegments');
   else lv.segments.forEach((s) => { if (!(s.start >= 0 && s.stop > s.start && s.stop <= max + 1)) p('live segment ' + s.id + ' outside the lit bulbs'); });
+  if (isObj(lv) && lv.sectionsPreset !== undefined && lv.sectionsPreset !== null && !(Array.isArray(lv.protectedPresets) && lv.protectedPresets.indexOf(lv.sectionsPreset) >= 0)) p('live sectionsPreset must be one of the protected presets');
   const g = wall.geometry;
   if (!isObj(g) || !Array.isArray(g.canvases) || !Array.isArray(g.vases) || !isObj(g.paths)) p('geometry needs canvases, vases, paths');
   else g.vases.forEach((v) => { if (!wall.zones[v.zone]) p('geometry vase for unknown zone ' + v.zone); });

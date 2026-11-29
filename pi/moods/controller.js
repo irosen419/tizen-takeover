@@ -8,6 +8,7 @@
  *   createController({ env, dataDir, log, now, request, engine, lights, wledSeen,
  *                      timers, rng, put, current, today, timeoutMs })
  *     -> { start (-> the resource, to hold without a push), close, refresh, status, nowFlat, list, set(id, opts), off(opts),
+ *          base('off' | 'sections', opts) (Wall off: WLED off; Wall sections: the sections preset),
  *          bri(pct, id, opts), night(n, opts) (the Menorah mood on now), event(name, n, opts), probe(opts), tune(id, t), wall(override),
  *          looks, screenAllowed, screenSet(body), command(data), http(method, sub, body),
  *          resource, debug }
@@ -68,6 +69,9 @@ const GAMMA = 2.8;
 // (one click does something; earlier, it only changed a mood already on).
 const START_MOOD = 'warm-glow';
 // Per-painting halo picks were removed (2026-11-29): moods are whole-wall presets.
+// The wall's own looks, outside the moods: 'off' (WLED off, nothing lit) and
+// 'sections' (WLED preset wall.live.sectionsPreset, "Wall sections").
+const BASES = ['off', 'sections'];
 const HALO_GONE = 'halo picks were removed; moods light the whole wall as they are';
 const BRI_MIN = 10;
 const BRI_MAX = 100;
@@ -177,7 +181,7 @@ function cleanResource(r) {
 /* ---------- the state file ---------- */
 
 function emptyState() {
-  return { v: 1, current: null, briByMood: {}, pair: true, tune: {}, snapshot: null, probe: null, last: null, offAt: 0, nightPicked: null };
+  return { v: 1, current: null, briByMood: {}, pair: true, tune: {}, snapshot: null, probe: null, last: null, offAt: 0, nightPicked: null, base: null, snapBase: null };
 }
 
 function cleanSnapshot(s) {
@@ -217,6 +221,8 @@ function loadState(file) {
   if (isObj(raw.probe)) st.probe = raw.probe;
   if (isObj(raw.last) && RESULTS.indexOf(raw.last.result) >= 0) st.last = { result: raw.last.result, at: Number(raw.last.at) || 0, why: typeof raw.last.why === 'string' ? raw.last.why : '' };
   st.offAt = Number(raw.offAt) || 0;
+  if (!st.current && BASES.indexOf(raw.base) >= 0) st.base = raw.base;
+  if (st.snapshot && BASES.indexOf(raw.snapBase) >= 0) st.snapBase = raw.snapBase;
   return st;
 }
 
@@ -600,10 +606,12 @@ function createController(opts) {
       log(r.why === 'refused' ? 'moods: the wall refused an event' : 'moods: the wall did not answer an event');
       throw err(502, 'The wall did not take the event.', { result: 'failed' });
     }
+    const gen = dirGen;
     const h = later(() => {
       upHandles.delete(h);
       if (closed) return;
-      queue(() => wled('POST', '/json/state', eb.up)).then((u) => {
+      // Off, Wall off or another mood since the dim (stopDirector moved dirGen): no end sent.
+      queue(() => (gen === dirGen ? wled('POST', '/json/state', eb.up) : { ok: true })).then((u) => {
         if (!u.ok) log('moods: the wall did not take the end of an event');
       });
     }, eb.holdMs);
@@ -695,7 +703,7 @@ function createController(opts) {
 
   function nowOf() {
     const c = st.current;
-    if (!c) return Object.assign(offNow(st.pair), { at: st.offAt || 0 });
+    if (!c) return Object.assign(offNow(st.pair), { at: st.offAt || 0 }, st.base ? { wall: st.base } : {});
     return { id: c.id, bri: c.bri, path: c.path, approx: c.approx.slice(), night: c.night, pair: st.pair, govee: c.govee, stale: stale(), at: c.at };
   }
 
@@ -787,6 +795,7 @@ function createController(opts) {
       alive();
       if (!r.ok) throw wallFailed(r.why, 'Nothing changed.');
       st.snapshot = cleanSnapshot(r.json);
+      st.snapBase = st.base; // the wall look the snapshot holds, for Mood off to say again
       log('moods: snapshot taken (' + plural((st.snapshot.seg || []).length, 'segment') + ')');
       save();
     }
@@ -841,6 +850,7 @@ function createController(opts) {
     if (light) st.current.lit = 0;
     if (light && result === 'partial') st.current.lightStop = 'candles';
     st.offAt = 0;
+    st.base = null;
     // Menorah lighting cut short at the set: the shamash may be alone, no candles follow.
     st.last = { result, at: now(), why: result === 'partial' && light ? 'candles' : '' };
     const seen = wledSeen();
@@ -888,13 +898,55 @@ function createController(opts) {
       try { lights.change({ look: '' }); log('moods: lamp and bars preset cleared'); } catch (e) { log('moods: lamp and bars preset could not be cleared'); }
     }
     st.current = null;
-    if (result === 'ok') st.snapshot = null;
+    // Put back as it was: the wall look it held (Wall off, Wall sections) is on again.
+    st.base = result === 'ok' ? st.snapBase : null;
+    if (result === 'ok') { st.snapshot = null; st.snapBase = null; }
     st.offAt = now();
     st.last = { result, at: now(), why: '' };
     save();
     push();
     log('moods: wall put back (' + sent.n + ' of ' + plural(bodies.length, 'body') + ' sent)');
     return { ok: true, result, now: nowOf() };
+  }
+
+  // The wall's own looks (Wall off, Wall sections): whatever is on stops (the
+  // director, the renderer, the lamp and bars' paired look) and the wall turns
+  // off, or loads the Wall sections preset. Unlike Off ("Mood off"), nothing is
+  // put back: the snapshot is dropped, so the next mood takes a new one and its
+  // Off returns to this look.
+  async function doBase(word, opt) {
+    needWall();
+    if (BASES.indexOf(word) < 0) throw bad('"wall" must be "off" or "sections"');
+    const dry = (opt && opt.dry === true) || cfg.dry;
+    const ps = wallMap.live.sectionsPreset;
+    if (word === 'sections' && !Number.isInteger(ps)) throw err(409, 'the Wall sections preset is not set in the wall map');
+    const bodies = word === 'off' ? [{ on: false }] : [{ on: true, ps }];
+    const checks = checksOf(bodies);
+    if (checks.length) throw err(500, 'the change did not pass the safety checks; nothing was sent', { checks });
+    const cur = st.current;
+    const clearLook = !!(cur && cur.look && lights && lights.settings().look === cur.look);
+    if (dry) {
+      log('moods: dry run, nothing sent');
+      return { ok: true, dry: true, plan: { wled: bodies.map((b) => ({ method: 'POST', path: '/json/state', body: b })), govee: clearLook ? { clear: cur.look } : null, engine: engineBusy() ? { stop: true } : null } };
+    }
+    await stopActive();
+    alive();
+    const sent = await sendAll(bodies);
+    alive();
+    if (sent.n === 0) throw wallFailed(sent.why, cur ? 'It still shows the mood.' : 'Nothing changed.');
+    if (clearLook) {
+      try { lights.change({ look: '' }); log('moods: lamp and bars preset cleared'); } catch (e) { log('moods: lamp and bars preset could not be cleared'); }
+    }
+    st.current = null;
+    st.snapshot = null;
+    st.snapBase = null;
+    st.base = word;
+    st.offAt = now();
+    st.last = { result: 'ok', at: now(), why: '' };
+    save();
+    push();
+    log(word === 'off' ? 'moods: wall turned off' : 'moods: wall sections on');
+    return { ok: true, result: 'ok', wall: word, now: nowOf() };
   }
 
   async function doBri(pct, id, opt) {
@@ -1182,7 +1234,8 @@ function createController(opts) {
   function nowFlat() {
     const n = nowOf();
     const cur = st.current ? C.moodById(catalog, st.current.id) : null;
-    return { ok: true, id: n.id, name: cur ? cur.name : 'Off', on: !!st.current, bri: n.bri, path: n.path, stale: n.stale, night: n.night, pair: n.pair, since: n.at };
+    const name = cur ? cur.name : st.base === 'sections' ? 'Wall sections' : st.base === 'off' ? 'Wall off' : 'Off';
+    return { ok: true, id: n.id, name, wall: st.base || '', on: !!st.current, bri: n.bri, path: n.path, stale: n.stale, night: n.night, pair: n.pair, since: n.at };
   }
 
   function list() {
@@ -1229,6 +1282,10 @@ function createController(opts) {
     const only = (list) => keys.every((k) => list.indexOf(k) >= 0);
     return answer(() => {
       if (b.off === true) return off({});
+      if (b.wall !== undefined) {
+        if (keys.length !== 1) throw bad('"wall" goes alone ({ "wall": "off" })');
+        return base(b.wall, {});
+      }
       if (b.halo !== undefined) throw bad(HALO_GONE);
       if (b.id === undefined && keys.length === 1 && keys[0] === 'bri') return bri(b.bri, null, {});
       if (typeof b.id !== 'string' || !catalog || !C.visibleMoods(catalog).some((m) => m.id === b.id)) throw bad('send the id of a saved mood, or { "off": true }');
@@ -1255,6 +1312,7 @@ function createController(opts) {
       if (d.event !== undefined) return event(d.event, d.n, { outside: true });
       if (d.halo !== undefined) throw bad(HALO_GONE);
       if (d.id === 'off') return off({});
+      if (d.wall !== undefined) return base(d.wall, {});
       if (d.id !== undefined) {
         const x = {};
         ['bri', 'night', 'pair'].forEach((k) => { if (d[k] !== undefined) x[k] = d[k]; });
@@ -1278,6 +1336,7 @@ function createController(opts) {
     const opt = (keys) => { const x = {}; keys.forEach((k) => { if (b[k] !== undefined) x[k] = b[k]; }); return x; };
     if (sub === '/moods/set') return answer(() => set(b.id, opt(['bri', 'night', 'pair', 'dry'])));
     if (sub === '/moods/off') return answer(() => off(opt(['dry'])));
+    if (sub === '/moods/look') return answer(() => base(b.wall, opt(['dry'])));
     if (sub === '/moods/bri') return answer(() => bri(b.pct, b.id, opt(['dry'])));
     if (sub === '/moods/night') return answer(() => night(b.night, opt(['dry'])));
     if (sub === '/moods/event') return answer(() => event(b.name, b.n, Object.assign({ outside: true }, opt(['dry']))));
@@ -1289,6 +1348,7 @@ function createController(opts) {
 
   function set(id, x) { return queue(() => doSet(id, x)); }
   function off(x) { return queue(() => doOff(x)); }
+  function base(word, x) { return queue(() => doBase(word, x)); }
   function bri(pct, id, x) { return queue(() => doBri(pct, id, x)); }
   function night(n, x) { return queue(() => doNight(n, x)); }
   function event(name, n, x) { return queue(() => doEvent(name, n, x)); }
@@ -1324,7 +1384,7 @@ function createController(opts) {
   }
 
   return {
-    start, close, refresh, status, nowFlat, list, set, off, bri, night, event, probe, tune, wall, looks,
+    start, close, refresh, status, nowFlat, list, set, off, base, bri, night, event, probe, tune, wall, looks,
     screenAllowed, screenSet, command, http: httpCall,
     resource: build, engine: () => engine,
     debug: () => ({ director: dirHandles.size, ups: upHandles.size, pausedUntil, snapshot: copy(st.snapshot), state: copy(st) })

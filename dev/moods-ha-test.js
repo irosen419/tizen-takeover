@@ -55,7 +55,13 @@ const count = (text, s) => text.split(s).length - 1;
     check(yamls[k].indexOf('name: "Night ' + n + '"') >= 0 && yamls[k].indexOf('icon: mdi:numeric-' + n + '-circle') >= 0, k + ': Night ' + n + ' name and icon');
   }
   check(/heading: "Hanukkah night"/.test(yamls[k]) && yamls[k].indexOf('heading: "Hanukkah night"') < yamls[k].indexOf('data: {"night":1}'), k + ': the night buttons under their heading');
-  check(count(yamls[k], '- type: button') === 39 + 2 + 5 + 8, k + ': 54 buttons');
+  check(count(yamls[k], '- type: button') === 39 + 4 + 5 + 8, k + ': 56 buttons');
+  // The Plant wall section starts Wall off, Wall sections, Mood off (the live page, 2026-11-29).
+  const at = (t) => yamls[k].indexOf(t);
+  check(count(yamls[k], 'data: {"wall":"off"}') === 1 && count(yamls[k], 'data: {"wall":"sections"}') === 1, k + ': Wall off and Wall sections once');
+  check(at('heading: "Plant wall"') < at('name: "Wall off"') && at('name: "Wall off"') < at('name: "Wall sections"') && at('name: "Wall sections"') < at('name: "Mood off"') && at('name: "Mood off"') < at('name: "Thunder"'), k + ': Wall off, Wall sections, Mood off in that order');
+  check(at('icon: mdi:lightbulb-off-outline') > at('name: "Wall off"') && at('icon: mdi:view-grid-outline') > at('name: "Wall sections"'), k + ': the live icons');
+  check(!/name: "Off"/.test(yamls[k]), k + ': no bare Off button left');
   check(/heading: "Still light"/.test(yamls[k]) && /heading: "Whole wall"/.test(yamls[k]) && /heading: "Vases"/.test(yamls[k]), k + ': three groups');
   // Group order: Still light, Whole wall, Vases; each mood under its own group heading.
   const stillAt = yamls[k].indexOf('heading: "Still light"'), wallAt = yamls[k].indexOf('heading: "Whole wall"'), vaseAt = yamls[k].indexOf('heading: "Vases"');
@@ -84,7 +90,9 @@ check(sh.split('MOODS="')[1].split('"')[0].trim().split(/\s+/).length === expose
 const ids = [];
 (pkg.match(/^\s+unique_id: (\S+)$/gm) || []).forEach((l) => ids.push(l.trim().split(' ')[1]));
 (pkg.match(/^  (\w+):$/gm) || []).forEach((l) => ids.push(l.trim().slice(0, -1)));
-check(ids.length === 2 + exposed.length + 1, 'package: ' + ids.length + ' ids');
+check(ids.length === 2 + exposed.length + 3, 'package: ' + ids.length + ' ids');
+check(/wall_mood_wall_off:/.test(pkg) && /wall_mood_wall_sections:/.test(pkg) && pkg.indexOf('data: {"wall":"sections"}') > 0, 'package: Wall off and Wall sections scripts');
+check(/value_json\.wall/.test(pkg), 'package: the sensor shows wall-off and wall-sections');
 check(new Set(ids).size === ids.length, 'package: ids unique');
 ids.forEach((id) => check(/^wall_mood(_[a-z0-9_]+)?$/.test(id), 'id ' + id + ' is wall_mood_*'));
 check(!/scene\.mood_|\bmood_[a-z]/.test(pkg.replace(/wall_mood_/g, '')), 'package: clear of the existing mood_* ids');
@@ -126,7 +134,7 @@ check(dashA.indexOf('!secret') < 0 && dashA.indexOf('HUB_BASE') < 0, 'dashboard 
 
 // Stage A: only rest_command.hub_command, no sensor or select.
 const actions = (dashA.match(/perform_action: \S+/g) || []).map((s) => s.split(' ')[1]);
-check(actions.length === 54 && actions.every((a) => a === 'rest_command.hub_command'), 'dashboard a: only rest_command.hub_command');
+check(actions.length === 56 && actions.every((a) => a === 'rest_command.hub_command'), 'dashboard a: only rest_command.hub_command');
 check(!/(sensor|select|script)\.wall_mood/.test(dashA), 'dashboard a: needs nothing from stage B');
 check(/sensor\.wall_mood/.test(dashB) && /entity: select\.wall_mood/.test(dashB), 'dashboard b: Now line and select');
 check(dashA.indexOf('type: sections') >= 0 && dashA.indexOf('title: "Wall moods"') >= 0, 'dashboard a: sections view "Wall moods"');
@@ -173,17 +181,17 @@ if (pr.status === 0) {
   const secs = d['moods-dashboard.yaml'].views[0].sections;
   check(secs.length === 4, 'yaml: stage a has 4 sections');
   const btns = [].concat.apply([], secs.map((s) => s.cards)).filter((c) => c.type === 'button');
-  check(btns.length === 54, 'yaml: 54 buttons');
+  check(btns.length === 56, 'yaml: 56 buttons');
   check(btns.filter((b) => b.tap_action.data.data && b.tap_action.data.data.night).map((b) => b.tap_action.data.data.night).join() === '1,2,3,4,5,6,7,8', 'yaml: Night 1 to 8 send { night }');
   check(btns.every((b) => b.tap_action.perform_action === 'rest_command.hub_command' && b.tap_action.data.type === 'mood'), 'yaml: every button is a mood command');
   const p = d['moods-package.yaml'];
   check(p.rest[0].headers.Authorization === '!secret hub_lights_auth', 'yaml: sensor uses the secret');
-  check(Object.keys(p.script).length === exposed.length + 1, 'yaml: ' + (exposed.length + 1) + ' scripts');
+  check(Object.keys(p.script).length === exposed.length + 3, 'yaml: ' + (exposed.length + 3) + ' scripts');
   check(Object.keys(p).sort().join() === 'rest,script,template', 'yaml: package has only rest, script, template');
   const sel = p.template[0].select[0];
-  check(Object.keys(sel.select_option[0].variables.ids).length === exposed.length + 1, 'yaml: select maps every option');
+  check(Object.keys(sel.select_option[0].variables.ids).length === exposed.length + 3, 'yaml: select maps every option');
   const opts = JSON.parse(sel.options.replace(/^\{\{\s*|\s*\}\}$/g, ''));
-  check(opts.length === exposed.length + 1 && opts.every((o) => sel.select_option[0].variables.ids[o]), 'yaml: options and map agree');
+  check(opts.length === exposed.length + 3 && opts.every((o) => sel.select_option[0].variables.ids[o]), 'yaml: options and map agree');
   check(new Set(opts).size === opts.length, 'yaml: option names unique');
 } else if (/No module named/.test(pr.stderr || '') || pr.error) {
   console.log('skip yaml parse (no python3 PyYAML)');

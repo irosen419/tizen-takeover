@@ -65,7 +65,7 @@
  *   POST /ambience/scene, /ambience/light, /ambience/mood   the room's lights
  *                        from the TV (ambience.js): saved ids only, rate limited
  *   POST /moods/set      the plant wall's moods from the TV, the tablet or the phone
- *                        (moods/controller.js): { id } or { off: true }, bri?, night?, pair?;
+ *                        (moods/controller.js): { id } or { off: true } or { wall: off|sections }, bri?, night?, pair?;
  *                        saved ids only. A touch route (TOUCH_ROUTES): touchAllowed
  *                        (home and Tailscale addresses), then the Origin check and
  *                        the Moods rate limit
@@ -139,8 +139,8 @@
  *   GET  /api/ambience/config  the saved lights, scenes and moods
  *   POST /api/ambience/config  replace them, { config }, or { config: null } for the defaults
  *   GET  /api/moods      plant wall moods (moods/controller.js): list, now, engine, probe
- *   GET  /api/moods/now  flat, for Home Assistant: { ok, id, name, on, bri, path, stale, night, pair, since }
- *   POST /api/moods/set|off|bri|night|event|probe|tune|wall   see pi/moods/controller.js;
+ *   GET  /api/moods/now  flat, for Home Assistant: { ok, id, name, wall, on, bri, path, stale, night, pair, since }
+ *   POST /api/moods/set|off|look|bri|night|event|probe|tune|wall   see pi/moods/controller.js;
  *                        POST /api/command { type: "mood" } is handled here, never sent to screens
  *   GET  /api/lights     music lights: settings, palettes, what the engine does (lights/store.js)
  *   POST /api/lights     { on?, palette?, vibrancy?, beat?, preset?, quietMin? }
@@ -647,7 +647,7 @@ function normalizeMood(data) {
     if (!Number.isInteger(data[k]) || data[k] < lo || data[k] > hi) throw bad('"' + k + '" must be a whole number from ' + lo + ' to ' + hi);
     out[k] = data[k];
   };
-  Object.keys(data).forEach((k) => { if (['id', 'bri', 'pair', 'night', 'event', 'n', 'halo'].indexOf(k) < 0) throw bad('"mood" does not take "' + k + '"'); });
+  Object.keys(data).forEach((k) => { if (['id', 'bri', 'pair', 'night', 'event', 'n', 'halo', 'wall'].indexOf(k) < 0) throw bad('"mood" does not take "' + k + '"'); });
   // Per-painting halo picks were removed (2026-11-29); an old Home Assistant button gets a plain answer.
   if (data.halo !== undefined) throw bad('halo picks were removed; moods light the whole wall as they are');
   if (data.id !== undefined && data.id !== null) {
@@ -658,6 +658,12 @@ function normalizeMood(data) {
     if (typeof data.event !== 'string' || !/^[a-z][a-z0-9-]{0,31}$/.test(data.event)) throw bad('"event" must be an event name, like thunder');
     if (out.id !== undefined) throw bad('send an event or an id, not both');
     out.event = data.event;
+  }
+  // { wall: "off" | "sections" } alone: the wall's own looks (Wall off, Wall sections).
+  if (data.wall !== undefined && data.wall !== null) {
+    if (data.wall !== 'off' && data.wall !== 'sections') throw bad('"wall" must be "off" or "sections"');
+    if (Object.keys(data).some((k) => k !== 'wall' && data[k] !== undefined && data[k] !== null)) throw bad('"wall" goes alone ({ "wall": "off" })');
+    return { wall: data.wall };
   }
   int('bri', 10, 100);
   int('night', 1, 8);
@@ -2026,6 +2032,7 @@ function start(options) {
     '/api/moods/now': ['GET'],
     '/api/moods/set': ['POST'],
     '/api/moods/off': ['POST'],
+    '/api/moods/look': ['POST'],
     '/api/moods/bri': ['POST'],
     '/api/moods/night': ['POST'],
     '/api/moods/event': ['POST'],
