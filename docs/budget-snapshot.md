@@ -285,6 +285,29 @@ Unknown fields are dropped, as everywhere. The TV compares this month with the u
 - `./hub budget show` and the mailbox's `budget.show` print counts only: `trends  3 categories, 5 merchants, 7 of 7 weekdays in 2026-11`.
 - The snapshot only travels on the Pi itself (127.0.0.1), never through the mailbox or the cloud.
 
+### `networth`: net worth
+
+Added for the Net worth tile (2026-11-29). Built by the budget app (`hub_networth.py`) from its open accounts.
+
+| Field | Type | Notes |
+|---|---|---|
+| `total` | dollars, signed, up to 10,000,000 either way | required: `checking + savings + investments - cards - loans`, worked in cents by the budget app |
+| `checking` | dollars, signed | required: the available balance of every open checking account (the Card day receipt's "Checking now") |
+| `savings` | dollars, signed | required: the current balance of every open savings account |
+| `investments` | dollars, signed | required: each investment account's holdings (the `investments` total), else its current balance |
+| `cards` | dollars, signed | required: what the open cards owe, posted plus pending (the Card day figure); below zero is a credit |
+| `loans` | dollars, signed | optional: the balance still owed on open loan accounts, sent **only when Plaid reports one**; never estimated from payments. Required when an account row is a loan |
+| `accounts` | list, 0 to 20 | required: `{ "label": "Sapphire Reserve", "kind": "card", "value": 425.4 }`; `label` is text, 30 (no account numbers); `kind` is `checking`, `savings`, `investment`, `card` or `loan`; `value` is signed dollars (owed figures are positive). At most 4 a kind: past that the smallest are one row with `more`, a whole number 2 to 999 (the TV words it, "3 more") |
+
+On the TV: the Net worth tile (`networth`, on the Budget layout at 4x3 where Daily room was). The net big (coral below zero), a bar of what you have split by kind and a thin coral bar of what you owe on the same scale, then one row per kind (Checking, Savings, Investments, Cards, and Loans when sent), owed rows in coral. A strip: the net and "have $X · owe $Y". A click opens it in place: What you have and What you owe side by side, every account with its kind. Old data dims and says "as of 9:10 AM"; with no section the tile says "Waiting for the budget app".
+
+### Privacy for net worth
+
+- **Balances by kind and by account are allowed on the TV: the owner asked for them on 2026-11-29** (the fourth exception). Guest mode blurs every dollar figure; names and the bars' shapes stay.
+- Never an account number, a mask or a transaction. A field not named above is dropped.
+- `./hub budget show` and the mailbox's `budget.show` print counts only: `networth  6 accounts (1 checking, 1 savings, 2 investment, 2 card)`.
+- The snapshot only travels on the Pi itself (127.0.0.1), never through the mailbox or the cloud.
+
 ## What the Pi keeps
 
 The resource `budget` in `data/state.json`, sent to the TV with everything else:
