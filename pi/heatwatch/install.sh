@@ -21,6 +21,11 @@ if [ "${1:-}" = "--remove" ]; then
   exit 0
 fi
 
+if ! command -v node >/dev/null 2>&1; then
+  echo "node is not installed."
+  exit 1
+fi
+
 mkdir -p "$UNIT_DIR"
 cat > "$UNIT_DIR/hub-heatwatch.service" <<UNIT
 [Unit]
@@ -50,4 +55,7 @@ UNIT
 
 systemctl --user daemon-reload
 systemctl --user enable --now hub-heatwatch.timer
+if command -v loginctl >/dev/null 2>&1 && [ "$(loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null)" != "yes" ]; then
+  echo "Note: linger is off, so after a reboot the watchdog waits until you log in. Fix: sudo loginctl enable-linger $(id -un)"
+fi
 echo "Wall heat watchdog on: checks every minute. Log: journalctl --user -u hub-heatwatch.service -n 20"

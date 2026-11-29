@@ -191,11 +191,63 @@ const walloffs = (r) => r.sent.filter((s) => /moods\/look/.test(s.url));
   await check('check: logs never carry a token or an entity id', async () => {
     const r = rig(ha('50'), { hubFails: true });
     await r.run(1000);
-    r.logs.forEach((l) => { assert.ok(!/tok|hub\b|sensor\./.test(l.replace(/heatwatch|hub/g, '')), l); });
+    r.logs.forEach((l) => { assert.ok(!/tok|sensor\./.test(l.replace(/hub/g, '')) && l.indexOf("'hub'") < 0, l); });
   });
 
   await check('parseEnv reads plain and quoted values', () => {
     assert.deepStrictEqual(hw.parseEnv('A=1\n# B=2\nC="x y"\n'), { A: '1', C: 'x y' });
+  });
+
+  await check('check: missing HUB_TOKEN is caught up front', async () => {
+    const r = rig(ha('50'), { env: { HUB_TOKEN: '' } });
+    assert.strictEqual((await r.run(1000)).problem, 'hubtoken');
+    assert.strictEqual(r.sent.length, 0);
+  });
+
+  await check('check: a dry-run reply is not a real Wall off', async () => {
+    const r = rig(ha('50'));
+    const orig = r.run;
+    const dryRig = rig(ha('50'));
+    dryRig.sent.length = 0;
+    const out = await hw.check({
+      env: { HA_TOKEN: 't', HUB_TOKEN: 'h', HEATWATCH_ENTITY: 'sensor.e' }, now: 1000,
+      request: async (m, url) => (/states/.test(url) ? ha('50') : { ok: true, dry: true }),
+      readState: () => ({}), writeState: (s) => { dryRig.saved = s; }, log: (l) => dryRig.sent.push(l)
+    });
+    assert.strictEqual(out.act, 'off');
+    assert.ok(!dryRig.saved.offAt, 'offAt not recorded');
+    assert.ok(dryRig.sent.some((l) => /could not turn the wall off/.test(l)));
+    assert.ok(orig);
+  });
+
+  await check('check: an off result is saved with offAt', async () => {
+    const r = rig(ha('50'));
+    await r.run(5000);
+    assert.strictEqual(r.state().offAt, 5000);
+  });
+
+  await check('readingC: an old reading is no reading', () => {
+    const t = Date.parse('2026-01-01T12:00:00Z');
+    assert.strictEqual(hw.readingC(Object.assign(ha('30'), { last_updated: '2026-01-01T08:00:00Z' }), t), null);
+    assert.strictEqual(hw.readingC(Object.assign(ha('30'), { last_updated: '2026-01-01T11:30:00Z' }), t), 30);
+    assert.strictEqual(hw.readingC(Object.assign(ha('30'), { last_updated: '2026-01-01T08:00:00Z', last_reported: '2026-01-01T11:59:00Z' }), t), 30);
+  });
+
+  await check('decide: no reading for 30 minutes tells the TV once', () => {
+    let d = hw.decide({}, null, 1000);
+    assert.strictEqual(d.act, null);
+    d = hw.decide(d.state, null, 1000 + 31 * MIN);
+    assert.strictEqual(d.act, 'blind');
+    assert.ok(/not being watched/.test(d.log));
+    d = hw.decide(d.state, null, 1000 + 40 * MIN);
+    assert.strictEqual(d.act, null);
+    d = hw.decide(d.state, 24, 1000 + 41 * MIN);
+    d = hw.decide(d.state, null, 1000 + 42 * MIN);
+    assert.strictEqual(d.act, null, 'the clock starts over');
+  });
+
+  await check('parseEnv: export prefix and inline comments', () => {
+    assert.deepStrictEqual(hw.parseEnv('export A=1\nB=45 # note\nC="x # y" # z\n'), { A: '1', B: '45', C: 'x # y' });
   });
 
   console.log(passed + ' passed, ' + failed + ' failed');

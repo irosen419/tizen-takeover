@@ -30,7 +30,8 @@ const https = require('https');
 
 const DEFAULTS = {
   warnC: 38, offC: 45, rearmC: 36,
-  warnRepeatMs: 30 * 60 * 1000, offCooldownMs: 10 * 60 * 1000
+  warnRepeatMs: 30 * 60 * 1000, offCooldownMs: 10 * 60 * 1000,
+  staleMs: 2 * 60 * 60 * 1000, blindMs: 30 * 60 * 1000
 };
 
 const toF = (c) => c * 9 / 5 + 32;
@@ -46,14 +47,21 @@ function fmt(c) { return round1(c) + ' C (' + round1(toF(c)) + ' F)'; }
  */
 function decide(prev, c, now, cfg) {
   const k = Object.assign({}, DEFAULTS, cfg || {});
-  const state = { warnAt: prev && prev.warnAt || 0, offAt: prev && prev.offAt || 0, unavailable: !!(prev && prev.unavailable) };
+  const state = { warnAt: prev && prev.warnAt || 0, offAt: prev && prev.offAt || 0, unavailable: !!(prev && prev.unavailable),
+    noneSince: prev && prev.noneSince || 0, blindSaid: !!(prev && prev.blindSaid) };
   if (c === null || !isFinite(c)) {
     const first = !state.unavailable;
     state.unavailable = true;
-    return { act: null, log: first ? 'heatwatch: the wall sensor gave no reading' : null, state: state };
+    if (!state.noneSince) state.noneSince = now;
+    // No reading for a while: say so once on the TV, since nothing can be watched meanwhile.
+    const blind = !state.blindSaid && now - state.noneSince >= k.blindMs;
+    if (blind) state.blindSaid = true;
+    return { act: blind ? 'blind' : null, log: first ? 'heatwatch: the wall sensor gave no reading' : blind ? 'heatwatch: still no wall sensor reading, the wall is not being watched' : null, state: state };
   }
   const back = state.unavailable;
   state.unavailable = false;
+  state.noneSince = 0;
+  state.blindSaid = false;
   const backLog = back ? 'heatwatch: the wall sensor is reading again (' + fmt(c) + ')' : null;
   if (c >= k.offC) {
     if (state.offAt && now - state.offAt < k.offCooldownMs) return { act: null, log: backLog, state: state };
@@ -70,8 +78,11 @@ function decide(prev, c, now, cfg) {
 }
 
 // A reading from Home Assistant's state object: degrees C or null.
-function readingC(st) {
+function readingC(st, now) {
   if (!st || typeof st.state !== 'string') return null;
+  // A battery sensor that dropped off keeps its last value in Home Assistant for hours: too old is no reading.
+  const stamp = Date.parse(st.last_reported || st.last_updated || '');
+  if (now !== undefined && isFinite(stamp) && now - stamp > DEFAULTS.staleMs) return null;
   const n = parseFloat(st.state);
   if (!isFinite(n) || !/^-?\d+(\.\d+)?$/.test(st.state.trim())) return null;
   const unit = String(st.attributes && st.attributes.unit_of_measurement || '').toUpperCase();
@@ -90,9 +101,11 @@ function findEntity(states) {
 function parseEnv(text) {
   const out = {};
   String(text || '').split('\n').forEach((line) => {
-    const m = /^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$/.exec(line);
+    const m = /^\s*(?:export\s+)?([A-Z0-9_]+)\s*=\s*(.*?)\s*$/.exec(line);
     if (!m || /^\s*#/.test(line)) return;
-    out[m[1]] = m[2].replace(/^(['"])(.*)\1$/, '$2');
+    let v = m[2];
+    const q = /^(['"])(.*?)\1(?:\s+#.*)?$/.exec(v);
+    out[m[1]] = q ? q[2] : v.replace(/\s+#.*$/, '');
   });
   return out;
 }
@@ -136,6 +149,7 @@ async function check(opts) {
   const writeState = o.writeState || (() => {});
   const token = String(env.HA_TOKEN || '').trim();
   if (!token) { log('heatwatch: HA_TOKEN is missing in pi/.env, nothing checked'); return { act: null, c: null, problem: 'token' }; }
+  if (!String(env.HUB_TOKEN || '').trim()) { log('heatwatch: HUB_TOKEN is missing in pi/.env, nothing checked'); return { act: null, c: null, problem: 'hubtoken' }; }
   const ha = (String(env.HA_URL || '').trim() || 'http://127.0.0.1:8123').replace(/\/+$/, '');
   const cfg = { warnC: numberEnv(env.HEATWATCH_WARN_C, DEFAULTS.warnC), offC: numberEnv(env.HEATWATCH_OFF_C, DEFAULTS.offC) };
   cfg.rearmC = cfg.warnC - 2;
@@ -145,7 +159,7 @@ async function check(opts) {
   try {
     let entity = String(env.HEATWATCH_ENTITY || '').trim();
     if (!entity) entity = findEntity(await req('GET', ha + '/api/states', undefined, token));
-    if (entity) c = readingC(await req('GET', ha + '/api/states/' + encodeURIComponent(entity), undefined, token));
+    if (entity) c = readingC(await req('GET', ha + '/api/states/' + encodeURIComponent(entity), undefined, token), now);
   } catch (e) {
     c = null;
     // Home Assistant itself not answering: say so once, like a sensor with no reading.
@@ -159,13 +173,16 @@ async function check(opts) {
     const tv = (text) => req('POST', hub + '/api/command', { type: 'say', data: { text: text, seconds: 30 } }, hubToken).catch(() => null);
     if (d.act === 'off') {
       try {
-        await req('POST', hub + '/api/moods/look', { wall: 'off' }, hubToken);
+        const r = await req('POST', hub + '/api/moods/look', { wall: 'off' }, hubToken);
+        if (!r || r.ok !== true || r.dry) throw new Error('the hub did not turn it off');
         d.state.offAt = now;
         log('heatwatch: wall turned off at ' + fmt(c));
         await tv('Wall turned off: it reached ' + fmt(c) + '.');
       } catch (e) {
         log('heatwatch: could not turn the wall off (' + (e && e.message || 'error') + '), trying again at the next check');
       }
+    } else if (d.act === 'blind') {
+      await tv('Wall heat sensor is not reporting. The wall is not being watched.');
     } else {
       await tv('Wall is warm: ' + fmt(c) + '.');
     }
