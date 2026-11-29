@@ -24,7 +24,8 @@
  *   40 f32       FFT_MajorPeak  the strongest frequency, in Hz
  *
  * Safe by design: a packet goes out only while there is sound (plus one second
- * so the effects settle), at most 50 a second, to the one address the engine
+ * so the effects settle), at most 50 a second (a few more in a burst when a
+ * big chunk of sound arrives at once), to the one address the engine
  * gives it (the board from WLED_URL in pi/.env, or WLED's LAN-only multicast
  * group 239.0.0.1). Nothing here logs an address.
  *
@@ -38,7 +39,8 @@ const HEADER = '00002';
 const PACKET_BYTES = 44;
 const FFT_N = 512;                       // 32 ms at 16 kHz, 31.25 Hz per bin
 const BLOCKS_PER_PACKET = 2;             // engine blocks are 10 ms: one packet per 20 ms
-const MIN_GAP_MS = 18;                   // never faster than this, whatever the clock says
+const RATE_PER_S = 50;                   // at most this many a second on average
+const BURST = 5;                         // a late chunk of sound may catch up by this many
 const TAIL_MS = 1000;                    // keeps sending this long after the sound stops
 const RANGE_DB = 36;                     // a band this far under the loudest reads 0
 const FLOOR_DB = 60;                     // the auto gain never boosts past this (amplitude 1000)
@@ -227,19 +229,36 @@ function createAnalyzer(o) {
   };
 }
 
+const ZERO = { sampleRaw: 0, sampleSmth: 0, samplePeak: 0, fft: [], zeroCrossings: 0, magnitude: 0, majorPeak: 1 };
+
 /*
- * The sender: o.send(buffer) puts one packet on the wire, o.now() in ms.
+ * The sender: o.send(buffer) puts one packet on the wire (the engine may
+ * delay it), o.sendNow(buffer) at once (the closing silence; defaults to
+ * send), o.now() in ms.
  * block(samples, sound): sound is the engine's own "music is playing" (its
  * level gate). Packets go out while sound is true and for TAIL_MS after.
+ *
+ * The rate is a token bucket (RATE_PER_S, BURST), so a chunk of sound that
+ * arrives all at once (PipeWire can hand over 20-85 ms together) still sends
+ * every frame, and a clock that steps back never stalls it. The first packet
+ * after a start or a hush carries counter 0, which WLED always accepts (it
+ * drops counters that go backwards, as after an engine restart).
  */
 function createSender(o) {
   const now = o.now || Date.now;
+  const sendNow = o.sendNow || o.send;
   const analyzer = createAnalyzer(o);
   let counter = 0;
+  let fresh = true;
   let lastSoundAt = -Infinity;
-  let lastSentAt = -Infinity;
+  let lastFrameAt = -Infinity;
+  let tokens = BURST;
+  let refillAt = null;
   let sent = 0;
   let sending = false;
+  let sentSinceHush = false;
+
+  const next = () => { counter = fresh ? 0 : (counter + 1) & 255; fresh = false; return counter; };
 
   return {
     block(samples, sound) {
@@ -247,18 +266,29 @@ function createSender(o) {
       const t = now();
       if (sound) lastSoundAt = t;
       if (!f) return false;
+      lastFrameAt = t;
+      if (refillAt !== null) tokens = Math.min(BURST, tokens + Math.max(0, t - refillAt) * RATE_PER_S / 1000);
+      refillAt = t;
       sending = t - lastSoundAt <= TAIL_MS;
-      if (!sending || t - lastSentAt < MIN_GAP_MS) return false;
-      lastSentAt = t;
-      counter = (counter + 1) & 255;
+      if (!sending || tokens < 1) return false;
+      tokens -= 1;
       sent++;
-      o.send(packet(f, counter));
+      sentSinceHush = true;
+      o.send(packet(f, next()));
       return true;
     },
-    sending: () => sending,
+    sending: () => sending && now() - lastFrameAt <= TAIL_MS,
     sent: () => sent,
-    // The sound stopped arriving (capture off): no tail.
-    hush() { sending = false; lastSoundAt = -Infinity; }
+    // Stop now (wall sync off, the sound stopped arriving, shutting down):
+    // no tail; if anything went out since the last hush, two silent packets
+    // so the wall's effects settle instead of holding the last loud one.
+    hush() {
+      sending = false;
+      lastSoundAt = -Infinity;
+      if (sentSinceHush) { sendNow(packet(ZERO, next())); sendNow(packet(ZERO, next())); sent += 2; }
+      sentSinceHush = false;
+      fresh = true;
+    }
   };
 }
 
@@ -285,8 +315,15 @@ function isLanAddress(ip) {
   const a = m.slice(1).map(Number);
   if (a.some((x) => x > 255)) return false;
   if (ip === MULTICAST) return true;
-  return a[0] === 10 || (a[0] === 172 && a[1] >= 16 && a[1] <= 31) || (a[0] === 192 && a[1] === 168) ||
-    (a[0] === 169 && a[1] === 254) || (a[0] === 100 && a[1] >= 64 && a[1] <= 127);
+  return a[0] === 10 || (a[0] === 172 && a[1] >= 16 && a[1] <= 31) || (a[0] === 192 && a[1] === 168);
+}
+
+// WLED_SYNC_PORT, or WLED's 11988. { port } or { problem }.
+function portFromEnv(env) {
+  const raw = String((env && env.WLED_SYNC_PORT) || '').trim();
+  if (!raw) return { port: PORT };
+  if (!/^\d{1,5}$/.test(raw) || +raw < 1 || +raw > 65535) return { problem: 'WLED_SYNC_PORT must be a whole number from 1 to 65535' };
+  return { port: +raw };
 }
 
 module.exports = {
@@ -296,7 +333,8 @@ module.exports = {
   PACKET_BYTES: PACKET_BYTES,
   FFT_N: FFT_N,
   BLOCKS_PER_PACKET: BLOCKS_PER_PACKET,
-  MIN_GAP_MS: MIN_GAP_MS,
+  RATE_PER_S: RATE_PER_S,
+  BURST: BURST,
   TAIL_MS: TAIL_MS,
   BANDS_HZ: BANDS_HZ,
   fft: fft,
@@ -306,5 +344,6 @@ module.exports = {
   createAnalyzer: createAnalyzer,
   createSender: createSender,
   targetFromEnv: targetFromEnv,
-  isLanAddress: isLanAddress
+  isLanAddress: isLanAddress,
+  portFromEnv: portFromEnv
 };

@@ -10,6 +10,9 @@ Off by default. Nothing changes on the wall until both halves are on: the board 
 - `pi/lights/wledsync.js` turns each 20 ms of sound into one WLED audio sync v2 packet (44 bytes, header `00002`): loudness, a bass-hit flag, 16 frequency bands on WLED's own split, the strongest frequency. A small auto gain keeps quiet songs lively without boosting hiss.
 - **Safe defaults:** packets go out only while there is music (plus one second so the effects settle), at most 50 a second, on UDP port 11988, to one address: the board in `WLED_URL` (already in `pi/.env` for Moods). The address is checked to be a home network one and is never logged. `LIGHTS_DELAY_MS` delays the packets the same as the lamp and bars, to line up with the Bluetooth speaker.
 - Optional `.env` settings: `WLED_SYNC_TO=multicast` sends to WLED's LAN group `239.0.0.1` instead of straight to the board (only if the board misses the direct packets); `WLED_SYNC_PORT` if the board's port was changed.
+- While wall sync is on, the Pi listens all the time (about 1-2% of one core). Unchecked on the Pi: a listener can keep PipeWire from letting the Bluetooth speaker go idle, so the speaker may not sleep on its own. Turn wall sync off when it is not wanted.
+- When wall sync goes off, the engine stops or the Pi's sound drops, two silent packets go out so the effects settle rather than holding the last loud moment. The first packet after a start carries counter 0, which WLED always accepts (it drops counters that go backwards, as after a restart).
+- The MagWLED board is ESP32-family (as far as I know), which hears packets sent straight to it; an ESP8266 board would need `WLED_SYNC_TO=multicast`.
 - When the Pi is not sending (no music, wall sync off, or the engine stopped), a board in Receive mode has no sound to react to, so its sound moods sit still. Other moods are not affected.
 
 ## Turn it on and off

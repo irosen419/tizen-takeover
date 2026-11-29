@@ -189,20 +189,52 @@ async function main() {
     assert.ok(ws.parsePacket(last(after).b).sampleRaw < 5, 'the last packets are quiet');
   });
 
-  await check('sender: never faster than one packet per 18 ms, even if blocks pile up', () => {
+  await check('sender: never more than 50 a second plus a burst of 5, even if blocks pile up', () => {
     const r = senderRig();
     blocks(1, sine(440, 8000)).forEach((b) => { r.t.now += 1; r.s.block(b, true); });   // 100 blocks in 100 ms
-    assert.ok(r.out.length <= 6, r.out.length);
-    for (let i = 1; i < r.out.length; i++) assert.ok(r.out[i].t - r.out[i - 1].t >= ws.MIN_GAP_MS);
+    assert.ok(r.out.length <= ws.BURST + 6, r.out.length);
+    const r2 = senderRig();
+    blocks(10, sine(440, 8000)).forEach((b, i) => { if (i % 8 === 0) r2.t.now += 80; r2.s.block(b, true); });
+    assert.ok(r2.out.length <= 10 * ws.RATE_PER_S + ws.BURST, r2.out.length);
   });
 
-  await check('sender: hush ends the tail at once', () => {
+  await check('sender: sound handed over in 80 ms chunks still sends every frame (about 50 a second)', () => {
+    const r = senderRig();
+    blocks(4, sine(440, 8000)).forEach((b, i) => { if (i % 8 === 0) r.t.now += 80; r.s.block(b, true); });
+    assert.ok(r.out.length >= 195 && r.out.length <= 200, r.out.length);
+  });
+
+  await check('sender: a clock that steps back does not stall it', () => {
     const r = senderRig();
     r.feed(blocks(0.5, sine(440, 8000)), true);
+    r.t.now -= 60000;
+    const n = r.out.length;
+    r.feed(blocks(0.5, sine(440, 8000)), true);
+    assert.ok(r.out.length - n >= 20, String(r.out.length - n));
+  });
+
+  await check('sender: hush ends the tail at once with two silent packets; the next start counts from 0', () => {
+    const r = senderRig();
+    r.feed(blocks(0.5, sine(440, 8000)), true);
+    assert.strictEqual(ws.parsePacket(r.out[0].b).counter, 0, 'the first packet carries 0');
     const n = r.out.length;
     r.s.hush();
+    assert.strictEqual(r.out.length, n + 2);
+    r.out.slice(n).forEach((x) => { const p = ws.parsePacket(x.b); assert.strictEqual(p.sampleRaw, 0); assert.ok(p.fft.every((v) => v === 0)); });
+    r.s.hush();
+    assert.strictEqual(r.out.length, n + 2, 'nothing more when nothing was sent since');
     r.feed(silence(1), false);
-    assert.strictEqual(r.out.length, n);
+    assert.strictEqual(r.out.length, n + 2);
+    r.feed(blocks(0.2, sine(440, 8000)), true);
+    assert.strictEqual(ws.parsePacket(r.out[n + 2].b).counter, 0);
+  });
+
+  await check('sender: "sending" ends when frames stop arriving', () => {
+    const r = senderRig();
+    r.feed(blocks(0.5, sine(440, 8000)), true);
+    assert.strictEqual(r.s.sending(), true);
+    r.t.now += 2000;
+    assert.strictEqual(r.s.sending(), false);
   });
 
   /* ---------- where it sends ---------- */
@@ -217,7 +249,14 @@ async function main() {
 
   await check('target: only home network addresses (and 239.0.0.1) are ever used', () => {
     ['10.1.2.3', '172.16.0.9', '172.31.255.1', '192.168.50.7', '239.0.0.1'].forEach((a) => assert.ok(ws.isLanAddress(a), a));
-    ['8.8.8.8', '172.32.0.1', '127.0.0.1', '239.0.0.2', '255.255.255.255', 'x', '', '192.168.1.300'].forEach((a) => assert.ok(!ws.isLanAddress(a), a));
+    ['8.8.8.8', '172.32.0.1', '127.0.0.1', '100.64.0.1', '169.254.1.1', '239.0.0.2', '255.255.255.255', 'x', '', '192.168.1.300'].forEach((a) => assert.ok(!ws.isLanAddress(a), a));
+  });
+
+  await check('port: 11988 by default; only 1-65535', () => {
+    assert.deepStrictEqual(ws.portFromEnv({}), { port: 11988 });
+    assert.deepStrictEqual(ws.portFromEnv({ WLED_SYNC_PORT: '21324' }), { port: 21324 });
+    ['70000', '-5', '0', 'abc', '1.5'].forEach((v) => assert.ok(ws.portFromEnv({ WLED_SYNC_PORT: v }).problem, v));
+    assert.match(engineLib.check({ WLED_URL: 'http://plant-wall.local', WLED_SYNC_PORT: '70000' }).find((x) => /^Wall sync/.test(x)), /not set up \(WLED_SYNC_PORT/);
   });
 
   await check('source: no IP address but the multicast group, no secrets', () => {
@@ -294,6 +333,46 @@ async function main() {
     assert.ok(r.wall.length > 0);
   });
 
+  await check('engine: wall sync off sends the closing silence at once', () => {
+    const r = engineRig();
+    r.hub({ wall: true });
+    r.feed(blocks(0.5, sine(440, 8000)));
+    const n = r.wall.length;
+    r.hub({ wall: false });
+    assert.strictEqual(r.wall.length, n + 2);
+    assert.strictEqual(ws.parsePacket(last(r.wall)).sampleRaw, 0);
+  });
+
+  await check('engine: shutting down with music lights and wall sync on stops listening and sending', async () => {
+    const r = engineRig();
+    r.hub({ wall: true, on: true });
+    r.feed(blocks(0.5, sine(440, 8000)));
+    await r.e.shutdown();
+    assert.strictEqual(r.cap.on, false);
+    const n = r.wall.length;
+    r.feed(blocks(0.5, sine(440, 8000)));
+    assert.strictEqual(r.wall.length, n);
+  });
+
+  await check('engine: a light delay holds packets back; any still waiting when wall sync goes off are dropped', async () => {
+    const wall = [];
+    const t = { now: 0 };
+    const e = engineLib.createEngine({ addresses: {}, send: () => {}, now: () => t.now, log: () => {}, delayMs: 30,
+      capture: { start: () => {}, stop: () => {} }, wall: { send: (b) => wall.push(b) } });
+    const set = (w, rev) => e.applyHub({ settings: Object.assign(settingsLib.defaults(), { wall: w, rev: rev }), song: { bpm: 0 } }, 0);
+    set(true, 2);
+    blocks(0.2, sine(440, 8000)).forEach((b) => { t.now += 10; e.block(b); });
+    assert.strictEqual(wall.length, 0, 'nothing yet: delayed');
+    await new Promise((res) => setTimeout(res, 60));
+    const n = wall.length;
+    assert.ok(n >= 8, String(n));
+    blocks(0.2, sine(440, 8000)).forEach((b) => { t.now += 10; e.block(b); });
+    set(false, 3);
+    const afterOff = wall.length;
+    await new Promise((res) => setTimeout(res, 60));
+    assert.strictEqual(wall.length, afterOff, 'delayed packets dropped after off');
+  });
+
   await check('engine: wall sync on without WLED_URL says so and sends nothing', () => {
     const r = engineRig({ noWall: true });
     r.hub({ wall: true });
@@ -328,7 +407,7 @@ async function main() {
     const l = lines.find((x) => /^Wall sync/.test(x));
     assert.strictEqual(l, 'Wall sync: sends to the plant wall in WLED_URL, port 11988');
     assert.ok(!lines.join(' ').includes('192.168.9.9'));
-    assert.strictEqual(engineLib.check({}).find((x) => /^Wall sync/.test(x)), 'Wall sync: not set up (no WLED_URL in pi/.env), port 11988');
+    assert.strictEqual(engineLib.check({}).find((x) => /^Wall sync/.test(x)), 'Wall sync: not set up (no WLED_URL in pi/.env)');
   });
 
   /* ---------- the setting, ./hub and the mailbox ---------- */

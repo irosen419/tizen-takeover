@@ -181,9 +181,11 @@ function createEngine(o) {
   const wallOut = o.wall && typeof o.wall.send === 'function' ? o.wall : null;
   const wall = wallOut ? wledsync.createSender({
     rate: look.RATE, block: look.BLOCK, now: now,
-    send: (buf) => { if (o.delayMs > 0) setTimeout(() => { if (wallOn()) wallOut.send(buf); }, o.delayMs); else wallOut.send(buf); }
+    send: (buf) => { if (o.delayMs > 0) setTimeout(() => { if (wallOn()) wallOut.send(buf); }, o.delayMs); else wallOut.send(buf); },
+    sendNow: (buf) => wallOut.send(buf)
   }) : null;
-  const wallOn = () => !!(wall && settings.wall);
+  let shutDown = false;                  // shutdown() ran: nothing more goes to the wall
+  const wallOn = () => !!(wall && settings.wall && !shutDown);
   const listening = () => session.isOn() || wallOn();
 
   // An off the engine decided itself (quiet, gave way) that the hub has not
@@ -220,8 +222,9 @@ function createEngine(o) {
   function syncWall(prevWall) {
     if (settings.wall !== prevWall && wall) log('music lights: wall sync ' + (settings.wall ? 'on' : 'off'));
     else if (settings.wall !== prevWall && settings.wall) log('music lights: wall sync on, but the plant wall is not set up (WLED_URL)');
+    if (wall && prevWall && !settings.wall) wall.hush();
     if (wallOn()) startCapture();
-    else if (!session.isOn()) { stopCapture(); if (wall) wall.hush(); }
+    else if (!session.isOn()) stopCapture();
   }
 
   // The hub's answer to a report: settings and the song's tempo.
@@ -329,6 +332,7 @@ function createEngine(o) {
       if (chunk === null) {
         if (captureState !== 'down') log('music lights: listening stopped; trying again every 30 s');
         captureState = 'down';
+        if (wall) wall.hush();
         return;
       }
       if (captureState === 'down') log('music lights: listening again');
@@ -377,7 +381,7 @@ function createEngine(o) {
   }
 
   function frame() {
-    if (!session.isOn()) return;
+    if (!session.isOn()) { soundInFrame = false; return; }
     const r = session.tick(now(), soundInFrame);
     soundInFrame = false;
     lastFrame = r;
@@ -595,9 +599,13 @@ function createEngine(o) {
   // Stop now (shutting down): put everything back, no fade.
   function shutdown() {
     gen++;
-    if (!session.isOn()) { stopCapture(); if (wall) wall.hush(); return restoring; }
+    shutDown = true;
+    if (wall) wall.hush();
+    if (!session.isOn()) { stopCapture(); return restoring; }
     session.drop();
-    return finish(restoreKeys);
+    const done = finish(restoreKeys);
+    stopCapture();
+    return done;
   }
 
   return {
@@ -678,8 +686,9 @@ function pwCapture(log) {
  */
 function wallSocket(env, log) {
   const target = wledsync.targetFromEnv(env);
-  const port = parseInt(env.WLED_SYNC_PORT, 10) || wledsync.PORT;
-  if (target.problem) return { problem: target.problem };
+  const p = wledsync.portFromEnv(env);
+  if (target.problem || p.problem) return { problem: target.problem || p.problem };
+  const port = p.port;
   const sock = dgram.createSocket('udp4');
   sock.on('error', () => { /* the board is away; nothing to do */ });
   let ip = '';
@@ -704,7 +713,7 @@ function wallSocket(env, log) {
   const timer = target.multicast ? null : setInterval(resolve, 10 * 60 * 1000);
   return {
     problem: '',
-    send: (buf) => { if (ip) sock.send(buf, port, ip); },
+    send: (buf) => { if (!ip) return; try { sock.send(buf, port, ip); } catch (e) { /* never let a send stop the lights */ } },
     close: () => { if (timer) clearInterval(timer); try { sock.close(); } catch (e) { /* closed */ } }
   };
 }
@@ -722,7 +731,9 @@ function check(env) {
   lines.push('Hub token: ' + (env.HUB_TOKEN ? 'set' : 'missing (run ./hub token)'));
   lines.push('Delay: ' + delayFromEnv(env) + ' ms; noticing changes: ' + haCfg.watch);
   const wt = wledsync.targetFromEnv(env);
-  lines.push('Wall sync: ' + (wt.problem ? 'not set up (' + wt.problem + ')' : wt.multicast ? 'sends to WLED\'s multicast group' : 'sends to the plant wall in WLED_URL') + ', port ' + (parseInt(env.WLED_SYNC_PORT, 10) || wledsync.PORT));
+  const wp = wledsync.portFromEnv(env);
+  const wprob = wt.problem || wp.problem;
+  lines.push('Wall sync: ' + (wprob ? 'not set up (' + wprob + ')' : (wt.multicast ? 'sends to WLED\'s multicast group' : 'sends to the plant wall in WLED_URL') + ', port ' + wp.port));
   lines.push('Govee snapshots: ' + (String(env.GOVEE_API_KEY || '').trim() ? 'GOVEE_API_KEY set' : 'no GOVEE_API_KEY (presets that fire Govee app snapshots will not work)'));
   return lines;
 }
