@@ -619,7 +619,9 @@ function restoreBodies(snapshot, wall) {
   const ids = uniq(segs.filter((s) => s.stop !== 0).map((s) => s.id));
   const out = deletes(ids);
   const on = snapshot.on !== false;
-  if (Number.isInteger(snapshot.ps) && snapshot.ps > 0 && live.protectedPresets.indexOf(snapshot.ps) >= 0) {
+  // An off wall (Wall off) is put back as its segments with on: false, never by
+  // selecting its preset, which would light it for a moment first.
+  if (on && Number.isInteger(snapshot.ps) && snapshot.ps > 0 && live.protectedPresets.indexOf(snapshot.ps) >= 0) {
     out.push({ on: true, ps: snapshot.ps });
     const last = { on };
     if (isByte(snapshot.bri)) last.bri = snapshot.bri;

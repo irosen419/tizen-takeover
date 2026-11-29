@@ -210,7 +210,7 @@ async function main() {
     assert.strictEqual(n.name, 'Christmas');
     assert.strictEqual(n.path, 'wled-effects');
     assert.strictEqual(n.on, true);
-    assert.deepStrictEqual(Object.keys(n).sort(), ['bri', 'id', 'name', 'night', 'on', 'ok', 'pair', 'path', 'since', 'stale'].sort());
+    assert.deepStrictEqual(Object.keys(n).sort(), ['bri', 'id', 'name', 'night', 'on', 'ok', 'pair', 'path', 'since', 'stale', 'wall'].sort());
     const saved = stateFile();
     assert.strictEqual(saved.snapshot.ps, 2);
     assert.strictEqual(saved.current.id, 'christmas');
@@ -233,6 +233,91 @@ async function main() {
     const again = await api('POST', '/api/moods/off', {});
     assert.strictEqual(again.body.nothing, true);
     assert.strictEqual(wall.calls.length, n2);
+  });
+
+  await check('Wall off and Wall sections: off sends only { on: false }, sections loads preset 3; nothing is put back afterwards', async () => {
+    wall.reset();
+    // Wall off with nothing on: still turns the wall off (a real off, not "as it was").
+    const d = await api('POST', '/api/moods/look', { wall: 'off', dry: true });
+    assert.deepStrictEqual(d.body.plan.wled, [{ method: 'POST', path: '/json/state', body: { on: false } }]);
+    assert.strictEqual(wall.calls.length, 0, 'a dry run sends nothing');
+    let r = await api('POST', '/api/moods/look', { wall: 'off' });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    assert.strictEqual(r.body.wall, 'off');
+    assert.deepStrictEqual(wall.posts(), [{ on: false }]);
+    assert.strictEqual(wall.state().on, false);
+    let n = await nowOf();
+    assert.strictEqual(n.id, 'off');
+    assert.strictEqual(n.wall, 'off');
+    assert.strictEqual(n.name, 'Wall off');
+    assert.strictEqual((await scr('GET', '/live/state')).body.resources.moods.data.now.wall, 'off');
+    // A mood, then Wall off: the mood stops and nothing lights; no snapshot is kept.
+    await api('POST', '/api/moods/set', { id: 'christmas', pair: true });
+    assert.strictEqual((await lightsSt()).settings.look, 'mood-christmas');
+    assert.strictEqual((await nowOf()).wall, '', 'a mood clears the wall look');
+    let k = wall.posts().length;
+    r = await api('POST', '/api/moods/look', { wall: 'off' });
+    assert.deepStrictEqual(posts(k)(wall), [{ on: false }], 'only off: the old state is never put back');
+    assert.strictEqual(wall.state().on, false);
+    assert.strictEqual(stateFile().snapshot, null);
+    assert.strictEqual(stateFile().current, null);
+    assert.strictEqual((await lightsSt()).settings.look, '', 'the paired look is cleared, as Off does');
+    // Mood off after Wall off: nothing on, nothing sent.
+    const c0 = wall.calls.length;
+    assert.strictEqual((await api('POST', '/api/moods/off', {})).body.nothing, true);
+    assert.strictEqual(wall.calls.length, c0);
+    // Wall sections: the preset, from HA's command and from a screen.
+    k = wall.posts().length;
+    r = await api('POST', '/api/command', { type: 'mood', data: { wall: 'sections' } });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    assert.deepStrictEqual(posts(k)(wall), [{ on: true, ps: 3 }]);
+    n = await nowOf();
+    assert.strictEqual(n.wall, 'sections');
+    assert.strictEqual(n.name, 'Wall sections');
+    assert.strictEqual(n.on, false, 'no mood is on');
+    // A mood over the sections, then Mood off: back to the sections (the new snapshot).
+    await api('POST', '/api/moods/set', { id: 'christmas', pair: false });
+    assert.strictEqual(stateFile().snapshot.ps, 3);
+    k = wall.posts().length;
+    await api('POST', '/api/moods/off', {});
+    assert.strictEqual(wall.state().ps, 3, 'Mood off returns to Wall sections');
+    assert.strictEqual((await nowOf()).wall, 'sections', 'and says so');
+    // Wall off, a mood, then Mood off: back to off, without selecting a preset (no flash), and says so.
+    await api('POST', '/api/moods/look', { wall: 'off' });
+    await api('POST', '/api/moods/set', { id: 'christmas', pair: false });
+    assert.strictEqual(stateFile().snapBase, 'off');
+    k = wall.posts().length;
+    await api('POST', '/api/moods/off', {});
+    assert.ok(!posts(k)(wall).some((b) => b.ps || b.on === true), 'nothing lights on the way back: ' + JSON.stringify(posts(k)(wall)).slice(0, 200));
+    assert.strictEqual(wall.state().on, false);
+    assert.strictEqual((await nowOf()).wall, 'off');
+    // The screens' door.
+    k = wall.posts().length;
+    r = await scr('POST', '/moods/set', { wall: 'off' });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    assert.deepStrictEqual(posts(k)(wall), [{ on: false }]);
+    assert.strictEqual(r.body.now.wall, 'off');
+    // Refusals: a bad word, or wall with anything else.
+    assert.strictEqual((await scr('POST', '/moods/set', { wall: 'on' })).status, 400);
+    assert.strictEqual((await scr('POST', '/moods/set', { wall: 'off', id: 'christmas' })).status, 400);
+    assert.strictEqual((await api('POST', '/api/command', { type: 'mood', data: { wall: 'off', bri: 40 } })).status, 400);
+    assert.strictEqual((await api('POST', '/api/command', { type: 'mood', data: { wall: 'disco' } })).status, 400);
+    assert.strictEqual((await api('POST', '/api/moods/look', { wall: 'disco' })).status, 400);
+    // The one line says it.
+    assert.match(hubctl.moodsLine((await api('GET', '/api/moods')).body), /^Moods: none on, the wall turned off \(/);
+    await api('POST', '/api/moods/look', { wall: 'sections' });
+    assert.match(hubctl.moodsLine((await api('GET', '/api/moods')).body), /^Moods: none on, the wall shows Wall sections \(/);
+    await api('POST', '/api/moods/look', { wall: 'off' });
+    // The wall look survives a restart.
+    await stop(h);
+    h = await startHub(dir);
+    assert.strictEqual((await nowOf()).wall, 'off');
+    // The checks after this one start from a plain "nothing on".
+    await stop(h);
+    fs.unlinkSync(path.join(dir, 'moods-state.json'));
+    h = await startHub(dir);
+    assert.strictEqual((await nowOf()).wall, '');
+    wall.reset();
   });
 
   await check('a snapshot survives a hub restart; nothing is sent or started by the restart', async () => {
@@ -1283,7 +1368,8 @@ async function main() {
     k = wall.calls.length;
     await c.off({});
     seq = wall.calls.slice(k).map((x) => x.method + (x.body && x.body.ps ? ' ps' : ''));
-    assert.ok(seq.indexOf('GET') > seq.indexOf('POST ps'), seq.join(', '));
+    // The snapshot was an off wall on preset 2: put back as its segments, the preset never selected (it would light first).
+    assert.ok(seq.indexOf('POST ps') < 0, seq.join(', '));
     await sleep(150);
     const s = wall.state();
     assert.strictEqual(s.on, false, 'Off put back "off", after the preset landed');

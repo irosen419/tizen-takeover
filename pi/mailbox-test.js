@@ -359,7 +359,7 @@ async function main() {
 
   // Moods (pi/moods/controller.js): the full run against a pretend wall is in pi/moods-test.js.
   await check('moods.*: the commands exist, check their args, and say "not set up" without WLED_URL', async () => {
-    ['moods.status', 'moods.list', 'moods.set', 'moods.off', 'moods.bri', 'moods.night', 'moods.event', 'moods.probe', 'moods.tune', 'moods.wall']
+    ['moods.status', 'moods.list', 'moods.set', 'moods.off', 'moods.look', 'moods.bri', 'moods.night', 'moods.event', 'moods.probe', 'moods.tune', 'moods.wall']
       .forEach((c) => assert.ok(mailbox.COMMANDS[c], c));
     let r = await run(fake, h, 'moods.status');
     assert.strictEqual(r.ok, true, r.message);

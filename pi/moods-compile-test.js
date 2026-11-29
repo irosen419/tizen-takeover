@@ -483,6 +483,11 @@ check('restore bodies delete every extra segment, then put the snapshot back', (
   assert.ok(!c.some((x) => x.ps), 'preset 7 is not selected; its segments are sent');
   assert.deepStrictEqual(c[0].seg.map((s) => s.id).indexOf(4), -1);
   assert.deepStrictEqual(c[c.length - 1].seg.map((s) => s.id), [0, 4]);
+  // An off wall on a live preset (after Wall off): its segments with on: false, the preset never selected.
+  const off = W.restoreBodies(Object.assign({}, onPreset, { on: false }), wall);
+  assert.ok(!off.some((x) => x.ps), 'no preset: it would light the wall first');
+  assert.strictEqual(off[off.length - 1].on, false);
+  assert.deepStrictEqual(off[off.length - 1].seg.map((s) => s.id), [0, 1, 2]);
   [none, empty].forEach((s) => {
     const d = W.restoreBodies(s, wall);
     assert.deepStrictEqual(d[0].seg.map((x) => x.id), Array.from({ length: 29 }, (x, i) => i + 3));

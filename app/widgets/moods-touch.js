@@ -2,14 +2,14 @@
  * Moods on a phone, tablet or computer: the touch view of the plant wall's
  * moods (app/touch.html; the TV and the wall tablet keep app/widgets/moods.js).
  * The same resource "moods" from the Pi, read from GET /touch/state, and the
- * same door: a tap POSTs /moods/set ({ id } or { off: true }, with bri,
+ * same door: a tap POSTs /moods/set ({ id }, { off: true } or { wall: off|sections }, with bri,
  * night and pair), shown at once ("Sending..."), confirmed by the Pi's next
  * state or put back with a plain line.
  *
  * The phone (390 px): the lit wall on top (app/moods-wall.js), the mood's
  * name and description, a real slider for brightness, the Lamp and bars
  * switch and, for Menorah, the night; then "Whole wall" and "Vases" as cards
- * in two columns, Off first. Every target is 2.75rem or more.
+ * in two columns, Mood off, Wall off and Wall sections first. Every target is 2.75rem or more.
  *
  * Words come from app/i18n.js (keys 'moods.'); mood names and descriptions
  * carry their own Spanish (es, descEs). Plain ES5.
@@ -55,6 +55,14 @@
   }
   function find(arr, id) { for (var i = 0; i < arr.length; i++) if (arr[i].id === id) return arr[i]; return null; }
   function nowId(d) { var n = d && d.now; return n && typeof n.id === 'string' && n.id && n.id !== 'off' ? n.id : null; }
+  function isBase(id) { return id === 'wall:off' || id === 'wall:sections'; }
+  // What is on as a card key: a mood id, 'wall:off', 'wall:sections' (the Pi's now.wall), or 'off'.
+  function selNow(d) {
+    var id = nowId(d);
+    if (id) return id;
+    var w = d && d.now ? d.now.wall : '';
+    return w === 'off' ? 'wall:off' : w === 'sections' ? 'wall:sections' : 'off';
+  }
 
   function renderTouch(host, ctx) {
     var t = ctx.t;
@@ -63,14 +71,26 @@
 
     function T(key, en, vars) { return t('moods.' + key, en, vars); }
     function es() { return ctx.lang() === 'es'; }
-    function nameOf(m) { return !m ? T('off', 'Off') : es() && m.es ? m.es : m.name; }
-    function descOf(m) { return !m ? T('offDesc', 'The wall goes back to how it was.') : es() && m.descEs ? m.descEs : m.desc; }
+    function nameOf(m) { return !m ? T('off', 'Mood off') : m.base ? m.name : es() && m.es ? m.es : m.name; }
+    function descOf(m) { return !m ? T('offDesc', 'The mood ends and the wall goes back to how it was.') : m.base ? m.desc : es() && m.descEs ? m.descEs : m.desc; }
+    // The wall's own looks beside the moods (app/widgets/moods.js has the same two).
+    function baseCards() {
+      var S = window.HUB_MOODS_WALL && window.HUB_MOODS_WALL.SECTIONS ? window.HUB_MOODS_WALL.SECTIONS : { sw: [], pv: null };
+      return [
+        { id: 'wall:off', base: 'off', name: T('wallOff', 'Wall off'), desc: T('wallOffDesc', 'Every bulb on the wall turns off.'), sw: [], tags: [], pv: null },
+        { id: 'wall:sections', base: 'sections', name: T('wallSections', 'Wall sections'), desc: T('wallSectionsDesc', 'Each part of the wall in its own color, held still.'), sw: S.sw, tags: [], pv: S.pv }
+      ];
+    }
+    function sel(d) {
+      if (st.pending && new Date().getTime() - st.pending.at < PENDING_MS) return st.pending.id;
+      return selNow(d);
+    }
     function tagWord(x) {
       return x === 'mic' ? T('tag.mic', 'Mic') : x === 'song' ? T('tag.song', 'Song') : x === 'pi' ? T('tag.pi', 'Pi-drawn') : T('tag.approx', 'Approximate');
     }
     function current(d) {
-      if (st.pending && new Date().getTime() - st.pending.at < PENDING_MS) return st.pending.id === 'off' ? null : st.pending.id;
-      return nowId(d);
+      var s = sel(d);
+      return s === 'off' || isBase(s) ? null : s;
     }
     function briOf(d, m) {
       if (st.bri !== null) return st.bri;
@@ -106,7 +126,7 @@
 
     function apply(id, d) {
       var ms = moodsOf(d);
-      var m = id === 'off' ? null : find(ms, id);
+      var m = isBase(id) ? find(baseCards(), id) : id === 'off' ? null : find(ms, id);
       // A night stepped earlier was for the mood on then; the Menorah moods (one
       // family) share it, so moving between them keeps it (the Pi does the same).
       var was = find(ms, current(d));
@@ -115,12 +135,14 @@
       st.bri = null;
       st.note = { text: T('sending', 'Sending…'), kind: '' };
       draw(true);
-      var body = id === 'off' ? { off: true } : { id: id };
-      if (st.pair !== null) body.pair = st.pair;
+      var body = id === 'off' ? { off: true } : m && m.base ? { wall: m.base } : { id: id };
+      if (st.pair !== null && !(m && m.base)) body.pair = st.pair;
       // Only a night a person stepped: otherwise the Pi keeps the night on now, or tonight's.
       if (m && m.night && st.night !== null) body.night = nightOf(d, m);
-      send(body, function (err) {
+      send(body, function (err, j) {
         if (err) { st.pending = null; st.note = { text: err, kind: 'bad' }; }
+        else if (j && j.nothing) { st.pending = null; st.note = { text: T('offNothing', 'No mood was on'), kind: '' }; }
+        else if (m && m.base === 'off') st.note = { text: T('wallOffDone', 'The wall is off'), kind: '' };
         else st.note = { text: m ? T('moodOn', '{name} is on', { name: nameOf(m) }) : T('offDone', 'The wall is back to how it was'), kind: '' };
         draw(true);
         ctx.refresh();
@@ -143,7 +165,7 @@
       if (!force && (sig === st.sig || st.dragging)) return;
       st.sig = sig;
       // The Pi's state confirms what was on its way.
-      if (st.pending && nowId(d) === (st.pending.id === 'off' ? null : st.pending.id)) st.pending = null;
+      if (st.pending && selNow(d) === st.pending.id) st.pending = null;
       if (st.night !== null && d && d.now && d.now.night === st.night) st.night = null; // the Pi has it
       while (root.firstChild) root.removeChild(root.firstChild);
       if (!d || !isArr(d.moods)) {
@@ -159,23 +181,27 @@
       }
       var curId = current(d);
       var m = find(ms, curId);
+      var selKey = sel(d);
+      // What the hero shows: the mood on, else a wall look (Wall sections, Wall off), else Mood off.
+      var shown = m || (isBase(selKey) ? find(baseCards(), selKey) : null);
+      var lit = !!(shown && shown.base !== 'off');
       var hero = el('div', 'mt-hero', root);
       var wallHost = el('div', 'mt-hero-wall', hero);
       var W = window.HUB_MOODS_WALL;
       if (W && d.wall && d.wall.geometry) {
         var box = el('div', 'md-wallbox', wallHost);
         var view = W.build(box, d.wall);
-        W.paint(view, m ? m.pv : null, { level: m ? briOf(d, m) / 100 : 1, night: nightOf(d, m) });
+        W.paint(view, shown ? shown.pv : null, { level: m ? briOf(d, m) / 100 : 1, night: nightOf(d, m) });
       }
-      var pend = st.pending && st.pending.id === (curId || 'off');
-      var chip = el('div', 'md-chip' + (m ? ' is-on' : ' is-off') + (pend ? ' is-pending' : ''), hero);
+      var pend = st.pending && st.pending.id === selKey;
+      var chip = el('div', 'md-chip' + (lit ? ' is-on' : ' is-off') + (pend ? ' is-pending' : ''), hero);
       var dot = el('i', 'md-chip-dot', chip);
-      if (m && m.sw[0]) dot.style.backgroundColor = m.sw[0];
-      el('span', 'md-chip-text', chip, pend ? T('sending', 'Sending…') : m ? T('onNow', 'On now') : T('offNow', 'Off now'));
+      if (shown && shown.sw[0]) dot.style.backgroundColor = shown.sw[0];
+      el('span', 'md-chip-text', chip, pend ? T('sending', 'Sending…') : lit ? T('onNow', 'On now') : T('offNow', 'Off now'));
 
       var cap = el('div', 'mt-cap', root);
-      el('div', 'mt-name', cap, nameOf(m));
-      el('div', 'mt-desc', cap, descOf(m));
+      el('div', 'mt-name', cap, nameOf(shown));
+      el('div', 'mt-desc', cap, descOf(shown));
       var noteText = st.note ? st.note.text : '', noteKind = st.note ? st.note.kind : '';
       if (!noteText && d.state === 'error') { noteText = T('wallAway', 'The wall isn’t answering'); noteKind = 'bad'; }
       else if (!noteText && d.now && d.now.stale) { noteText = T('changed', 'Changed somewhere else'); noteKind = 'warn'; }
@@ -241,21 +267,25 @@
         var sec = el('section', 'mt-sec', root);
         el('h3', 'mt-label', sec, groups[g][1]);
         var cards = el('div', 'mt-cards', sec);
-        if (g === 0) card(cards, null, curId, d);
-        for (var i = 0; i < ms.length; i++) if (ms[i].group === groups[g][0]) card(cards, ms[i], curId, d);
+        if (g === 0) {
+          card(cards, null, selKey, d);
+          var bases = baseCards();
+          for (var b = 0; b < bases.length; b++) card(cards, bases[b], selKey, d);
+        }
+        for (var i = 0; i < ms.length; i++) if (ms[i].group === groups[g][0]) card(cards, ms[i], selKey, d);
       }
     }
 
-    function card(parent, m, curId, d) {
+    function card(parent, m, selKey, d) {
       var id = m ? m.id : 'off';
-      var active = m ? curId === m.id : !curId;
+      var active = selKey === id;
       var b = el('button', 'mt-card' + (active ? ' is-active' : ''), parent);
       b.type = 'button';
       b.setAttribute('data-mood', id);
       b.setAttribute('aria-pressed', active ? 'true' : 'false');
       var inner = el('span', 'mt-card-in', b);
       var top = el('span', 'md-card-top', inner);
-      if (m) {
+      if (m && m.sw.length) {
         var row = el('span', 'md-sw md-sw-card', top);
         for (var i = 0; i < 4; i++) {
           var s = el('i', 'md-sw-dot' + (m.sw[i] ? '' : ' is-dark'), row);
@@ -274,7 +304,7 @@
       var foot = el('span', 'md-tags md-card-foot', inner);
       var sending = st.pending && st.pending.id === id;
       if (sending) el('span', 'md-state is-pending', foot, T('sending', 'Sending…'));
-      else if (active) el('span', 'md-state is-on', foot, m ? T('onNow', 'On now') : T('offNow', 'Off now'));
+      else if (active) el('span', 'md-state is-on', foot, m && m.base !== 'off' ? T('onNow', 'On now') : T('offNow', 'Off now'));
       var tags = m ? m.tags : [];
       for (var k = 0; k < tags.length && k < (sending || active ? 1 : 2); k++) el('span', 'md-tag', foot, tagWord(tags[k]));
       b.addEventListener('click', function () { if (!active) apply(id, ctx.data()); });
@@ -295,7 +325,10 @@
       var id = nowId(d);
       var m = find(moodsOf(d), id);
       var lang = window.HUB_I18N && window.HUB_I18N.lang ? window.HUB_I18N.lang() : 'en';
-      return m ? (lang === 'es' && m.es ? m.es : m.name) : t('moods.off', 'Off');
+      var w = d && d.now ? d.now.wall : '';
+      if (!m && w === 'sections') return t('moods.wallSections', 'Wall sections');
+      if (!m && w === 'off') return t('moods.wallOff', 'Wall off');
+      return m ? (lang === 'es' && m.es ? m.es : m.name) : t('moods.offNone', 'No mood on');
     }
   };
   return w;

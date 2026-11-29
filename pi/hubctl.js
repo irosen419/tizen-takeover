@@ -1353,7 +1353,7 @@ async function ambienceCommand(args) {
 /* ---------- Moods (moods/controller.js): the plant wall's moods ---------- */
 
 const MOODS_UPDATE = 'This server does not know Moods yet (it needs an update): run git pull, then restart the hub (hubup).';
-const MOODS_USE = 'Use one of: moods, moods list, moods set <id> [--bri 60] [--night 3] [--no-pair] [--dry-run], moods off, ' +
+const MOODS_USE = 'Use one of: moods, moods list, moods set <id> [--bri 60] [--night 3] [--no-pair] [--dry-run], moods off, moods walloff, moods sections, ' +
   'moods bri <10-100> [--id <id>], moods night <1-8>, moods event thunder [1-6], moods probe, moods tune <id> [--cycle 40] [--spans 2] [--gamma off] [--clear], ' +
   'moods wall set <file.json|->, moods wall reset. Run ./hub help for examples.';
 
@@ -1377,7 +1377,9 @@ function moodsLine(s) {
   const n = s.now;
   const count = plain((s.moods || []).length, 'mood');
   let line;
-  if (n.id === 'off') line = 'Moods: off, the wall as it was (' + count + ').';
+  if (n.id === 'off' && n.wall === 'off') line = 'Moods: none on, the wall turned off (' + count + ').';
+  else if (n.id === 'off' && n.wall === 'sections') line = 'Moods: none on, the wall shows Wall sections (' + count + ').';
+  else if (n.id === 'off') line = 'Moods: off, the wall as it was (' + count + ').';
   else {
     line = 'Moods: ' + (n.name || n.id) + ' at ' + n.bri + '%, ' + moodsPath(n.path) + (n.night ? ', night ' + n.night : '') + '; ' + moodsGovee(n.govee) + '.';
     if (n.stale) line += ' Changed somewhere else since.';
@@ -1426,6 +1428,12 @@ function moodsOffText(r) {
   if (r.nothing) return 'No mood was on; nothing sent.';
   if (r.result === 'partial') return 'The wall is only partly back (it stopped answering part way). Run ./hub moods off again.';
   return 'The wall is back to how it was.';
+}
+
+// Wall off and Wall sections (POST /api/moods/look).
+function moodsLookText(r) {
+  if (r.dry) return moodsDryText(r);
+  return r.wall === 'sections' ? 'The wall shows Wall sections.' : 'The wall is off.';
 }
 
 function moodsBriText(r, pct) {
@@ -1514,6 +1522,13 @@ async function moodsCommand(args) {
     if (moodsDryFailed(r)) { say(text); stop(JSON.stringify(r.plan, null, 1)); }
     done(text, r);
     if (r.dry) say(JSON.stringify(r.plan, null, 1));
+    return;
+  }
+  if (sub === 'walloff' || sub === 'sections') {
+    const body = { wall: sub === 'walloff' ? 'off' : 'sections' };
+    if (a.opts['dry-run']) body.dry = true;
+    const r = await call('POST', '/api/moods/look', body);
+    done(moodsLookText(r), r);
     return;
   }
   if (sub === 'off') {
@@ -2310,6 +2325,7 @@ module.exports = {
   moodsListLines: moodsListLines,
   moodsSetText: moodsSetText,
   moodsOffText: moodsOffText,
+  moodsLookText: moodsLookText,
   moodsBriText: moodsBriText,
   moodsNightText: moodsNightText,
   moodsEventText: moodsEventText,

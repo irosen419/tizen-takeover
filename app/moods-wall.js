@@ -71,6 +71,8 @@
     if (cols.length === 1 || pat === 'solid') return cols[0];
     if (pat === 'dots') return cols[i % cols.length];
     if (pat === 'stripe') return cols[Math.floor(i / 3) % cols.length];
+    // band: the zone split into equal runs, one colour each (the drum frame's four sides).
+    if (pat === 'band') return cols[Math.min(cols.length - 1, Math.floor(i * cols.length / Math.max(1, n)))];
     var f = n > 1 ? i / (n - 1) : 0;
     var pos = f * (cols.length - 1);
     var k = Math.min(cols.length - 2, Math.floor(pos));
@@ -442,5 +444,22 @@
     view.pv = pv;
   }
 
-  window.HUB_MOODS_WALL = { build: build, paint: paint, bulbs: bulbs };
+  // "Wall sections" (WLED preset 3 on the wall, saved 2026-11-29): each part of
+  // the wall in its own colour, held still; bulbs 1-6 and 113-118 (behind the
+  // drum canvas) stay dark, so the runs show their outside colour. Swatches and
+  // the preview the TV and the phone show for it.
+  var SECTIONS = {
+    sw: ['#ff2020', '#20e040', '#2060ff', '#ff8a1a'],
+    pv: {
+      z: {
+        'run.left': ['#20e040'], 'run.right': ['#20e040'], vase1: ['#2060ff'], vase3: ['#2060ff'],
+        'drops.left': ['#ffe030'], 'drops.right': ['#ffe030'], vase2: ['#ff30d0'], vase4: ['#ff30d0'],
+        'halo.guitar': ['#ffffff'], 'halo.mic': ['#ffffff'], 'halo.drum': ['#ff8a1a', '#9a40ff', '#ff70b0', '#9aff30']
+      },
+      pat: { 'halo.drum': 'band' },
+      glint: null, anim: 'still', lvl: 0.6
+    }
+  };
+
+  window.HUB_MOODS_WALL = { build: build, paint: paint, bulbs: bulbs, SECTIONS: SECTIONS };
 })();

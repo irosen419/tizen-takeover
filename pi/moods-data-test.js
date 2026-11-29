@@ -475,8 +475,9 @@ check('sections and baseMa equal forest-render\'s; forest palette equals its PAL
 
 check('live segments, protected presets and power as plan 2.1', () => {
   assert.deepStrictEqual(wall.live.segments, [{ id: 0, start: 0, stop: 50 }, { id: 1, start: 50, stop: 112 }, { id: 2, start: 112, stop: 162 }]);
-  assert.deepStrictEqual(wall.live.protectedPresets, [1, 2]);
+  assert.deepStrictEqual(wall.live.protectedPresets, [1, 2, 3]);
   assert.strictEqual(wall.live.restorePreset, 2);
+  assert.strictEqual(wall.live.sectionsPreset, 3, 'Wall sections, saved on the wall 2026-11-29');
   assert.strictEqual(wall.live.maxSegments, 32);
   assert.deepStrictEqual(wall.power, { limiterMa: 1000, budgetMa: 800, baseMa: 264, ledMa: 55, flashMa: 250 });
 });
