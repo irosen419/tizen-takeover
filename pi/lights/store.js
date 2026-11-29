@@ -112,6 +112,7 @@ function createStore(opt) {
     const was = s.on;
     setAll(Object.assign(c, extra));
     if (!was && s.on) onRev = s.rev;
+    if (c.wall !== undefined && Object.keys(c).length === 1) { log('music lights: wall sync switched ' + (s.wall ? 'on' : 'off')); return status(); }
     if (c.look) log('music lights: preset picked' + (was ? ', music lights off' : ''));
     else if (c.look === '') log('music lights: preset cleared');
     else if (was !== s.on) log('music lights: switched ' + (s.on ? 'on' : 'off'));
@@ -151,7 +152,8 @@ function createStore(opt) {
       lights: Array.isArray(b.lights) ? b.lights.filter((k) => k === 'lamp' || k === 'bars') : [],
       ha: b.ha === true,
       look: typeof b.look === 'string' && settingsLib.LOOK_ID.test(b.look) ? b.look : '',
-      snapshots: cleanSnapshots(b.snapshots)
+      snapshots: cleanSnapshots(b.snapshots),
+      wall: cleanWall(b.wall)
     };
     engineAt = now();
     if (engine.state === 'off' && waiters.length) {
@@ -177,6 +179,13 @@ function createStore(opt) {
     });
     const bpm = songBpm();
     return { ok: true, settings: s, look: s.look ? lookById(s.look) : null, song: { bpm: Number.isFinite(bpm) && bpm > 0 ? Math.round(bpm) : 0 } };
+  }
+
+  // Wall sync as the engine sees it: a state word and a packet count.
+  function cleanWall(w) {
+    const states = ['off', 'nowhere', 'deaf', 'waiting', 'sending'];
+    if (!w || typeof w !== 'object') return { state: 'off', sent: 0 };
+    return { state: states.indexOf(w.state) >= 0 ? w.state : 'off', sent: Number.isInteger(w.sent) && w.sent >= 0 ? w.sent : 0 };
   }
 
   // The Govee app snapshots each light has, as the engine read them (names only).

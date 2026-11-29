@@ -13,6 +13,9 @@
  *   look      the paired preset on now (looks.js id), or ''. Music lights on
  *             pause it; when they stop, the look is painted again.
  *   lookAt    the rev when that look was picked (a repeat pick repaints)
+ *   wall      true: send the Pi's music to the plant wall as WLED audio sync
+ *             (wledsync.js), so the wall's sound moods follow the song.
+ *             Independent of on. Default false.
  *   rev       goes up on every change
  *
  * Presets: chill = low/low, groove = medium/medium (the demo), party = high/high.
@@ -47,7 +50,7 @@ const paletteIds = () => PALETTES.palettes.map((p) => p.id);
 const paletteById = (id) => PALETTES.palettes.find((p) => p.id === id) || PALETTES.palettes.find((p) => p.id === PALETTES.default);
 
 function defaults() {
-  return { on: false, palette: PALETTES.default, vibrancy: 'medium', beat: 'medium', quietMin: DEFAULT_QUIET_MIN, offReason: '', gaveWay: [], look: '', lookAt: 0, rev: 0 };
+  return { on: false, palette: PALETTES.default, vibrancy: 'medium', beat: 'medium', quietMin: DEFAULT_QUIET_MIN, offReason: '', gaveWay: [], look: '', lookAt: 0, wall: false, rev: 0 };
 }
 
 function bad(message) {
@@ -70,15 +73,16 @@ function clean(s) {
     gaveWay: Array.isArray(s.gaveWay) ? s.gaveWay.filter((x) => ['lamp', 'bars', 'hub'].indexOf(x) >= 0).slice(0, 3) : [],
     look: typeof s.look === 'string' && LOOK_ID.test(s.look) ? s.look : '',
     lookAt: Number.isInteger(s.lookAt) && s.lookAt >= 0 ? s.lookAt : 0,
+    wall: s.wall === true,
     rev: Number.isInteger(s.rev) && s.rev >= 0 ? s.rev : 0
   };
 }
 
 // A change asked for by a person ({ on, palette, vibrancy, beat, preset,
-// quietMin, look }). look is an id ('' or null: none); the store checks it exists. Throws a 400 with a plain reason; returns only the fields to set.
+// quietMin, look, wall }). look is an id ('' or null: none); the store checks it exists. Throws a 400 with a plain reason; returns only the fields to set.
 function checkChange(body) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) throw bad('send a JSON object such as { "on": true }');
-  const allowed = ['on', 'palette', 'vibrancy', 'beat', 'preset', 'quietMin', 'look'];
+  const allowed = ['on', 'palette', 'vibrancy', 'beat', 'preset', 'quietMin', 'look', 'wall'];
   Object.keys(body).forEach((k) => { if (allowed.indexOf(k) < 0) throw bad('"' + k + '" is not a music lights setting (use ' + allowed.join(', ') + ')'); });
   const out = {};
   if (body.preset !== undefined) {
@@ -88,6 +92,10 @@ function checkChange(body) {
   if (body.on !== undefined) {
     if (typeof body.on !== 'boolean') throw bad('on must be true or false');
     out.on = body.on;
+  }
+  if (body.wall !== undefined) {
+    if (typeof body.wall !== 'boolean') throw bad('wall must be true or false');
+    out.wall = body.wall;
   }
   if (body.palette !== undefined) {
     if (paletteIds().indexOf(body.palette) < 0) throw bad('palette must be one of ' + paletteIds().join(', '));

@@ -131,6 +131,23 @@
   .px-meta { padding-left: 0; justify-content: flex-end; }
   .px-ctl { flex-wrap: nowrap; padding: 0; }
 }
+/* The row's own width decides where a browser can tell it: a narrow pane on
+ * a wide screen (a tablet's column) keeps the three tiers, so names never
+ * squeeze to one letter a line. Browsers without container queries (the
+ * wall tablet's Chrome 52) keep the screen-width rule above. */
+.px-list { container-type: inline-size; }
+@container (max-width: 519px) {
+  .px-row { grid-template-columns: minmax(0, 1fr); grid-template-areas: "open" "meta" "ctl"; }
+  .px-meta { padding-left: 60px; justify-content: flex-start; }
+  .px-ctl { flex-wrap: wrap; padding: 4px 0 0 60px; }
+}
+/* Wider: the name keeps the room, Low and the store sit under it, the
+ * stepper and the list pill stand at the right. */
+@container (min-width: 520px) {
+  .px-row { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "open ctl" "meta ctl"; }
+  .px-meta { padding-left: 60px; justify-content: flex-start; }
+  .px-ctl { flex-wrap: nowrap; padding: 0; }
+}
 
 /* "Eggs put on the list · Undo": one at a time, above the safe area. */
 .px-toast {
