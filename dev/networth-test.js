@@ -226,8 +226,8 @@ async function main() {
         assert(!/Loans/.test(t), 'a Loans row with no loan');
         const segs = await page.evaluate((s) => document.querySelectorAll(s + ' .nw-bar .nw-seg').length, SEL);
         assert(segs === 3, segs + ' have segments');
-        const owe = await page.evaluate((s) => { const f = document.querySelector(s + ' .nw-owe-fill'); return f ? parseFloat(f.style.width) : 0; }, SEL);
-        assert(owe > 1 && owe < 1.2, 'owe bar ' + owe + '%');
+        // $425 of $39,521 is about 1%: no owe bar (it would be a stray dot).
+        assert(!(await page.evaluate((s) => !!document.querySelector(s + ' .nw-owe'), SEL)), 'an owe bar under 2%');
         const color = await page.evaluate((s) => getComputedStyle(document.querySelectorAll(s + ' .nw-row-val')[3]).color, SEL);
         assert(color === CORAL, 'cards row ' + color);
         const p = await page.evaluate(inspect, [SEL, 0.85]);
@@ -263,6 +263,8 @@ async function main() {
         assert(/Loans/.test(t) && /−\$45,000/.test(t) && /−\$5,904/.test(t), t);
         const color = await page.evaluate((s) => getComputedStyle(document.querySelector(s + ' .nw-hero-num')).color, SEL);
         assert(color === CORAL, 'negative net ' + color);
+        const owe = await page.evaluate((s) => { const f = document.querySelector(s + ' .nw-owe-fill'); return f ? parseFloat(f.style.width) : 0; }, SEL);
+        assert(owe === 100, 'owe bar past what you have: ' + owe + '%');
         noErrors(page);
       } finally { await page.ctx.close(); await env.setBudget(snap()); }
     });

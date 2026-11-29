@@ -15,7 +15,7 @@
  *
  * The bars: the top one is everything you have, split by kind; the thin one
  * under it is what you owe, drawn on the same scale, so its length is the
- * share of what you have that is spoken for.
+ * share of what you have that is spoken for (left out under 2%).
  *
  * The owner asked for these balances on the TV on 2026-11-29. Guest mode
  * (guest.js) blurs every dollar amount; names and the bars' shapes stay.
@@ -450,10 +450,12 @@
         seg.style.width = Math.max(0.6, v / m.have * 100) + '%';
       }
     }
-    var owe = el('div', 'nw-owe', box);
-    if (m.owe > 0) {
-      var f = el('span', 'nw-owe-fill', owe);
-      f.style.width = (m.have > 0 ? Math.max(0.6, Math.min(100, m.owe / m.have * 100)) : 100) + '%';
+    // Owing under 2% of what you have would draw a stray dot, so the owe
+    // bar shows only from there (the Cards row still says the figure).
+    var share = m.have > 0 ? m.owe / m.have * 100 : (m.owe > 0 ? 100 : 0);
+    if (share >= 2) {
+      var owe = el('div', 'nw-owe', box);
+      el('span', 'nw-owe-fill', owe).style.width = Math.min(100, share) + '%';
     }
     return box;
   }
