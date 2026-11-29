@@ -1,0 +1,279 @@
+/* Net worth tile and panel (app/widgets/networth.js). Every class starts
+   with nw-.
+
+   Same rules as budget.css: no grid, no flex gap, only opacity and transform
+   ever animate (nothing here does). Every line that can be cut has a
+   line-height of 1.25 or more. Nothing under 0.85rem on a tile or 1rem in a
+   panel. */
+
+.nw-tile,
+.nw-panel {
+  --nw-neg: #ff8a80;     /* what you owe */
+  --nw-hair: rgba(255, 255, 255, 0.12);
+  --nw-checking: #7cc4ff;
+  --nw-savings: #5fd6c4;
+  --nw-investment: #b79cff;
+  --nw-owe: #ff8a80;
+}
+
+.nw-cut {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nw-tile .is-neg, .nw-panel .is-neg { color: var(--nw-neg); }
+
+/* ---------- tile ---------- */
+
+.nw-tile {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding-top: 0.35rem;
+}
+.nw-tile.is-stale,
+.nw-pwrap.is-stale { opacity: 0.55; }
+
+.nw-hero {
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  min-width: 0;
+}
+.nw-hero-num {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  margin-right: 0.6rem;
+  font-size: 3.4rem;
+  font-weight: 300;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+}
+.tile-wn .nw-hero-num { font-size: 2.8rem; }
+.tile-h3 .nw-hero-num { font-size: 3.6rem; }
+.nw-hero-cap {
+  flex: 0 1 auto;
+  min-width: 0;
+  font-size: 1.05rem;
+  line-height: 1.3;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.nw-line {
+  flex: 0 0 auto;
+  font-size: 1.1rem;
+  line-height: 1.35;
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+/* The have bar, split by kind, and the thinner owe bar under it, one scale. */
+.nw-bars { flex: 0 0 auto; margin-top: 0.55rem; }
+.nw-bar,
+.nw-owe {
+  display: flex;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.08);
+}
+.nw-bar { height: 0.6rem; border-radius: 0.3rem; }
+.nw-owe { height: 0.3rem; margin-top: 0.25rem; border-radius: 0.15rem; background: transparent; }
+.nw-seg { display: block; height: 100%; margin-right: 0.12rem; }
+.nw-seg:last-child { margin-right: 0; }
+.nw-owe-fill { display: block; height: 100%; border-radius: 0.15rem; background: var(--nw-owe); }
+.nw-bars.is-panel { margin: 0.6rem 0 0.1rem; }
+.nw-bars.is-panel .nw-bar { height: 0.85rem; border-radius: 0.42rem; }
+.nw-bars.is-panel .nw-owe { height: 0.4rem; margin-top: 0.3rem; }
+
+.nw-seg.is-checking, .nw-dot.is-checking { background: var(--nw-checking); }
+.nw-seg.is-savings, .nw-dot.is-savings { background: var(--nw-savings); }
+.nw-seg.is-investment, .nw-dot.is-investment { background: var(--nw-investment); }
+.nw-dot.is-card { background: var(--nw-owe); }
+.nw-dot.is-loan { background: transparent; border: 0.14rem solid var(--nw-owe); }
+
+/* One row per kind. */
+.nw-rows { flex: 0 1 auto; min-height: 0; overflow: hidden; margin-top: 0.5rem; }
+.nw-row {
+  display: flex;
+  align-items: center;
+  padding: 0.18rem 0;
+  font-size: 1.05rem;
+  line-height: 1.35;
+  color: var(--text-2);
+  border-top: 0.06rem solid var(--nw-hair);
+}
+.nw-row:first-child { border-top: 0; }
+.nw-dot {
+  flex: 0 0 auto;
+  display: inline-block;
+  width: 0.6rem;
+  height: 0.6rem;
+  margin-right: 0.55rem;
+  border-radius: 50%;
+  box-sizing: border-box;
+}
+.nw-row-label { flex: 1 1 auto; min-width: 0; }
+.nw-row-val {
+  flex: 0 0 auto;
+  margin-left: 0.6rem;
+  white-space: nowrap;
+  text-align: right;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.nw-more {
+  flex: 0 0 auto;
+  font-size: 0.85rem;
+  line-height: 1.35;
+  color: var(--text-2);
+}
+
+/* ---------- strip: one line ---------- */
+
+.nw-tile.nw-strip { flex-direction: row; align-items: center; padding-top: 0; }
+.nw-strip-line {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  font-size: 1.05rem;
+  line-height: 1.4;
+}
+.nw-strip-num {
+  flex: 0 0 auto;
+  margin-right: 0.7rem;
+  font-size: 2.2rem;
+  font-weight: 300;
+  line-height: 1.25;
+  white-space: nowrap;
+  color: var(--text);
+}
+.nw-strip-rest { flex: 0 0 auto; white-space: nowrap; color: var(--text-2); }
+.nw-strip-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 1.05rem;
+  line-height: 1.4;
+  color: var(--text-2);
+}
+
+/* ---------- one column ---------- */
+
+.nw-tile.nw-solo { justify-content: center; align-items: center; text-align: center; padding-top: 0; }
+.nw-solo-num {
+  flex: 0 0 auto;
+  max-width: 100%;
+  font-size: 2.2rem;
+  font-weight: 300;
+  line-height: 1.25;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+}
+.nw-solo-cap {
+  flex: 0 0 auto;
+  max-width: 100%;
+  font-size: 0.9rem;
+  line-height: 1.3;
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+/* ---------- waiting and trouble ---------- */
+
+.nw-msg { position: relative; z-index: 1; padding-top: 0.2rem; }
+.nw-msg-head { font-size: 1.3rem; line-height: 1.3; color: var(--text); word-wrap: break-word; }
+.nw-msg-head.is-small { font-size: 1.05rem; }
+.nw-msg-line {
+  margin-top: 0.4rem;
+  max-width: 92%;
+  font-size: 0.9rem;
+  line-height: 1.4;
+  color: var(--text-2);
+  word-wrap: break-word;
+}
+.nw-mark {
+  position: absolute;
+  right: -0.4rem;
+  bottom: -0.4rem;
+  width: 5rem;
+  height: 5rem;
+  opacity: 0.06;
+  color: #fff;
+}
+.nw-mark svg { display: block; width: 100%; height: 100%; }
+.nw-mark.is-solo { position: static; width: 2rem; height: 2rem; margin: auto; opacity: 0.45; }
+.nw-mark.is-panel { width: 10rem; height: 10rem; right: 0; bottom: 0; }
+
+/* ---------- panel ---------- */
+
+.nw-panel { position: relative; padding: 0.2rem 0 0.8rem; }
+.nw-pmsg { position: relative; z-index: 1; max-width: 34rem; padding-top: 0.6rem; }
+.nw-pmsg-head { font-size: 1.5rem; line-height: 1.35; color: var(--text); word-wrap: break-word; }
+.nw-pmsg-line { margin-top: 0.7rem; font-size: 1rem; line-height: 1.45; color: var(--text-2); word-wrap: break-word; }
+.nw-psec {
+  padding: 0.5rem 0.9rem 0.55rem;
+  margin: 0.1rem 0;
+  border-radius: 0.7rem;
+  border: var(--edge) solid transparent;
+}
+.nw-psec.is-focused { background: var(--card-2); border-color: var(--focus); }
+.nw-ptop { padding-bottom: 0.8rem; }
+.nw-hero.is-panel .nw-hero-num { font-size: 3rem; }
+.nw-hero.is-panel .nw-hero-cap { font-size: 1.2rem; }
+.nw-pline { margin-top: 0.1rem; font-size: 1.2rem; line-height: 1.4; color: var(--text-2); word-wrap: break-word; }
+
+/* What you have beside What you owe; one above the other when narrow. */
+.nw-pcols { display: flex; flex-wrap: wrap; }
+.nw-pcol { flex: 1 1 18rem; min-width: 0; }
+.nw-phead {
+  display: flex;
+  align-items: baseline;
+  margin: 0.8rem 0.9rem 0.2rem;
+  font-size: 1rem;
+  line-height: 1.35;
+  color: var(--text-3);
+}
+.nw-phead-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.nw-phead-val {
+  flex: 0 0 auto;
+  margin-left: 0.6rem;
+  font-size: 1.1rem;
+  color: var(--text);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.nw-arow { display: flex; align-items: center; font-size: 1.15rem; line-height: 1.35; color: var(--text); }
+.nw-arow-words { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+.nw-arow-label { display: block; }
+.nw-arow-kind { display: block; font-size: 1rem; line-height: 1.35; color: var(--text-3); }
+.nw-pnone { margin: 0.4rem 0.9rem; font-size: 1.1rem; line-height: 1.4; color: var(--text-2); }
+.nw-pnote { margin: 1rem 0.9rem 0; font-size: 1rem; line-height: 1.45; color: var(--text-3); word-wrap: break-word; }
+.nw-pwrap.is-full .nw-hero.is-panel .nw-hero-num { font-size: 4.6rem; }
+.nw-pwrap.is-full .nw-arow { font-size: 1.35rem; }
+.nw-pwrap.is-full .nw-pline { font-size: 1.4rem; }
+
+/* Day glass: the night coral washes out on the light tile, so owed figures
+   take a deeper shade there. */
+.theme-day.is-glass .tile:not(.is-lifted) .nw-tile { --nw-neg: #b3261e; }
+
+.css-end { top: 0; }

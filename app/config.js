@@ -163,7 +163,7 @@ var HUB_CONFIG = {
       { widget: 'entertainment', x: 6, y: 3, w: 3, h: 3 }
     ] },
     { id: 'budget', name: 'Budget', layout: [
-      { widget: 'budget-room',   x: 0, y: 0, w: 4, h: 3 },
+      { widget: 'networth',      x: 0, y: 0, w: 4, h: 3 },
       { widget: 'spending',      x: 4, y: 0, w: 8, h: 3 },
       { widget: 'budget-lab',    x: 0, y: 3, w: 4, h: 3 },
       { widget: 'budget-card',   x: 4, y: 3, w: 4, h: 3 },
