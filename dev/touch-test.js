@@ -365,6 +365,10 @@ async function main() {
       assert(await page.evaluate(() => window.HUB_TOUCH.device()) === 'tablet', 'tablet at 1024x768');
       assert(!page.errors.length, page.errors.join('; '));
       await page.ctx.close();
+      // A short computer window (no touch) is not a phone.
+      const low = await open({ viewport: { width: 900, height: 450 } }, '/app/touch.html', 'en');
+      assert(await low.evaluate(() => window.HUB_TOUCH.device()) === 'tablet', 'a short window without touch');
+      await low.ctx.close();
     });
 
     await check('?as= overrides the width: ?as=phone on a tablet, ?as=tablet and ?as=tv on a phone', async () => {

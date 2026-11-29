@@ -582,7 +582,7 @@
 
 /* The phone held sideways (app/touch.js keeps it a phone): the wall takes
  * the left, its name and controls sit beside it, the cards run three across. */
-@media (orientation: landscape) and (max-height: 499px) {
+@media (orientation: landscape) and (max-height: 499px) and (min-width: 640px) {
   .is-phone .mt-root > .mt-hero { float: left; width: 62%; }
   .is-phone .mt-root > .mt-cap, .is-phone .mt-root > .mt-ctls { margin-left: 64.5%; }
   .is-phone .mt-root > .mt-cap { padding-top: 0.1rem; }
