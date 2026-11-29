@@ -1141,25 +1141,6 @@ const COMMANDS = {
       return { message: hubctl.moodsTuneText(r), data: { id: r.id, tune: r.tune, args: r.args } };
     }
   },
-  'moods.halo': {
-    args: { guitar: [V.text(40), false], drum: [V.text(40), false], mic: [V.text(40), false], all: [V.text(40), false], reset: [V.bool(), false], dry: [V.bool(), false] },
-    run: async (a, ctx) => {
-      const body = {};
-      ['guitar', 'drum', 'mic', 'all', 'reset', 'dry'].forEach((k) => { if (a[k] !== undefined) body[k] = a[k]; });
-      const r = await ctx.call('POST', '/api/moods/halo', body);
-      const out = { message: hubctl.moodsHaloText(r), data: r.dry ? { dry: true, halos: r.halos, plan: r.plan } : { result: r.result, halos: r.halos, applied: !!r.applied, now: r.now } };
-      if (r.started) out.data.started = r.started;
-      if (r.result === 'partial' || (r.dry && r.ok === false)) out.ok = false;
-      return out;
-    }
-  },
-  'moods.halos': {
-    args: {},
-    run: async (a, ctx) => {
-      const r = await ctx.call('GET', '/api/moods');
-      return { message: lines(hubctl.moodsHaloLines(r)), data: { halos: r.halos || {}, designs: r.haloDesigns || [] } };
-    }
-  },
   'moods.wall': {
     // The Pi-only fix of the wall map (zones, sides, menorah, power); null removes it.
     args: { override: [V.object(), true, true] },

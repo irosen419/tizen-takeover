@@ -109,12 +109,6 @@ function fakePi(opts) {
     if (st.mode === 'wall') return { status: 502, body: { ok: false, error: 'the wall did not answer' } };
     if (st.mode === 'failed') return { status: 200, body: { ok: true, result: 'failed' } };
     const n = res.now || {};
-    if (body.halo) {
-      res.halos = Object.assign({}, res.halos);
-      Object.keys(body.halo).forEach((k) => { if (body.halo[k] === 'mood') delete res.halos[k]; else res.halos[k] = body.halo[k]; });
-      setTimeout(bump, 150);
-      return { status: 200, body: { ok: true, result: 'ok', applied: !!n.id && n.id !== 'off' } };
-    }
     if (body.off) res.now = { id: 'off', bri: null, path: null, approx: [], night: null, pair: n.pair !== false, govee: 'set', stale: false, at: 0 };
     else if (body.id && body.id !== n.id) {
       const m = res.moods.filter((x) => x.id === body.id)[0];
@@ -243,7 +237,7 @@ async function goCard(page, id) {
       if (f === t) return 'done';
       const k = f ? f.getAttribute('data-key') || '' : '';
       if (k === 'ctl:pair') return 'ArrowRight';
-      if (k === 'ctl:night' || k === 'ctl:halo') return 'ArrowUp';
+      if (k === 'ctl:night') return 'ArrowUp';
       if (/^ctl:/.test(k)) return 'ArrowDown';
       if (!f || !f.getAttribute('data-row')) return 'ArrowDown';
       if (f.getAttribute('data-row') !== t.getAttribute('data-row')) return t.getAttribute('data-row') === 'vases' ? 'ArrowDown' : 'ArrowUp';
@@ -489,41 +483,6 @@ async function startRealPi(o) {
     });
     await page.ctx.close();
 
-    await check('halos: one row, OK picks the painting, Right sends one { halo } message and the Pi\'s push confirms; Left wraps to the last design; "all three" sets every painting', async () => {
-      const p = await open({ fake: { now: { id: 'christmas', bri: 60 } } });
-      await H.openPanel(p, 'moods');
-      const row = () => p.evaluate(() => { const r = document.querySelector('#panel .md-ctl-halo'); return r ? { label: r.querySelector('.md-ctl-label').textContent, value: r.querySelector('.md-halo-value').textContent } : null; });
-      let r = await row();
-      assert(r && r.label === 'Halo: guitar' && r.value === 'Mood’s own', JSON.stringify(r));
-      await leftToControls(p);
-      for (let i = 0; i < 6 && (await panelInfo(p)).focus !== 'ctl:halo'; i++) await H.key(p, 'ArrowDown');
-      assert((await panelInfo(p)).focus === 'ctl:halo', 'focus ' + (await panelInfo(p)).focus);
-      await H.key(p, 'ArrowRight');
-      assert((await row()).value === 'Dark', 'shown at once');
-      await H.until(() => p.fake.posts.length > 0, 3000, 'nothing sent');
-      assert(JSON.stringify(p.fake.posts[0]) === JSON.stringify({ halo: { guitar: 'dark' } }), JSON.stringify(p.fake.posts));
-      await H.until(async () => (await row()).value === 'Dark' && !(await p.evaluate(() => window.HUB_MOODS_DEBUG().pending)), 3000, 'push did not keep it');
-      await H.key(p, 'Enter');
-      r = await row();
-      assert(r.label === 'Halo: drums' && r.value === 'Mood’s own', JSON.stringify(r));
-      await H.key(p, 'ArrowLeft');
-      r = await row();
-      assert(r.value !== 'Mood’s own' && r.value !== 'Dark', 'Left from the mood\'s own wraps to the last design: ' + r.value);
-      await H.key(p, 'Enter');
-      await H.key(p, 'Enter');
-      r = await row();
-      assert(r.label === 'Halo: all three' && r.value === 'Mixed', JSON.stringify(r));
-      await H.key(p, 'ArrowRight');
-      r = await row();
-      assert(r.value === 'Mood’s own', 'Right from Mixed goes to the first choice: ' + r.value);
-      await H.until(() => p.fake.posts.length > 1, 3000, 'second message not sent');
-      const last = p.fake.posts[p.fake.posts.length - 1];
-      assert(last.halo && Object.keys(last.halo).sort().join() === 'drum,guitar,mic' && !last.id, JSON.stringify(last));
-      const errs = H.errorsOf(p, true);
-      assert(!errs.length, errs.join(' | '));
-      await p.ctx.close();
-    });
-
     await check('Menorah: the night stepper, Right sends the next night, the candles follow', async () => {
       const p = await open({ fake: { now: { id: 'menorah', bri: 80, night: 3 } } });
       await H.openPanel(p, 'moods');
@@ -691,7 +650,6 @@ async function startRealPi(o) {
       const bad = real.moods.filter((m, i) => JSON.stringify(m) !== JSON.stringify(sample.moods[i])).map((m) => m.id);
       assert(sample.moods.length === real.moods.length && !bad.length, 'moods differ: ' + bad.join(', ') + ' (rebuild the sample from the controller)');
       assert(JSON.stringify(sample.wall) === JSON.stringify(real.wall), 'the wall differs from pi/moods/wall.json');
-      assert(JSON.stringify(sample.haloDesigns) === JSON.stringify(real.haloDesigns) && JSON.stringify(sample.halos) === '{}', 'the halo designs differ (rebuild the sample from the controller)');
     });
 
     env.wall = await require('./mock-wall').start();
@@ -798,7 +756,7 @@ async function startRealPi(o) {
       let q = await panelInfo(rp);
       assert(q.night && q.candles === 8, JSON.stringify(q));
       await leftToControls(rp);
-      for (let i = 0; i < 6 && (await panelInfo(rp)).focus !== 'ctl:night'; i++) await H.key(rp, (await panelInfo(rp)).focus === 'ctl:halo' ? 'ArrowUp' : 'ArrowDown');
+      await H.key(rp, 'ArrowDown', 2);
       q = await panelInfo(rp);
       assert(q.focus === 'ctl:night', 'focus ' + q.focus);
       rp.sent.length = 0;
