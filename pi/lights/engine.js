@@ -33,6 +33,13 @@
  * see ha.js); LIGHTS_DELAY_MS 0-1000 (default 0: lights wait this long, to
  * line up with the Bluetooth speaker); LIGHTS_WATCH full|color|power|off.
  *
+ * Wall sync (wledsync.js, setting wall, ./hub lights wall on|off, off by
+ * default): while on, the engine listens even with the lamp and bars off and
+ * sends the plant wall WLED audio sync packets, so the wall's own sound moods
+ * follow the Pi's music instead of the board's mic. Sent only while there is
+ * sound, to the board in WLED_URL (or WLED_SYNC_TO=multicast: 239.0.0.1),
+ * port 11988 (WLED_SYNC_PORT), after LIGHTS_DELAY_MS like the lights.
+ *
  *   node pi/lights/engine.js            run (what the unit does)
  *   node pi/lights/engine.js --check    say what is set up, then exit
  *
@@ -53,6 +60,8 @@ const settingsLib = require('./settings');
 const haLib = require('./ha');
 const looksLib = require('./looks');
 const cloudLib = require('./govee-cloud');
+const wledsync = require('./wledsync');
+const dns = require('dns');
 
 const ENV_FILE = path.join(__dirname, '..', '.env');
 const HUB_EVERY_MS = 1000;
@@ -88,7 +97,7 @@ function readEnv(file) {
 function pickEnv(e) {
   const out = {};
   ['HUB_TOKEN', 'HUB_PORT', 'GOVEE_LAMP_IP', 'GOVEE_BARS_IP', 'HA_TOKEN', 'HA_URL', 'LIGHTS_HA_LAMP', 'LIGHTS_HA_BARS',
-    'SOUNDLIGHTS_HA_LAMP', 'LIGHTS_DELAY_MS', 'LIGHTS_WATCH'].forEach((k) => { if (e[k]) out[k] = e[k]; });
+    'SOUNDLIGHTS_HA_LAMP', 'LIGHTS_DELAY_MS', 'LIGHTS_WATCH', 'WLED_URL', 'WLED_SYNC_TO', 'WLED_SYNC_PORT'].forEach((k) => { if (e[k]) out[k] = e[k]; });
   return out;
 }
 
@@ -127,6 +136,7 @@ function createWavSkip() {
  *   o.log(line)
  *   o.capture  { start(onData), stop() }  raw s16 PCM chunks
  *   o.delayMs                    0-1000
+ *   o.wall  { send(buffer) }     the plant wall's audio sync (leave out: not set up)
  */
 const OFF_EVENTS = ['quiet', 'gave-way', 'no-lights'];
 
@@ -168,6 +178,15 @@ function createEngine(o) {
   let restoringNow = false;              // a put-back (or a preset after music) is on its way
   const cloud = o.cloud || { configured: false, fire: async () => false, snapshotNames: async () => ({}) };
   let snapshotNames = {};                // per light: the Govee app snapshots it has (names)
+  const wallOut = o.wall && typeof o.wall.send === 'function' ? o.wall : null;
+  const wall = wallOut ? wledsync.createSender({
+    rate: look.RATE, block: look.BLOCK, now: now,
+    send: (buf) => { if (o.delayMs > 0) setTimeout(() => { if (wallOn()) wallOut.send(buf); }, o.delayMs); else wallOut.send(buf); },
+    sendNow: (buf) => wallOut.send(buf)
+  }) : null;
+  let shutDown = false;                  // shutdown() ran: nothing more goes to the wall
+  const wallOn = () => !!(wall && settings.wall && !shutDown);
+  const listening = () => session.isOn() || wallOn();
 
   // An off the engine decided itself (quiet, gave way) that the hub has not
   // confirmed yet: until it has, an "on" in the settings is stale.
@@ -188,14 +207,35 @@ function createEngine(o) {
       ha: ha.configured,
       look: looking ? looking.def.id : '',
       snapshots: snapshotNames,
+      wall: wallState(),
       events: events.slice()
     };
+  }
+
+  // off | nowhere (on, but no WLED_URL) | deaf (cannot hear) | waiting | sending
+  function wallState() {
+    const st = !settings.wall ? 'off' : !wall ? 'nowhere' : captureState === 'down' ? 'deaf' : wall.sending() ? 'sending' : 'waiting';
+    return { state: st, sent: wall ? wall.sent() : 0 };
+  }
+
+  // Listen while music lights or wall sync need the sound; else stop.
+  function syncWall(prevWall) {
+    if (settings.wall !== prevWall && wall) log('music lights: wall sync ' + (settings.wall ? 'on' : 'off'));
+    else if (settings.wall !== prevWall && settings.wall) log('music lights: wall sync on, but the plant wall is not set up (WLED_URL)');
+    if (wall && prevWall && !settings.wall) wall.hush();
+    if (wallOn()) startCapture();
+    else if (!session.isOn()) stopCapture();
   }
 
   // The hub's answer to a report: settings and the song's tempo.
   // sentEvents: how many events that report carried (the hub has them now).
   function applyHub(reply, sentEvents) {
     if (!reply || !reply.settings) return;
+    const prevWall = settings.wall;
+    try { applySettings(reply, sentEvents); } finally { syncWall(prevWall); }
+  }
+
+  function applySettings(reply, sentEvents) {
     events = events.slice(sentEvents || 0);
     const s = settingsLib.clean(reply.settings);
     lookDef = s.look && reply.look && reply.look.id === s.look ? reply.look : null;
@@ -292,6 +332,7 @@ function createEngine(o) {
       if (chunk === null) {
         if (captureState !== 'down') log('music lights: listening stopped; trying again every 30 s');
         captureState = 'down';
+        if (wall) wall.hush();
         return;
       }
       if (captureState === 'down') log('music lights: listening again');
@@ -325,7 +366,9 @@ function createEngine(o) {
   function block(samples) {
     lastBlockAt = now();
     const due = lk.block(samples);
-    if (lk.features().sound) soundInFrame = true;
+    const sound = lk.features().sound;
+    if (sound) soundInFrame = true;
+    if (wallOn()) wall.block(samples, sound);
     if (due) frame();
   }
 
@@ -338,7 +381,7 @@ function createEngine(o) {
   }
 
   function frame() {
-    if (!session.isOn()) return;
+    if (!session.isOn()) { soundInFrame = false; return; }
     const r = session.tick(now(), soundInFrame);
     soundInFrame = false;
     lastFrame = r;
@@ -378,7 +421,7 @@ function createEngine(o) {
   // Stop sending and put these lights back (after the start's snapshots, if
   // they are still coming). withLook: when a preset is on, paint it instead.
   function finish(putBack, withLook) {
-    stopCapture();
+    if (!wallOn()) stopCapture();
     restoringNow = true;
     restoring = snapping.then(() => {
       if (withLook && lookDef && settings.look === lookDef.id && !session.isOn()) {
@@ -556,9 +599,13 @@ function createEngine(o) {
   // Stop now (shutting down): put everything back, no fade.
   function shutdown() {
     gen++;
+    shutDown = true;
+    if (wall) wall.hush();
     if (!session.isOn()) { stopCapture(); return restoring; }
     session.drop();
-    return finish(restoreKeys);
+    const done = finish(restoreKeys);
+    stopCapture();
+    return done;
   }
 
   return {
@@ -578,8 +625,9 @@ function createEngine(o) {
     settings: () => settings,
     settled: () => Promise.all([snapping, restoring]),
     captureFailed: () => { capturing = false; captureState = 'down'; },
-    wantsCapture: () => session.isOn() && !capturing,
-    restartCapture: () => { if (session.isOn()) startCapture(); }
+    wantsCapture: () => listening() && !capturing,
+    restartCapture: () => { if (listening()) startCapture(); },
+    wallState: wallState
   };
 }
 
@@ -630,6 +678,46 @@ function pwCapture(log) {
   };
 }
 
+/*
+ * The plant wall's audio sync socket. Finds the board's address from
+ * WLED_URL (again every 10 minutes, as .local names can move) and only ever
+ * sends to a home network address or WLED's multicast group. Never logs the
+ * address. Returns { send, close, problem }.
+ */
+function wallSocket(env, log) {
+  const target = wledsync.targetFromEnv(env);
+  const p = wledsync.portFromEnv(env);
+  if (target.problem || p.problem) return { problem: target.problem || p.problem };
+  const port = p.port;
+  const sock = dgram.createSocket('udp4');
+  sock.on('error', () => { /* the board is away; nothing to do */ });
+  let ip = '';
+  let said = '';
+  const tell = (line) => { if (line !== said) { said = line; log(line); } };
+  const resolve = () => {
+    if (target.multicast) { ip = target.host; return; }
+    dns.lookup(target.host, { family: 4 }, (err, addr) => {
+      if (err || !wledsync.isLanAddress(addr)) {
+        ip = '';
+        tell(err ? 'music lights: wall sync cannot find the plant wall (WLED_URL)' : 'music lights: wall sync refused, WLED_URL is not a home network address');
+        return;
+      }
+      ip = addr;
+      tell('music lights: wall sync knows where the plant wall is');
+    });
+  };
+  sock.bind(0, () => {
+    if (target.multicast) { try { sock.setMulticastTTL(1); } catch (e) { /* stays on this network anyway */ } }
+  });
+  resolve();
+  const timer = target.multicast ? null : setInterval(resolve, 10 * 60 * 1000);
+  return {
+    problem: '',
+    send: (buf) => { if (!ip) return; try { sock.send(buf, port, ip); } catch (e) { /* never let a send stop the lights */ } },
+    close: () => { if (timer) clearInterval(timer); try { sock.close(); } catch (e) { /* closed */ } }
+  };
+}
+
 function check(env) {
   const addr = govee.addressesFromEnv(env);
   const haCfg = haLib.configFromEnv(env, govee.LIGHTS);
@@ -642,6 +730,10 @@ function check(env) {
   lines.push('Home Assistant: ' + (haCfg.configured ? 'token set' : 'no HA_TOKEN: lights are switched off at the end instead of put back'));
   lines.push('Hub token: ' + (env.HUB_TOKEN ? 'set' : 'missing (run ./hub token)'));
   lines.push('Delay: ' + delayFromEnv(env) + ' ms; noticing changes: ' + haCfg.watch);
+  const wt = wledsync.targetFromEnv(env);
+  const wp = wledsync.portFromEnv(env);
+  const wprob = wt.problem || wp.problem;
+  lines.push('Wall sync: ' + (wprob ? 'not set up (' + wprob + ')' : (wt.multicast ? 'sends to WLED\'s multicast group' : 'sends to the plant wall in WLED_URL') + ', port ' + wp.port));
   lines.push('Govee snapshots: ' + (String(env.GOVEE_API_KEY || '').trim() ? 'GOVEE_API_KEY set' : 'no GOVEE_API_KEY (presets that fire Govee app snapshots will not work)'));
   return lines;
 }
@@ -657,7 +749,9 @@ function main(argv) {
   const ha = haLib.createHa(haLib.configFromEnv(env, govee.LIGHTS));
   const capture = pwCapture(log);
   const cloud = cloudLib.createCloud({ key: env.GOVEE_API_KEY, log: log });
+  const wallSock = wallSocket(env, log);
   const engine = createEngine({
+    wall: wallSock.problem ? null : wallSock,
     addresses: addresses,
     send: (k, buf) => sock.send(buf, govee.PORT, addresses[k]),
     ha: ha, log: log, capture: capture, delayMs: delayFromEnv(env), cloud: cloud
@@ -705,7 +799,7 @@ function main(argv) {
     stopping = true;
     timers.forEach(clearInterval);
     const t = setTimeout(() => process.exit(code), 5000);
-    engine.shutdown().catch(() => {}).then(() => { clearTimeout(t); sock.close(); log('music lights: engine stopped'); process.exit(code); });
+    engine.shutdown().catch(() => {}).then(() => { clearTimeout(t); sock.close(); if (wallSock.close) wallSock.close(); log('music lights: engine stopped'); process.exit(code); });
   };
   process.on('SIGTERM', () => stop(0));
   process.on('SIGINT', () => stop(0));

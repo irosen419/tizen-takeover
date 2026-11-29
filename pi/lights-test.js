@@ -966,7 +966,8 @@ async function main() {
     assert.deepStrictEqual(lines, [
       'Music lights: on, quiet, holding a calm glow (Warm drift, Groove: Vibrancy medium, Beat medium).',
       'Engine: running, drives the lamp and the light bars.',
-      'Turns itself off after 15 quiet minutes and puts the lights back.'
+      'Turns itself off after 15 quiet minutes and puts the lights back.',
+      'Wall sync: off (the plant wall listens with its own mic).'
     ]);
     const off = await api('POST', '/api/lights', { on: false });
     assert.strictEqual(hubctl.lightsChangeText(off, { on: false }), 'Music lights off (Warm drift, Groove: Vibrancy medium, Beat medium).');

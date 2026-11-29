@@ -81,6 +81,7 @@
  *   ./hub lights forget <id>         forget a saved preset
  *   ./hub lights add <file.json|->   save a whole preset (pi/lights/looks.js shape; Govee snapshots too)
  *   ./hub lights snapshots           the Snapshots saved in the Govee app, per light
+ *   ./hub lights wall on|off         wall sync: the plant wall's sound moods follow the Pi's music
  *   ./hub guest-pin status           is a Guest mode PIN set (never the PIN itself)
  *   ./hub guest-pin reset            forget it; the TV asks for a new PIN next time
  *   ./hub photos status              the photo album: how many photos, the last sync from the wall calendar
@@ -1698,7 +1699,26 @@ function lightsStatusLines(st) {
   }
   out.push(lightsQuietText(s.quietMin));
   if (s.look) out.push('Preset: ' + lightsLookName(st, s.look) + (s.on ? ' (paused while music lights run; back when they stop).' : '.'));
+  out.push(lightsWallText(st));
   return out;
+}
+
+const WALL_WORDS = {
+  sending: 'sending the music to the plant wall',
+  waiting: 'waiting for music',
+  deaf: 'cannot hear the Pi\'s sound right now',
+  nowhere: 'but the plant wall is not set up (WLED_URL in pi/.env)',
+  off: 'waiting for the engine'
+};
+
+// "Wall sync: on, sending the music to the plant wall." (status line)
+function lightsWallText(st) {
+  const s = st.settings;
+  const e = st.engine || {};
+  if (!s.wall) return 'Wall sync: off (the plant wall listens with its own mic).';
+  if (!e.running) return 'Wall sync: on, but the engine is not running.';
+  const w = e.wall || {};
+  return 'Wall sync: on, ' + (WALL_WORDS[w.state] || WALL_WORDS.off) + '.';
 }
 
 function lightsLookName(st, id) {
@@ -1760,6 +1780,11 @@ function lightsSavedText(r) {
 function lightsChangeText(st, body) {
   const s = st.settings;
   const e = st.engine || {};
+  if (body && body.wall !== undefined && Object.keys(body).length === 1) {
+    if (!s.wall) return 'Wall sync off: the plant wall listens with its own mic again (if WLED is set to receive, its sound moods stay still until it is set back).';
+    return 'Wall sync on: the plant wall\'s sound moods follow the Pi\'s music (WLED must be set to receive audio sync).' +
+      (e.running ? '' : ' The engine is not running, so nothing is sent yet.');
+  }
   let t = 'Music lights ' + (s.on ? 'on' : 'off') + ' (' + lightsDialsText(st) + ').';
   if (s.on && !e.running) t += ' The engine is not running, so nothing moves yet.';
   // A dial change while off is saved, but nothing lights up: say so.
@@ -1782,7 +1807,7 @@ async function lightsCommand(args) {
   const sub = (args[0] || 'status').toLowerCase();
   const use = 'Use one of: lights status, lights on, lights off, lights chill|groove|party, ' +
     'lights set --palette <id> --vibrancy low|medium|high --beat low|medium|high --quiet <minutes>|never, lights palettes, ' +
-    'lights presets, lights preset <id>|off, lights save "Name", lights add <file.json|->, lights forget <id>, lights snapshots.';
+    'lights presets, lights preset <id>|off, lights save "Name", lights add <file.json|->, lights forget <id>, lights snapshots, lights wall on|off.';
   const change = async (body) => say(lightsChangeText(await call('POST', '/api/lights', body), body));
   if (sub === 'status') { lightsStatusLines(await call('GET', '/api/lights')).forEach(say); return; }
   if (sub === 'palettes') { lightsPaletteLines(await call('GET', '/api/lights')).forEach(say); return; }
@@ -1809,6 +1834,11 @@ async function lightsCommand(args) {
     if (!id) stop('Say which saved preset: ./hub lights forget my-pink-evening');
     await call('POST', '/api/lights/looks', { forget: id });
     return say('Forgot the preset ' + id + '.');
+  }
+  if (sub === 'wall') {
+    const v = String(args[1] || '').toLowerCase();
+    if (v !== 'on' && v !== 'off') { lightsStatusLines(await call('GET', '/api/lights')).slice(-1).forEach(say); return; }
+    return change({ wall: v === 'on' });
   }
   if (sub === 'on') return change({ on: true });
   if (sub === 'off') return change({ on: false });
@@ -1922,6 +1952,7 @@ const HELP = [
   '  ./hub lights palettes      the palettes, with ids',
   '  ./hub lights presets       the lamp and bars presets; ./hub lights preset magenta-dusk sets one (off: none)',
   '  ./hub lights save "Pink"   save what the lamp and bars show now as a preset (./hub lights forget my-pink)',
+  '  ./hub lights wall on       the plant wall\'s sound moods follow the Pi\'s music, not the board\'s mic (off: wall off)',
   '  ./hub guest-pin status     is a Guest mode PIN set (the TV asks for it to turn Guest mode on or off)',
   '  ./hub guest-pin reset      forget the PIN; the TV asks you to create a new one next time',
   '  ./hub photos status        the photo album: how many photos, and the last sync from the wall calendar',
