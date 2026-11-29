@@ -1175,12 +1175,13 @@ const COMMANDS = {
         if (v === 'never') return 0;
         return V.int(0, lightSettings.MAX_QUIET_MIN)(name, v);
       }, false],
-      on: [V.bool(), false]
+      on: [V.bool(), false],
+      wall: [V.bool(), false]
     },
-    check: (a) => { if (!Object.keys(a).length) throw argError('say what to set: palette, vibrancy, beat, preset, quiet or on'); },
+    check: (a) => { if (!Object.keys(a).length) throw argError('say what to set: palette, vibrancy, beat, preset, quiet, on or wall'); },
     run: lightsChange((a) => {
       const body = {};
-      ['palette', 'vibrancy', 'beat', 'preset', 'on'].forEach((k) => { if (a[k] !== undefined) body[k] = a[k]; });
+      ['palette', 'vibrancy', 'beat', 'preset', 'on', 'wall'].forEach((k) => { if (a[k] !== undefined) body[k] = a[k]; });
       if (a.quiet !== undefined) body.quietMin = a.quiet;
       return body;
     })
