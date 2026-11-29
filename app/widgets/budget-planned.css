@@ -100,7 +100,6 @@
 }
 .bp-dtext { flex: 0 1 auto; min-width: 0; font-size: 1.9rem; line-height: 1.35; color: var(--text); word-wrap: break-word; }
 
-.bp-label-big { margin-top: 0.3rem; font-size: 2rem; line-height: 1.35; color: var(--text); word-wrap: break-word; }
 .bp-note { margin: 0.2rem 0 0.4rem; color: var(--bu-ok); }
 .bp-shopnote { margin: -0.2rem 0 0.2rem; }
 
