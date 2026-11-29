@@ -1089,6 +1089,14 @@ const COMMANDS = {
       return out;
     }
   },
+  // Wall off ({ wall: "off" }: WLED off) and Wall sections ({ wall: "sections" }: its preset).
+  'moods.look': {
+    args: { wall: [V.oneOf(['off', 'sections']), true], dry: [V.bool(), false] },
+    run: async (a, ctx) => {
+      const r = await ctx.call('POST', '/api/moods/look', a.dry ? { wall: a.wall, dry: true } : { wall: a.wall });
+      return { message: hubctl.moodsLookText(r), data: r.dry ? { dry: true, plan: r.plan } : { result: r.result, wall: r.wall, now: r.now } };
+    }
+  },
   'moods.bri': {
     args: { pct: [V.int(10, 100), true], id: [V.text(40), false] },
     run: async (a, ctx) => {

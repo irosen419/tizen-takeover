@@ -311,8 +311,15 @@
      * Key 'moods.<name>'; the English is in the widget (T). Mood names and
      * descriptions come from the Pi with their own Spanish (es, descEs). */
     'moods.title': 'Ambientes de la pared',
-    'moods.off': 'Apagado',
-    'moods.offDesc': 'La pared vuelve a como estaba.',
+    'moods.off': 'Quitar ambiente',
+    'moods.offDesc': 'El ambiente termina y la pared vuelve a como estaba.',
+    'moods.offNone': 'Sin ambiente',
+    'moods.offNothing': 'No había ningún ambiente',
+    'moods.wallOff': 'Apagar la pared',
+    'moods.wallOffDesc': 'Se apagan todas las luces de la pared.',
+    'moods.wallOffDone': 'La pared está apagada',
+    'moods.wallSections': 'Secciones de la pared',
+    'moods.wallSectionsDesc': 'Cada parte de la pared con su propio color, sin movimiento.',
     'moods.offNow': 'Apagado ahora',
     'moods.offShort': 'Apagado',
     'moods.offDone': 'La pared volvió a como estaba',

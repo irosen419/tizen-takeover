@@ -41,8 +41,9 @@
       { "id": 1, "start": 50, "stop": 112 },
       { "id": 2, "start": 112, "stop": 162 }
     ],
-    "protectedPresets": [1, 2],
+    "protectedPresets": [1, 2, 3],
     "restorePreset": 2,
+    "sectionsPreset": 3,
     "maxSegments": 32
   },
   "power": { "limiterMa": 1000, "budgetMa": 800, "baseMa": 264, "ledMa": 55, "flashMa": 250 },

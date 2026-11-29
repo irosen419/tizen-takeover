@@ -393,7 +393,8 @@ After changing `.env`, restart the hub (`hubrestart`).
 **Commands.**
 - `./hub moods`: what is on, in one line (`./hub ambiance` works too). `./hub moods list`: the ids.
 - `./hub moods set christmas --bri 60`: a mood (`--no-pair` leaves the lamp and bars alone, `--night 3` for Menorah, `--dry-run` sends nothing and prints exactly what would be sent).
-- `./hub moods off`: the wall back to how it was before the first mood.
+- `./hub moods off` (Mood off): the wall back to how it was before the first mood.
+- `./hub moods walloff` (Wall off): every bulb off (`{ on: false }`), whatever runs stops; nothing is put back, so a later mood's Off returns to off. `./hub moods sections` (Wall sections): loads WLED preset 3, "Wall sections" (saved on the wall 2026-11-29: each part in its own colour, bulbs 1-6 and 113-118 dark), set in `moods/wall.json` as `live.sectionsPreset`. The TV, the phone and Home Assistant have both as cards or buttons (`{ wall: "off" | "sections" }`); `/api/moods/now` says `wall: "off"` or `"sections"` while no mood is on.
 - `./hub moods bri 40`: brightness (10 to 100) of the mood on now (with nothing on, Warm glow comes on at that brightness). `./hub moods night 3`: Hanukkah night (1 to 8) of the Menorah mood on now (refused when none is on). `./hub moods event thunder 2`: a thunder cue (only Rainforest storm has one: a few bulbs dim behind a painting, or the drum frame in the effects form); automatic thunder then pauses 5 minutes.
 - `./hub moods probe`: reads the wall's effects, palettes, power limit, bulb current, colour gamma, segments and "receive realtime", changes nothing, and lists mismatches with the catalog.
 - `./hub moods tune rainforest --cycle 65.5 --spans 1` (`--gamma off`, `--clear`): the Pi-drawn drift, used the next time the mood is set.

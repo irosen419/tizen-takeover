@@ -4,7 +4,7 @@
  * answers the calls Moods makes, and records every one:
  *
  *   GET  /json/state      the state (on, bri, transition, ps, seg)
- *   POST /json/state      a change: on, bri, ps (preset 1 or 2 puts the live
+ *   POST /json/state      a change: on, bri, ps (preset 1, 2 or 3 puts the live
  *                         segments back), seg entries merged by id ({ id, stop: 0 }
  *                         deletes one); answers { success: true }
  *   GET  /json/effects    effect names (index = id), from pi/moods/moods.json's fx table
@@ -24,7 +24,7 @@
  *   w.effects(fn)         change the effect list: fn(names) returns the new list
  *                         (move an id, drop the mic effects)
  *   w.set(fields)         change the state behind the hub's back ({ on, bri })
- *   w.presetLag(ms)       like a real WLED: a POST that selects preset 1 or 2 answers
+ *   w.presetLag(ms)       like a real WLED: a POST that selects preset 1, 2 or 3 answers
  *                         at once, and the preset lands ms later, bringing its own
  *                         on and bri (state.ps changes only then). 0 (the default):
  *                         at once, keeping the brightness
@@ -78,7 +78,7 @@ function start(opts) {
   }
 
   function apply(b) {
-    if (Number.isInteger(b.ps) && (b.ps === 1 || b.ps === 2) && lag > 0) {
+    if (Number.isInteger(b.ps) && (b.ps >= 1 && b.ps <= 3) && lag > 0) {
       // The preset lands later, with its own on and bri, over whatever came meanwhile.
       const ps = b.ps;
       const t = setTimeout(() => { lagTimers.delete(t); state = liveState(); state.ps = ps; }, lag);
@@ -86,10 +86,11 @@ function start(opts) {
       b = Object.assign({}, b);
       delete b.on;
       delete b.ps;
-    } else if (Number.isInteger(b.ps) && (b.ps === 1 || b.ps === 2)) {
+    } else if (Number.isInteger(b.ps) && (b.ps >= 1 && b.ps <= 3)) {
       const keepBri = state.bri;
       state = liveState();
       state.bri = keepBri;
+      state.ps = b.ps;
     }
     if (typeof b.on === 'boolean') state.on = b.on;
     if (Number.isInteger(b.bri)) state.bri = b.bri;

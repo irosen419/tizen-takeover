@@ -686,8 +686,8 @@ async function startRealPi(o) {
       await H.openPanel(rp, 'moods');
       const ids = await rp.evaluate(() => [].map.call(document.querySelectorAll('#panel .md-card'), (c) => c.getAttribute('data-mood')));
       const real = realResource().moods.map((m) => m.id);
-      assert(ids[0] === 'off' && ids.length === 40, ids.join());
-      assert(same(ids.slice(1).sort(), real.slice().sort()), 'rail ' + ids.join());
+      assert(same(ids.slice(0, 3), ['off', 'wall:off', 'wall:sections']) && ids.length === 42, ids.join());
+      assert(same(ids.slice(3).sort(), real.slice().sort()), 'rail ' + ids.join());
       const hero = await rp.evaluate(() => document.querySelectorAll('#panel .md-hero [data-led]').length);
       assert(hero === 162, hero + ' bulbs in the hero');
       // The real resource tags "Pi-drawn" only where an engine can draw the mood.
@@ -841,6 +841,42 @@ async function startRealPi(o) {
       assert((await env.real.api('GET', '/api/moods')).body.state === 'ok', 'still "error"');
       const errs = H.errorsOf(rp, true);
       assert(!errs.length, errs.join(' | '));
+    });
+    await check('real Pi: Wall off sends { wall: off } and the wall gets only { on: false }; Wall sections loads preset 3; Mood off with nothing on sends nothing to the wall', async () => {
+      let mark = wallPosts().length;
+      // From whatever the checks before left on.
+      rp.sent.length = 0;
+      await goCard(rp, 'wall:off');
+      await H.key(rp, 'Enter');
+      await confirmed(rp, 'wall:off', mark);
+      assert(same(rp.sent, [{ wall: 'off' }]), JSON.stringify(rp.sent));
+      assert(same(wallPosts().slice(mark), [{ on: false }]), JSON.stringify(wallPosts().slice(mark)));
+      let q = await panelInfo(rp);
+      assert(same(q.active, ['wall:off']), JSON.stringify(q.active));
+      rp.sent.length = 0;
+      mark = wallPosts().length;
+      await goCard(rp, 'wall:sections');
+      await H.key(rp, 'Enter');
+      await confirmed(rp, 'wall:sections', mark);
+      assert(same(rp.sent, [{ wall: 'sections' }]), JSON.stringify(rp.sent));
+      assert(same(wallPosts().slice(mark), [{ on: true, ps: 3 }]), JSON.stringify(wallPosts().slice(mark)));
+      const lit = await rp.evaluate(() => document.querySelectorAll('#panel .md-hero .is-on').length);
+      assert(lit > 50, 'the hero shows the sections (' + lit + ' bulbs lit)');
+      rp.sent.length = 0;
+      mark = wallPosts().length;
+      await goCard(rp, 'off');
+      await H.key(rp, 'Enter');
+      await H.until(async () => !(await panelInfo(rp)).pendingCards.length, 6000, 'Mood off not answered');
+      assert(same(rp.sent, [{ off: true }]), JSON.stringify(rp.sent));
+      assert(wallPosts().length === mark, 'Mood off with nothing on sent ' + JSON.stringify(wallPosts().slice(mark)));
+      q = await panelInfo(rp);
+      assert(same(q.active, ['wall:sections']), 'still Wall sections: ' + JSON.stringify(q.active));
+      // Aurora again, as the checks after this one expect.
+      mark = wallPosts().length;
+      await goCard(rp, 'aurora');
+      await H.key(rp, 'Enter');
+      await confirmed(rp, 'aurora', mark);
+      rp.sent.length = 0;
     });
     await rp.ctx.close();
 

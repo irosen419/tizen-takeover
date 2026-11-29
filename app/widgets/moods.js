@@ -9,7 +9,7 @@
  * swatches, tags (mic, song, pi, approx) and a preview (pv) that
  * app/moods-wall.js paints onto the drawing of the wall made from
  * wall.geometry. The TV never talks to the wall: choices go back to the Pi as
- * saved ids only, ctx.live.post('/moods/set', { id } | { off: true }, with
+ * saved ids only, ctx.live.post('/moods/set', { id } | { off: true } | { wall }, with
  * pair and a night a person stepped), the way Ambience sends its scenes; a
  * control moved for the mood on now goes as { id, bri } or { id, night | pair,
  * step: true }, which never turns a mood back on (pi/moods/controller.js screenSet).
@@ -23,7 +23,9 @@
  * wall, the mood's name and description, and one control list (Brightness:
  * five pips, Left/Right; Lamp and bars: OK switches; Night 1 to 8, Menorah
  * only, Left/Right). On the right the rail: two labelled rows ("Whole wall",
- * "Vases"), Off first. Focus on a card previews it in the hero at once
+ * "Vases"); the first row starts with Mood off (the wall as it was), Wall off
+ * (every bulb off: { wall: 'off' }) and Wall sections ({ wall: 'sections' },
+ * the wall's own preset). Focus on a card previews it in the hero at once
  * ("Preview"); OK applies it ("Sending...", then the Pi's push confirms it or
  * it rolls back with a plain line). Back from a preview returns the hero to
  * what is on. Not set up, not answering and changed somewhere else each say so.
@@ -39,7 +41,7 @@
   var page = null;         // the open panel's parts, or null
   var lastSig = '';
   var pending = null;      // { id, at } while a mood (or 'off') is on its way
-  var preview = null;      // the mood id focus is previewing in the hero ('off' for Off)
+  var preview = null;      // the card key focus is previewing in the hero (a mood id, 'off', 'wall:off', 'wall:sections')
   var localBri = {};       // id -> pct shown at once while it is sent
   var localNight = null;   // Menorah's night shown at once
   var localPair = null;    // true / false once changed here, until the Pi says
@@ -115,6 +117,7 @@
 
   var GLYPH = {
     power: '<path d="M12 3.5v8"/><path d="M7 6.6a7.5 7.5 0 1 0 10 0"/>',
+    undo: '<path d="M9 7H5V3"/><path d="M5.6 7A8 8 0 1 1 4 12"/>',
     sparkle: '<path d="M11 3l1.8 4.9L17.5 9.7l-4.7 1.8L11 16.5l-1.8-5L4.5 9.7l4.7-1.8z"/><path d="M18.5 14.5l.8 2.1 2.2.9-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.9z"/>',
     left: '<path d="M14.5 6L8.5 12l6 6"/>',
     right: '<path d="M9.5 6l6 6-6 6"/>'
@@ -166,8 +169,20 @@
 
   function sameFamily(a, b) { return !!(a && b && a.night && b.night && a.family && a.family === b.family); }
 
-  function nameOf(m) { return !m ? T('off', 'Off') : lang() === 'es' && m.es ? m.es : m.name; }
-  function descOf(m) { return !m ? T('offDesc', 'The wall goes back to how it was.') : lang() === 'es' && m.descEs ? m.descEs : m.desc; }
+  // The wall's own looks beside the moods (the Pi's { wall }): Wall off turns
+  // every bulb off; Wall sections loads the wall's "Wall sections" preset, each
+  // section in its own colour (its swatches and preview: HUB_MOODS_WALL.SECTIONS).
+  function baseCards() {
+    var S = window.HUB_MOODS_WALL && window.HUB_MOODS_WALL.SECTIONS ? window.HUB_MOODS_WALL.SECTIONS : { sw: [], pv: null };
+    return [
+      { id: 'wall:off', base: 'off', name: T('wallOff', 'Wall off'), desc: T('wallOffDesc', 'Every bulb on the wall turns off.'), sw: [], tags: [], pv: null },
+      { id: 'wall:sections', base: 'sections', name: T('wallSections', 'Wall sections'), desc: T('wallSectionsDesc', 'Each part of the wall in its own color, held still.'), sw: S.sw, tags: [], pv: S.pv }
+    ];
+  }
+  function isBase(id) { return id === 'wall:off' || id === 'wall:sections'; }
+
+  function nameOf(m) { return !m ? T('off', 'Mood off') : m.base ? m.name : lang() === 'es' && m.es ? m.es : m.name; }
+  function descOf(m) { return !m ? T('offDesc', 'The mood ends and the wall goes back to how it was.') : m.base ? m.desc : lang() === 'es' && m.descEs ? m.descEs : m.desc; }
 
   function tagWord(t) {
     return t === 'mic' ? T('tag.mic', 'Mic') : t === 'song' ? T('tag.song', 'Song') : t === 'pi' ? T('tag.pi', 'Pi-drawn') : T('tag.approx', 'Approximate');
@@ -178,12 +193,27 @@
     var n = d && d.now && typeof d.now === 'object' ? d.now : null;
     return n && typeof n.id === 'string' && n.id !== 'off' && n.id ? n.id : null;
   }
-  function currentId() {
-    if (pending && now() - pending.at < PENDING_MS) return pending.id === 'off' ? null : pending.id;
-    return nowOf(data);
+  // What is on as a card key: a mood id, 'wall:off', 'wall:sections', or 'off' (Mood off: nothing on).
+  function selNow(d) {
+    var id = nowOf(d);
+    if (id) return id;
+    var w2 = d && d.now && typeof d.now === 'object' ? d.now.wall : '';
+    return w2 === 'off' ? 'wall:off' : w2 === 'sections' ? 'wall:sections' : 'off';
   }
+  function currentSel() {
+    if (pending && now() - pending.at < PENDING_MS) return pending.id;
+    return selNow(data);
+  }
+  // The mood on (or on its way), else null.
+  function currentId() {
+    var s = currentSel();
+    return s === 'off' || isBase(s) ? null : s;
+  }
+  // A card key's entry: a mood, a wall look, or null for Mood off.
+  function entryOf(v, id) { return isBase(id) ? find(baseCards(), id) : id === 'off' ? null : find(v.moods, id); }
 
   function briOf(id, m) {
+    if (m && m.base) return 100;
     if (id && localBri[id]) return localBri[id];
     var n = data && data.now;
     if (n && n.id === id && typeof n.bri === 'number') return Math.max(10, Math.min(100, Math.round(n.bri)));
@@ -196,6 +226,7 @@
   }
   function nightOf(m) {
     if (!m || !m.night) return null;
+    if (m.base) return null;
     if (localNight) return Math.max(m.night.min, Math.min(m.night.max, localNight));
     // The Pi's night for today on every Menorah card, the one on too: the night
     // picked today for the family, else tonight's (8 outside Hanukkah). That is
@@ -210,7 +241,7 @@
     var ls = 'off';
     try { ls = live ? live.status().state : 'off'; } catch (e) { ls = 'off'; }
     var d = data;
-    var v = { kind: 'ready', stale: false, changed: false, msg: '', hint: '', moods: [], cur: null, curId: null, note: '', noteKind: '' };
+    var v = { kind: 'ready', stale: false, changed: false, msg: '', hint: '', moods: [], cur: null, curId: null, sel: 'off', shown: null, note: '', noteKind: '' };
     if (!live || ls === 'off') {
       v.kind = 'liveoff';
       v.msg = T('liveOff', 'Live updates are off');
@@ -240,6 +271,9 @@
     v.curId = currentId();
     v.cur = find(v.moods, v.curId);
     if (!v.cur) v.curId = null;
+    v.sel = v.cur ? v.curId : currentSel();
+    if (!v.cur && !isBase(v.sel)) v.sel = 'off';
+    v.shown = v.cur || entryOf(v, v.sel);
     if (d.state === 'error') {
       v.kind = 'error';
       v.note = T('wallAway', 'The wall isn’t answering');
@@ -325,9 +359,9 @@
       return;
     }
 
-    var m = v.cur;
+    var m = v.shown;
     if (layout === 'one') {
-      var dot = el('span', 'md-one-dot' + (m ? ' is-on' : ''), root);
+      var dot = el('span', 'md-one-dot' + (m && m.sw[0] ? ' is-on' : ''), root);
       if (m && m.sw[0]) {
         dot.style.backgroundColor = m.sw[0];
         dot.style.boxShadow = '0 0 0.9rem 0.2rem ' + rgba(m.sw[0], 0.55);
@@ -363,13 +397,13 @@
     if (!wv) { wallHost.style.display = 'none'; swatches(root, m, 'md-sw-stack'); }
     var words = el('div', 'md-words', root);
     var kick = el('div', 'md-kick', words);
-    el('i', 'md-kick-dot' + (m ? ' is-on' : ''), kick).style.backgroundColor = m && m.sw[0] ? m.sw[0] : '';
-    el('span', 'md-kick-text', kick, v.kind === 'error' ? T('wallAway', 'The wall isn’t answering') : v.changed ? T('changed', 'Changed somewhere else') : m ? T('onNow', 'On now') : T('noMood', 'No mood on'));
+    el('i', 'md-kick-dot' + (m && m.sw[0] ? ' is-on' : ''), kick).style.backgroundColor = m && m.sw[0] ? m.sw[0] : '';
+    el('span', 'md-kick-text', kick, v.kind === 'error' ? T('wallAway', 'The wall isn’t answering') : v.changed ? T('changed', 'Changed somewhere else') : v.cur || (m && m.base === 'sections') ? T('onNow', 'On now') : T('noMood', 'No mood on'));
     if (v.kind === 'error' || v.changed) kick.className += ' is-' + (v.kind === 'error' ? 'bad' : 'warn');
     var name = el('div', 'md-name', words, nameOf(m));
     var desc = layout === 'small' ? null : el('div', 'md-desc', words, descOf(m));
     var meta = null;
-    if (layout === 'hero' && size && size.rows >= 5 && m) {
+    if (layout === 'hero' && size && size.rows >= 5 && v.cur) {
       meta = el('div', 'md-meta', words, T('metaLine', 'Brightness {n}% · Lamp and bars {pair}', { n: briOf(m.id, m), pair: pairOn() ? T('pairWithShort', 'with it') : T('pairLeaveShort', 'left alone') }));
     }
     fitWords(body, name, desc, meta, kick);
@@ -458,7 +492,11 @@
       var track = el('div', 'md-track', rail);
       var row = { name: groups[g][0], rail: rail, track: track, shift: 0, cards: [] };
       page.rows[groups[g][0]] = row;
-      if (g === 0) row.cards.push(card(track, null, v, row.name));
+      if (g === 0) {
+        row.cards.push(card(track, null, v, row.name));
+        var bases = baseCards();
+        for (var b = 0; b < bases.length; b++) row.cards.push(card(track, bases[b], v, row.name));
+      }
       for (var i = 0; i < v.moods.length; i++) if (v.moods[i].group === groups[g][0]) row.cards.push(card(track, v.moods[i], v, row.name));
       page.cards = page.cards.concat(row.cards);
     }
@@ -491,9 +529,9 @@
 
   function card(track, m, v, rowName) {
     var id = m ? m.id : 'off';
-    var active = m ? v.curId === m.id : !v.curId;
+    var active = v.sel === id;
     var sending = pending && pending.id === id && now() - pending.at < PENDING_MS;
-    var node = el('div', 'f md-card' + (active ? ' is-active' : '') + (sending ? ' is-pending' : '') + (m ? '' : ' is-off'), track);
+    var node = el('div', 'f md-card' + (active ? ' is-active' : '') + (sending ? ' is-pending' : '') + (m && !m.base ? '' : ' is-off') + (m && m.base ? ' is-base' : ''), track);
     node.setAttribute('data-key', 'mood:' + id);
     node.setAttribute('data-mood', id);
     node.setAttribute('data-row', rowName);
@@ -503,8 +541,8 @@
       ring.style.boxShadow = '0 0 1rem ' + rgba(m.sw[0], 0.35) + ', inset 0 0 1.2rem ' + rgba(m.sw[0], 0.16);
     }
     var top = el('div', 'md-card-top', node);
-    if (m) swatches(top, m, 'md-sw-card');
-    else glyph('power', 'md-card-power', top);
+    if (m && m.sw.length) swatches(top, m, 'md-sw-card');
+    else glyph(m ? 'power' : 'undo', 'md-card-power', top);
     var fam = famOf(m, v.moods);
     if (fam) {
       el('span', 'md-fam', top, fam);
@@ -514,7 +552,7 @@
     el('div', 'md-card-desc', node, descOf(m));
     var foot = el('div', 'md-tags md-card-foot', node);
     if (sending) el('span', 'md-state is-pending', foot, T('sending', 'Sending…'));
-    else if (active) el('span', 'md-state is-on', foot, m ? T('onNow', 'On now') : T('offNow', 'Off now'));
+    else if (active) el('span', 'md-state is-on', foot, m && m.base !== 'off' ? T('onNow', 'On now') : T('offNow', 'Off now'));
     var tags = m ? m.tags : [];
     for (var t = 0; t < tags.length && t < (sending || active ? 1 : 2); t++) el('span', 'md-tag', foot, tagWord(tags[t]));
     return node;
@@ -572,16 +610,17 @@
   function paintHero() {
     if (!page || page.v.kind === 'notset') return;
     var v = page.v;
-    var curId = currentId();
-    var showId = preview !== null ? preview : (curId || 'off');
-    var m = showId === 'off' ? null : find(v.moods, showId);
-    var isPreview = preview !== null && (preview === 'off' ? curId !== null : preview !== curId);
+    var sel = currentSel();
+    var showId = preview !== null ? preview : sel;
+    var m = entryOf(v, showId);
+    var isPreview = preview !== null && preview !== sel;
     if (page.heroView && window.HUB_MOODS_WALL) {
       window.HUB_MOODS_WALL.paint(page.heroView, m ? m.pv : null, { level: m ? briOf(m.id, m) / 100 : 1, night: nightOf(m) });
     }
     var pend = pending && now() - pending.at < PENDING_MS && pending.id === showId;
-    page.chipText.textContent = pend ? T('sending', 'Sending…') : isPreview ? T('preview', 'Preview') : m ? T('onNow', 'On now') : T('offNow', 'Off now');
-    page.chipText.parentNode.className = 'md-chip' + (isPreview ? ' is-preview' : m ? ' is-on' : ' is-off') + (pend ? ' is-pending' : '');
+    var lit = !!(m && m.base !== 'off');
+    page.chipText.textContent = pend ? T('sending', 'Sending…') : isPreview ? T('preview', 'Preview') : lit ? T('onNow', 'On now') : T('offNow', 'Off now');
+    page.chipText.parentNode.className = 'md-chip' + (isPreview ? ' is-preview' : lit ? ' is-on' : ' is-off') + (pend ? ' is-pending' : '');
     page.chipDot.style.backgroundColor = m && m.sw[0] && !isPreview ? m.sw[0] : '';
     page.capName.textContent = nameOf(m);
     page.capDesc.textContent = descOf(m);
@@ -679,7 +718,7 @@
 
   function apply(id) {
     var v = view();
-    var m = id === 'off' ? null : find(v.moods, id);
+    var m = entryOf(v, id);
     if (id !== 'off' && !m) return;
     // A night stepped earlier was for the mood on then; the Menorah moods (one
     // family) share it, so moving between them keeps it (the Pi does the same).
@@ -690,8 +729,8 @@
     localBri = {};
     setNote(T('sending', 'Sending…'), 'ok');
     redraw();
-    var body = id === 'off' ? { off: true } : { id: id };
-    if (localPair !== null) body.pair = localPair;
+    var body = id === 'off' ? { off: true } : m.base ? { wall: m.base } : { id: id };
+    if (localPair !== null && !(m && m.base)) body.pair = localPair;
     // Only a night a person stepped: otherwise the Pi keeps the night on now, or tonight's.
     if (m && m.night && localNight !== null) body.night = nightOf(m);
     post(body, safe(function (err, r, code) {
@@ -701,8 +740,11 @@
         setNote(err ? failText(err, code) : T('errWall', 'The wall didn’t answer. Nothing changed.'), 'bad');
       } else {
         adopt(r);
-        if (nowOf(data) === (id === 'off' ? null : id)) pending = null;
+        // The answer says what is on now (Mood off with nothing on keeps a wall look).
+        if (selNow(data) === id || (r && r.nothing)) pending = null;
         if (r && r.result === 'partial') setNote(T('partial', 'Part of the wall didn’t answer'), 'warn');
+        else if (r && r.nothing) setNote(T('offNothing', 'No mood was on'), 'ok');
+        else if (m && m.base === 'off') setNote(T('wallOffDone', 'The wall is off'), 'ok');
         else setNote(m ? T('moodOn', '{name} is on', { name: nameOf(m) }) : T('offDone', 'The wall is back to how it was'), 'ok');
       }
       redraw();
@@ -788,7 +830,7 @@
 
   function signature() {
     var v = view();
-    return JSON.stringify([lang(), v.kind, v.stale, v.changed, v.note, v.curId, data && data.now, data && data.moods, data && data.wall ? 1 : 0,
+    return JSON.stringify([lang(), v.kind, v.stale, v.changed, v.note, v.curId, v.sel, data && data.now, data && data.moods, data && data.wall ? 1 : 0,
       pending && pending.id, localPair]);
   }
 
@@ -846,7 +888,7 @@
         ctx.live.on('moods', safe(function (d) {
           data = d && typeof d === 'object' ? d : null;
           // The Pi's push confirms a choice on its way, and says what is on.
-          if (pending && nowOf(data) === (pending.id === 'off' ? null : pending.id)) pending = null;
+          if (pending && selNow(data) === pending.id) pending = null;
           var n = data && data.now;
           if (n && typeof n.pair === 'boolean' && n.pair === localPair) localPair = null;
           if (n && typeof n.night === 'number' && n.night === localNight) localNight = null;
@@ -957,7 +999,7 @@
     // Back while a preview shows: the hero returns to what is on (focus too).
     onBack: safe(function () {
       if (!page || preview === null) return false;
-      var curId = currentId() || 'off';
+      var curId = currentSel();
       if (preview === curId) return false;
       preview = null;
       var to = null;
@@ -969,7 +1011,7 @@
 
     backHint: function () {
       if (!page || preview === null) return undefined;
-      var curId = currentId() || 'off';
+      var curId = currentSel();
       return preview !== curId ? T('backPreview', 'Back shows what is on') : undefined;
     },
 

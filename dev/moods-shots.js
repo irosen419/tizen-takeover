@@ -12,6 +12,7 @@
  *   panel-en.png, panel-es.png, panel-preview.png  the panel (and a card previewed)
  *   full-en.png, full-es.png, full-menorah.png     full screen
  *   full-off-en.png, full-off-es.png               full screen, nothing on
+ *   full-sections-en.png, full-sections-es.png     full screen, Wall sections on (no mood)
  *   tablet.png                                     the wall tablet (?as=tablet), full screen
  *   phone-en.png, phone-es.png                     the phone (touch.html?as=phone, 390 wide)
  *   notset.png, away.png                           not set up, not answering
@@ -119,6 +120,16 @@ const STILL = new Function('let cfg; Object.defineProperty(window, "HUB_CONFIG",
       await H.fullScreen(p);
       await H.sleep(400);
       await save(p, 'full-off-' + lang);
+      await p.ctx.close();
+    }
+    // Wall sections on (no mood): the hero shows the sections, its card is on.
+    for (const lang of ['en', 'es']) {
+      if (!want('full-sections-' + lang)) continue;
+      const p = await page({ lang, fake: { now: { id: 'off', wall: 'sections', bri: null, pair: true } } });
+      await H.openPanel(p, 'moods');
+      await H.fullScreen(p);
+      await H.sleep(400);
+      await save(p, 'full-sections-' + lang);
       await p.ctx.close();
     }
     if (want('full-menorah')) {
