@@ -321,6 +321,10 @@ The server asks Home Assistant how the lights are every 10 seconds while a TV is
 | Log `ambience: plant wall did not answer` | The WLED controller is off or `WLED_URL` is wrong | Open `WLED_URL` in a browser on the same network |
 | Log `ambience: plant wall off (WLED_URL does not look right)` | `WLED_URL` is not an `http://` address | Fix it in `.env` and restart |
 | Log `ambience: a screen sent commands too fast (asked it to slow down)` | Someone held a button down | Nothing: the TV waits and tries again |
+## Wall heat watchdog
+
+`pi/heatwatch.js` reads the Zigbee Environment sensor (behind a canvas on the plant wall) from Home Assistant once a minute. At 38 C (100.4 F) it logs a warning and shows a message on the TV (at most every 30 minutes); at 45 C (113 F) it sends Wall off, the same as `./hub moods walloff`, with a 10 minute cooldown before it would send it again. It never turns the wall back on. Install (a systemd user timer, nothing stays running): `pi/heatwatch/install.sh`; remove: `pi/heatwatch/install.sh --remove`. Settings in `.env.example`. Log: `journalctl --user -u hub-heatwatch.service -n 20`. Test: `node pi/heatwatch-test.js`.
+
 ## Music lights (the lamp and bars follow the music)
 
 The Govee floor lamp and light bars follow whatever the Pi plays: your phone over Bluetooth, Spotify, anything going to the speaker. A small engine runs on the Pi itself (`pi/lights/engine.js`, not in Docker, because it listens to the Pi's own sound) as the user unit `music-lights`. The hub keeps the settings; you change them with `./hub lights` (or the mailbox), later from the phone and the TV.
