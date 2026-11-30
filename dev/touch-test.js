@@ -95,13 +95,16 @@ async function main() {
         id: n.getAttribute('data-widget'), tv: n.classList.contains('is-tv'), badge: (n.querySelector('.t-badge') || {}).textContent || '',
         disabled: n.getAttribute('aria-disabled') === 'true', tag: n.tagName
       })));
-      assert(seen[0].id === 'grocery' && !seen[0].tv && seen[0].tag === 'A', JSON.stringify(seen[0]));
-      assert(seen[1].id === 'todo' && !seen[1].tv && seen[1].tag === 'A', JSON.stringify(seen[1]));
       const ids = seen.map((s) => s.id);
       const missing = configIds().filter((id) => ids.indexOf(id) < 0);
       assert(!missing.length, 'missing: ' + missing.join(', '));
-      assert(seen[2].id === 'pantry' && !seen[2].tv && seen[2].tag === 'A', JSON.stringify(seen[2]));
-      seen.slice(3).forEach((s) => assert(s.tv && s.badge === 'TV only' && s.disabled && s.tag === 'LI', JSON.stringify(s)));
+      // Touch widgets (links) come first, grocery and to-do leading; then the rest, "TV only".
+      const firstTv = seen.findIndex((s) => s.tv);
+      const touchRows = firstTv < 0 ? seen : seen.slice(0, firstTv);
+      assert(touchRows[0].id === 'grocery' && touchRows[1].id === 'todo', 'first rows: ' + ids.slice(0, 3).join(', '));
+      ['grocery', 'todo', 'pantry'].forEach((id) => assert(touchRows.some((s) => s.id === id), id + ' is not a touch row: ' + ids.join(', ')));
+      touchRows.forEach((s) => assert(!s.tv && s.tag === 'A', JSON.stringify(s)));
+      seen.slice(touchRows.length).forEach((s) => assert(s.tv && s.badge === 'TV only' && s.disabled && s.tag === 'LI', JSON.stringify(s)));
       assert(ids.indexOf('budget') < 0, 'the budget settings group is not a widget');
       // Every row is a big target.
       const small = await page.evaluate(() => Array.prototype.filter.call(document.querySelectorAll('button, a'), (b) => {
@@ -169,7 +172,7 @@ async function main() {
         { op: 'add', item: { id: 'o2', title: 'Water the plant wall', createdAt: Date.now() } },
         { op: 'add', item: { id: 'p1', title: 'TODO~: School meeting', due: day(1), lead: 3, createdAt: Date.now() } },
         { op: 'add', item: { id: 'p2', title: 'Renew passport', level: 'passive', due: day(20), createdAt: Date.now() } },
-        { op: 'add', item: { id: 'd1', title: 'Take out recycling', done: true, doneAt: Date.now() - 3600e3, createdAt: Date.now() } }
+        { op: 'add', item: { id: 'd1', title: 'Take out recycling', done: true, doneAt: Date.now(), createdAt: Date.now() } }
       ];
       const page = await open(phone, '/app/touch.html#/todo', 'en');
       await page.evaluate((ops) => fetch('/touch/todo/ops', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Hub-Touch': '1' }, body: JSON.stringify({ ops: ops }) }), seed);
@@ -411,12 +414,14 @@ async function main() {
       await page.ctx.close();
     });
 
-    await check('to-do logic: a tick over 24 hours old is not shown (the TV may not have purged it); levels from prefixes', async () => {
+    // A tick from before today's midnight is gone; one made just now stays (both
+    // relative to now, so the check holds at any hour, in any time zone).
+    await check('to-do logic: a tick from before midnight is not shown (the TV may not have purged it); levels from prefixes', async () => {
       const L = require('../app/widgets/todo-touch.js');
       const now = Date.now(), today = L.dayOf(new Date(now));
       const s = L.sections([
-        { id: 'a', title: 'Old', done: true, doneAt: now - 50 * 3600e3 },
-        { id: 'b', title: 'New', done: true, doneAt: now - 3600e3 },
+        { id: 'a', title: 'Old', done: true, doneAt: new Date(new Date(now).setHours(0, 0, 0, 0)).getTime() - 60e3 },
+        { id: 'b', title: 'New', done: true, doneAt: now },
         { id: 'c', title: 'TODO!: Shot' },
         { id: 'd', title: 'TODO~: Meeting', due: L.addDays(today, 5), lead: 3 },
         { id: 'e', title: 'TODO~: Soon', due: L.addDays(today, 3), lead: 3 }

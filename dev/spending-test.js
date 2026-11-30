@@ -167,14 +167,14 @@ async function openPage(page) {
   await H.sleep(300);
 }
 
-const readout = (page) => text(page, '#panel .sp-read');
+const readout = (page) => text(page, '#panel .spd-read');
 const pageName = (page) => page.evaluate(() => window.HUB_SPENDING_TEST.page());
 
 // The Trend page, then Down to Where it goes.
 async function openWhere(page) {
   await openPage(page);
   await H.key(page, 'ArrowDown');
-  await H.until(() => page.evaluate(() => !!document.querySelector('#panel .sp-wpage')), 3000, 'no Where it goes page');
+  await H.until(() => page.evaluate(() => !!document.querySelector('#panel .spd-wpage')), 3000, 'no Where it goes page');
   await H.sleep(200);
 }
 
@@ -182,10 +182,10 @@ async function openWhere(page) {
 function whereState() {
   const q = (s) => document.querySelectorAll('#panel ' + s);
   const texts = (s) => Array.prototype.map.call(q(s), (n) => n.textContent);
-  return { bars: q('.sp-wbar').length, ticks: q('.sp-wtick').length, rows: q('.sp-wrow').length, days: q('.sp-wweek .sp-day').length,
-    over: q('.sp-wweek .sp-over').length, vals: texts('.sp-lab.is-val'), names: texts('.sp-wweek .sp-tick'), none: q('.sp-wweek .sp-tick.is-none').length,
-    labels: texts('.sp-wlabel'), diffs: texts('.sp-wdiff'), svgText: q('.sp-wpage svg text').length, tabs: texts('.sp-tab'),
-    on: texts('.sp-tab.is-on'), focus: (document.querySelector('#panel .is-focused') || {}).className || '' };
+  return { bars: q('.spd-wbar').length, ticks: q('.spd-wtick').length, rows: q('.spd-wrow').length, days: q('.spd-wweek .spd-day').length,
+    over: q('.spd-wweek .spd-over').length, vals: texts('.spd-lab.is-val'), names: texts('.spd-wweek .spd-tick'), none: q('.spd-wweek .spd-tick.is-none').length,
+    labels: texts('.spd-wlabel'), diffs: texts('.spd-wdiff'), svgText: q('.spd-wpage svg text').length, tabs: texts('.spd-tab'),
+    on: texts('.spd-tab.is-on'), focus: (document.querySelector('#panel .is-focused') || {}).className || '' };
 }
 
 async function main() {
@@ -202,7 +202,7 @@ async function main() {
       const box = {};
       vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'app', 'config.js'), 'utf8') + '\nthis.c = HUB_CONFIG;', box);
       const lay = box.c.layouts.filter((l) => l.id === 'budget')[0].layout.map((e) => [e.widget, e.x, e.y, e.w, e.h].join(',')).sort().join(' ');
-      assert(lay === ['budget-card,4,3,4,3', 'budget-goals,8,3,4,3', 'budget-lab,0,3,4,3', 'budget-room,0,0,4,3', 'spending,4,0,8,3'].join(' '), lay);
+      assert(lay === ['budget-card,4,3,4,3', 'budget-goals,8,3,4,3', 'budget-lab,0,3,4,3', 'networth,0,0,4,3', 'spending,4,0,8,3'].join(' '), lay);
       assert(/'spending'\]/.test(fs.readFileSync(path.join(ROOT, 'app', 'guest.js'), 'utf8')), 'guest.js MONEY');
     });
 
@@ -216,7 +216,7 @@ async function main() {
           if (sz[0] >= 4 && sz[1] >= 3) {
             assert(/Under your goal 12 of 14 days|12 of 14 days under/.test(t) && /\$306 kept/.test(t), sz.join('x') + ' footer: ' + t);
             assert(/a day this week/.test(t), sz.join('x') + ' cap: ' + t);
-            const bars = await page.evaluate((s) => document.querySelectorAll(s + ' .sp-day').length, SEL);
+            const bars = await page.evaluate((s) => document.querySelectorAll(s + ' .spd-day').length, SEL);
             assert(bars === 14, sz.join('x') + ': ' + bars + ' days');
           }
           const p = await page.evaluate(inspect, [SEL, 0.85]);
@@ -232,9 +232,9 @@ async function main() {
         try {
           const t = await text(page, SEL);
           assert(/7-day average/.test(t) && /\$42/.test(t) && /Under goal/.test(t) && /12/.test(t) && /\$306/.test(t), sz.join('x') + ': ' + t);
-          const c = await page.evaluate((s) => ({ days: document.querySelectorAll(s + ' .sp-day').length, avg: !!document.querySelector(s + ' .sp-avg'),
-            goal: !!document.querySelector(s + ' .sp-goal'), labs: Array.prototype.map.call(document.querySelectorAll(s + ' .sp-lab'), (n) => n.textContent),
-            legend: Array.prototype.map.call(document.querySelectorAll(s + ' .sp-leg'), (n) => n.textContent) }), SEL);
+          const c = await page.evaluate((s) => ({ days: document.querySelectorAll(s + ' .spd-day').length, avg: !!document.querySelector(s + ' .spd-avg'),
+            goal: !!document.querySelector(s + ' .spd-goal'), labs: Array.prototype.map.call(document.querySelectorAll(s + ' .spd-lab'), (n) => n.textContent),
+            legend: Array.prototype.map.call(document.querySelectorAll(s + ' .spd-leg'), (n) => n.textContent) }), SEL);
           assert(c.days === 31 && c.avg && c.goal, sz.join('x') + ': ' + JSON.stringify(c));
           assert(c.labs.indexOf('$60 goal') >= 0 && c.labs.indexOf('7-day $42') >= 0, sz.join('x') + ' labels: ' + c.labs);
           if (sz[1] >= 3) assert(c.legend.join('|') === '7-day average|Goal', sz.join('x') + ' legend: ' + c.legend);
@@ -257,10 +257,10 @@ async function main() {
           assert(t.indexOf(w) >= 0, 'missing "' + w + '" in: ' + t);
         }
         const c = await page.evaluate(() => {
-          const svg = document.querySelector('#panel .sp-svg');
-          return { days: svg.querySelectorAll('.sp-day').length, over: svg.querySelectorAll('.sp-over').length, zero: svg.querySelectorAll('.sp-zero').length,
-            goal: svg.querySelector('.sp-goal').getAttribute('d'), svgText: svg.querySelectorAll('text').length,
-            legend: Array.prototype.map.call(document.querySelectorAll('#panel .sp-leg'), (n) => n.textContent) };
+          const svg = document.querySelector('#panel .spd-svg');
+          return { days: svg.querySelectorAll('.spd-day').length, over: svg.querySelectorAll('.spd-over').length, zero: svg.querySelectorAll('.spd-zero').length,
+            goal: svg.querySelector('.spd-goal').getAttribute('d'), svgText: svg.querySelectorAll('text').length,
+            legend: Array.prototype.map.call(document.querySelectorAll('#panel .spd-leg'), (n) => n.textContent) };
         });
         assert(c.days === 31 && c.over === OVER && c.zero === ZERO && c.svgText === 0, JSON.stringify(c));
         // The goal line steps once: two y values.
@@ -281,17 +281,17 @@ async function main() {
       try {
         await openPage(page);
         const before = await readout(page);
-        const x0 = await page.evaluate(() => document.querySelector('#panel .sp-cross').style.transform);
+        const x0 = await page.evaluate(() => document.querySelector('#panel .spd-cross').style.transform);
         await H.key(page, 'ArrowRight');
         assert((await readout(page)) === before, 'Right past the last day moved: ' + await readout(page));
         await H.key(page, 'ArrowLeft', 5);
         const r = await readout(page);
         assert(/Tue, Nov 10 · \$73\s*\$13 over the \$60 goal/.test(r), 'readout: ' + r);
-        const x1 = await page.evaluate(() => document.querySelector('#panel .sp-cross').style.transform);
+        const x1 = await page.evaluate(() => document.querySelector('#panel .spd-cross').style.transform);
         assert(/translateX/.test(x1) && x1 !== x0, 'marker: ' + x0 + ' -> ' + x1);
         await H.key(page, 'ArrowLeft', 2);
         assert(/Sun, Nov 8 · \$\d+.*\$75 goal/.test(await readout(page)), 'Nov 8 reads the $75 goal: ' + await readout(page));
-        assert(await page.evaluate(() => document.querySelectorAll('#panel .sp-bar.is-focus, #panel .sp-zero.is-focus').length === 1), 'one focused bar');
+        assert(await page.evaluate(() => document.querySelectorAll('#panel .spd-bar.is-focus, #panel .spd-zero.is-focus').length === 1), 'one focused bar');
         const f = await page.evaluate(() => window.HUB_SPENDING_TEST.focus());
         assert(f && f.date === '2026-11-08', JSON.stringify(f));
         noErrors(page);
@@ -303,7 +303,7 @@ async function main() {
       try {
         await openPage(page);
         const pt = await page.evaluate(() => {
-          const bars = document.querySelectorAll('#panel .sp-day');
+          const bars = document.querySelectorAll('#panel .spd-day');
           const r = bars[3].getBoundingClientRect();
           return { x: r.left + r.width / 2, y: r.bottom - 4 };
         });
@@ -320,7 +320,7 @@ async function main() {
         const page = await open(env, { w: sz[0], h: sz[1], goals: false });
         try {
           const t = await text(page, SEL);
-          assert(/\$42/.test(t) && !/kept|Under/.test(t) && !(await page.evaluate((s) => !!document.querySelector(s + ' .sp-goal, ' + s + ' .sp-over'), SEL)), sz.join('x') + ': ' + t);
+          assert(/\$42/.test(t) && !/kept|Under/.test(t) && !(await page.evaluate((s) => !!document.querySelector(s + ' .spd-goal, ' + s + ' .spd-over'), SEL)), sz.join('x') + ': ' + t);
           if (sz[0] === 8) assert(/Typical day/.test(t) && /30-day average/.test(t), t);
         } finally { await page.ctx.close(); }
       }
@@ -329,7 +329,7 @@ async function main() {
         await openPage(page);
         const t = await text(page, '#panel .panel-body');
         assert(/No goal set yet/.test(t) && /Typical day/.test(t) && !/Kept against/.test(t), t);
-        const legend = await text(page, '#panel .sp-leg');
+        const legend = await text(page, '#panel .spd-leg');
         assert(legend === '7-day average', 'legend: ' + legend);
         assert(/No goal that day/.test(await readout(page)), await readout(page));
         noErrors(page);
@@ -340,9 +340,9 @@ async function main() {
       const page = await open(env, { w: 8, h: 3, goals: JSON.stringify([{ from: '2026-11-09', goal: 60 }]) });
       try {
         await openPage(page);
-        const c = await page.evaluate(() => ({ free: document.querySelectorAll('#panel .sp-bar.is-free').length, over: document.querySelectorAll('#panel .sp-over').length }));
+        const c = await page.evaluate(() => ({ free: document.querySelectorAll('#panel .spd-bar.is-free').length, over: document.querySelectorAll('#panel .spd-over').length }));
         assert(c.free > 15 && c.over === 1, JSON.stringify(c));
-        assert(/of 7 days/.test(await text(page, '#panel .sp-kpis')), await text(page, '#panel .sp-kpis'));
+        assert(/of 7 days/.test(await text(page, '#panel .spd-kpis')), await text(page, '#panel .spd-kpis'));
       } finally { await page.ctx.close(); }
     });
 
@@ -365,8 +365,8 @@ async function main() {
         assert(!/\$/.test(t), 'page: ' + t);
         assert(/of 14 days/.test(t) && /7-day average/.test(t) && /Goal/.test(t) && /(over|under) the/.test(t), 'page lost its words: ' + t);
         await blursOk(page, '#panel', 'page');
-        assert(await page.evaluate(() => document.querySelectorAll('#panel .sp-day').length === 31), 'shapes gone');
-        assert(!(await page.evaluate(() => Array.prototype.some.call(document.querySelectorAll('#panel .sp-legend .guest-blur'), () => true))), 'the legend is blurred');
+        assert(await page.evaluate(() => document.querySelectorAll('#panel .spd-day').length === 31), 'shapes gone');
+        assert(!(await page.evaluate(() => Array.prototype.some.call(document.querySelectorAll('#panel .spd-legend .guest-blur'), () => true))), 'the legend is blurred');
         noErrors(page);
       } finally { await page.ctx.close(); }
     });
@@ -392,7 +392,7 @@ async function main() {
             for (const w of ['Promedio de 7 días', 'Bajo la meta', 'de 14 días', '5 días seguidos', 'Guardado frente a tu meta', 'Día típico', 'Gasto diario, últimos 31 días', 'Meta', 'Tu meta', 'desde el 9 nov']) {
               assert(t.indexOf(w) >= 0, 'missing "' + w + '": ' + t);
             }
-            assert((await text(page, '#panel .sp-leg')) === 'Promedio de 7 días | Meta', 'legend: ' + await text(page, '#panel .sp-leg'));
+            assert((await text(page, '#panel .spd-leg')) === 'Promedio de 7 días | Meta', 'legend: ' + await text(page, '#panel .spd-leg'));
           }
           const p = await page.evaluate(inspect, ['#panel .panel-body', 0.95]);
           assert(!p.length, 'page' + (long ? ' (longer)' : '') + ': ' + p.slice(0, 4).join('; '));
@@ -409,17 +409,17 @@ async function main() {
         await H.sleep(250);
         const a = await page.evaluate(() => {
           const list = document.getAnimations().filter((x) => x.effect && x.effect.target && document.getElementById('panel').contains(x.effect.target) &&
-            /^sp-/.test(x.animationName || ''));
+            /^spd-/.test(x.animationName || ''));
           const props = {};
           list.forEach((x) => x.effect.getKeyframes().forEach((k) => Object.keys(k).forEach((p) => { props[p] = 1; })));
-          return { n: list.length, props: Object.keys(props), moving: !!document.querySelector('#panel .sp-anim') };
+          return { n: list.length, props: Object.keys(props), moving: !!document.querySelector('#panel .spd-anim') };
         });
         assert(a.moving && a.n > 0, 'no motion: ' + JSON.stringify(a));
         assert(a.n <= 40, a.n + ' animations');
         const bad = a.props.filter((p) => ['offset', 'easing', 'composite', 'computedOffset', 'transform', 'opacity', 'webkitTransform'].indexOf(p) < 0);
         assert(!bad.length, 'animates ' + bad.join(', '));
         await H.sleep(2300);
-        const end = await page.evaluate(() => ({ anim: !!document.querySelector('#panel .sp-anim'), nums: Array.prototype.map.call(document.querySelectorAll('#panel .sp-kpi-num'), (n) => n.textContent) }));
+        const end = await page.evaluate(() => ({ anim: !!document.querySelector('#panel .spd-anim'), nums: Array.prototype.map.call(document.querySelectorAll('#panel .spd-kpi-num'), (n) => n.textContent) }));
         assert(!end.anim && end.nums.join('|') === '$42|12|$306|$51', JSON.stringify(end));
         noErrors(page);
       } finally { await page.ctx.close(); }
@@ -431,10 +431,10 @@ async function main() {
         await page.emulateMedia({ reducedMotion: 'reduce' });
         await H.focusTile(page, 'spending');
         await H.key(page, 'Enter');
-        await H.until(() => page.evaluate(() => !!document.querySelector('#panel .sp-kpi-num')), 3000, 'no page');
-        const a = await page.evaluate(() => ({ anim: !!document.querySelector('#panel .sp-anim'),
-          running: document.getAnimations().filter((x) => /^sp-/.test(x.animationName || '')).length,
-          nums: Array.prototype.map.call(document.querySelectorAll('#panel .sp-kpi-num'), (n) => n.textContent) }));
+        await H.until(() => page.evaluate(() => !!document.querySelector('#panel .spd-kpi-num')), 3000, 'no page');
+        const a = await page.evaluate(() => ({ anim: !!document.querySelector('#panel .spd-anim'),
+          running: document.getAnimations().filter((x) => /^spd-/.test(x.animationName || '')).length,
+          nums: Array.prototype.map.call(document.querySelectorAll('#panel .spd-kpi-num'), (n) => n.textContent) }));
         assert(!a.anim && !a.running && a.nums.join('|') === '$42|12|$306|$51', JSON.stringify(a));
         noErrors(page);
       } finally { await page.ctx.close(); }
@@ -452,16 +452,16 @@ async function main() {
             const oy = getComputedStyle(b).overflowY;
             b.scrollTop = b.scrollHeight;
             const br = b.getBoundingClientRect();
-            const fr = document.querySelector('#panel .sp-pfoot').getBoundingClientRect();
-            return { oy: oy, inside: fr.bottom <= br.bottom + 1 && fr.top >= br.top - 1, hint: document.querySelector('#panel .sp-hint').textContent };
+            const fr = document.querySelector('#panel .spd-pfoot').getBoundingClientRect();
+            return { oy: oy, inside: fr.bottom <= br.bottom + 1 && fr.top >= br.top - 1, hint: document.querySelector('#panel .spd-hint').textContent };
           });
           assert(s.oy === 'auto' && s.inside && s.hint === 'Tap a day to read it', view.width + 'x' + view.height + ': ' + JSON.stringify(s));
           const pt = await page.evaluate(() => {
             const b = document.querySelector('#panel .panel-body');
             b.scrollTop = 0;
-            const r = document.querySelectorAll('#panel .sp-day')[2].getBoundingClientRect();
-            document.querySelector('#panel .sp-day').scrollIntoView && document.querySelectorAll('#panel .sp-day')[2].scrollIntoView({ block: 'center' });
-            const r2 = document.querySelectorAll('#panel .sp-day')[2].getBoundingClientRect();
+            const r = document.querySelectorAll('#panel .spd-day')[2].getBoundingClientRect();
+            document.querySelector('#panel .spd-day').scrollIntoView && document.querySelectorAll('#panel .spd-day')[2].scrollIntoView({ block: 'center' });
+            const r2 = document.querySelectorAll('#panel .spd-day')[2].getBoundingClientRect();
             return { x: r2.left + r2.width / 2, y: r2.bottom - 3, r: r.width };
           });
           await page.touchscreen.tap(pt.x, pt.y);
@@ -477,12 +477,12 @@ async function main() {
       const page = await open(env, { w: 8, h: 3 });
       try {
         await openPage(page);
-        assert((await text(page, '#panel .sp-tab')) === 'Trend | Where it goes', await text(page, '#panel .sp-tab'));
-        assert((await text(page, '#panel .sp-tabhint')) === 'Down for Where it goes', await text(page, '#panel .sp-tabhint'));
+        assert((await text(page, '#panel .spd-tab')) === 'Trend | Where it goes', await text(page, '#panel .spd-tab'));
+        assert((await text(page, '#panel .spd-tabhint')) === 'Down for Where it goes', await text(page, '#panel .spd-tabhint'));
         assert((await pageName(page)) === 'trend', 'starts on Trend');
         await openWhere(page);
         const w = await page.evaluate(whereState);
-        assert(w.on.join() === 'Where it goes' && /sp-tab/.test(w.focus), JSON.stringify(w));
+        assert(w.on.join() === 'Where it goes' && /spd-tab/.test(w.focus), JSON.stringify(w));
         assert(w.rows === 8 && w.bars === 8 && w.ticks === 7 && w.days === 7 && w.over === 3 && w.svgText === 0, JSON.stringify(w));
         assert(w.vals.join('|') === '$71|$96|$83', 'labels: ' + w.vals);
         assert(w.names.join('|') === 'Mon|Tue|Wed|Thu|Fri|Sat|Sun', 'names: ' + w.names);
@@ -494,11 +494,11 @@ async function main() {
           assert(t.indexOf(word) >= 0, 'missing "' + word + '" in: ' + t);
         }
         // Green for less, coral for more.
-        assert(await page.evaluate(() => document.querySelectorAll('#panel .sp-wdiff.is-ok').length === 4 && document.querySelectorAll('#panel .sp-wdiff.is-neg').length === 3), 'tones');
+        assert(await page.evaluate(() => document.querySelectorAll('#panel .spd-wdiff.is-ok').length === 4 && document.querySelectorAll('#panel .spd-wdiff.is-neg').length === 3), 'tones');
         // The tick sits at the usual: Food $520 of a $561.60 scale.
         const tick = await page.evaluate(() => {
-          const svg = document.querySelector('#panel .sp-wsvg');
-          const t = svg.querySelector('.sp-wtick');
+          const svg = document.querySelector('#panel .spd-wsvg');
+          const t = svg.querySelector('.spd-wtick');
           return (parseFloat(t.getAttribute('x')) + parseFloat(t.getAttribute('width')) / 2) / parseFloat(svg.getAttribute('width'));
         });
         assert(Math.abs(tick - 520 / 561.6) < 0.01, 'tick at ' + tick);
@@ -508,7 +508,7 @@ async function main() {
         assert(fits, 'Where it goes does not fit the TV screen');
         // Up goes back to Trend with the chart focused, and Left and Right move days again.
         await H.key(page, 'ArrowUp');
-        await H.until(() => page.evaluate(() => !!document.querySelector('#panel .sp-chart.is-page.is-focused')), 3000, 'Up did not return to the chart');
+        await H.until(() => page.evaluate(() => !!document.querySelector('#panel .spd-chart.is-page.is-focused')), 3000, 'Up did not return to the chart');
         assert((await pageName(page)) === 'trend', 'Up');
         const before = await readout(page);
         await H.key(page, 'ArrowLeft');
@@ -518,7 +518,7 @@ async function main() {
         await H.key(page, 'ArrowLeft');
         await H.until(async () => (await pageName(page)) === 'trend', 3000, 'Left did not return');
         // A click on a pill switches as well; Back closes from either page and the next open starts on Trend.
-        await page.click('#panel .sp-tab[data-page="where"]');
+        await page.click('#panel .spd-tab[data-page="where"]');
         await H.until(async () => (await pageName(page)) === 'where', 3000, 'click');
         await H.key(page, 'Escape');
         await H.sleep(500);
@@ -554,9 +554,9 @@ async function main() {
           const page = await open(env, { w: 8, h: 3, lang: lang });
           try {
             await openWhere(page);
-            const t = await text(page, '#panel .sp-wwait');
+            const t = await text(page, '#panel .spd-wwait');
             assert(lang === 'en' ? /Where it goes is on its way/.test(t) && /fills in as soon as it does/.test(t) : /En qué se va está en camino/.test(t), lang + ': ' + t);
-            assert(await page.evaluate(() => !document.querySelector('#panel .sp-wbar, #panel .sp-wweek')), lang + ': drew bars');
+            assert(await page.evaluate(() => !document.querySelector('#panel .spd-wbar, #panel .spd-wweek')), lang + ': drew bars');
             const p = await page.evaluate(inspect, ['#panel .panel-body', 0.95]);
             assert(!p.length, lang + ': ' + p.join('; '));
             noErrors(page);
@@ -568,9 +568,9 @@ async function main() {
           const page = await open(env, { w: 8, h: 3, lang: lang });
           try {
             await openWhere(page);
-            const t = await text(page, '#panel .sp-wwait');
+            const t = await text(page, '#panel .spd-wwait');
             assert(lang === 'en' ? /Waiting for this month.s figures/.test(t) && /for Oct 2026\./.test(t) : /Esperando las cifras de este mes/.test(t) && /oct 2026/i.test(t), lang + ' old month: ' + t);
-            assert(await page.evaluate(() => !document.querySelector('#panel .sp-wbar')), lang + ': drew last month');
+            assert(await page.evaluate(() => !document.querySelector('#panel .spd-wbar')), lang + ': drew last month');
             const p = await page.evaluate(inspect, ['#panel .panel-body', 0.95]);
             assert(!p.length, lang + ': ' + p.join('; '));
           } finally { await page.ctx.close(); }
@@ -579,7 +579,7 @@ async function main() {
         let page = await open(env, { w: 8, h: 3 });
         try {
           await openWhere(page);
-          assert(/Nothing to show for this month yet/.test(await text(page, '#panel .sp-wwait')), await text(page, '#panel .panel-body'));
+          assert(/Nothing to show for this month yet/.test(await text(page, '#panel .spd-wwait')), await text(page, '#panel .panel-body'));
         } finally { await page.ctx.close(); }
         await env.setBudget(H.budgetSample.snapshot({ sentAt: FRESH, trend: true, where: { month: '2026-11',
           categories: [{ label: 'Food', mtd: 120 }, { label: 'Getting around', mtd: 0, usual: 0 }], weekdays: [40, null, 75, null, null, null, null] } }));
@@ -601,8 +601,8 @@ async function main() {
         page = await open(env, { w: 8, h: 3, goals: false });
         try {
           await openWhere(page);
-          const w = await page.evaluate(() => ({ zero: document.querySelectorAll('#panel .sp-wweek .sp-zero').length, over: document.querySelectorAll('#panel .sp-over').length,
-            goal: !!document.querySelector('#panel .sp-wweek .sp-goal'), bars: document.querySelectorAll('#panel .sp-wbar').length }));
+          const w = await page.evaluate(() => ({ zero: document.querySelectorAll('#panel .spd-wweek .spd-zero').length, over: document.querySelectorAll('#panel .spd-over').length,
+            goal: !!document.querySelector('#panel .spd-wweek .spd-goal'), bars: document.querySelectorAll('#panel .spd-wbar').length }));
           assert(w.zero === 7 && !w.over && !w.goal && w.bars === 0, JSON.stringify(w));
           assert(/Set a goal to see which days run over/.test(await text(page, '#panel .panel-body')), 'no goal words');
           noErrors(page);
@@ -640,24 +640,24 @@ async function main() {
         await H.key(page, 'ArrowDown');
         await H.sleep(150);
         const a = await page.evaluate(() => {
-          const list = document.getAnimations().filter((x) => x.effect && x.effect.target && document.getElementById('panel').contains(x.effect.target) && /^sp-/.test(x.animationName || ''));
+          const list = document.getAnimations().filter((x) => x.effect && x.effect.target && document.getElementById('panel').contains(x.effect.target) && /^spd-/.test(x.animationName || ''));
           const props = {};
           list.forEach((x) => x.effect.getKeyframes().forEach((k) => Object.keys(k).forEach((p) => { props[p] = 1; })));
           return { n: list.length, names: list.map((x) => x.animationName).filter((v, i, l) => l.indexOf(v) === i), props: Object.keys(props) };
         });
         assert(a.n > 0 && a.n <= 40, JSON.stringify(a));
-        assert(a.names.indexOf('sp-sweep') >= 0 && a.names.indexOf('sp-fade') >= 0, 'animations: ' + a.names);
+        assert(a.names.indexOf('spd-sweep') >= 0 && a.names.indexOf('spd-fade') >= 0, 'animations: ' + a.names);
         const bad = a.props.filter((p) => ['offset', 'easing', 'composite', 'computedOffset', 'transform', 'opacity', 'webkitTransform'].indexOf(p) < 0);
         assert(!bad.length, 'animates ' + bad.join(', '));
         await H.sleep(2000);
-        assert(!(await page.evaluate(() => !!document.querySelector('#panel .sp-anim'))), 'motion class left on');
+        assert(!(await page.evaluate(() => !!document.querySelector('#panel .spd-anim'))), 'motion class left on');
         noErrors(page);
       } finally { await page.ctx.close(); }
       page = await open(env, { w: 8, h: 3, motion: 'push' });
       try {
         await page.emulateMedia({ reducedMotion: 'reduce' });
         await openWhere(page);
-        const n = await page.evaluate(() => ({ anim: !!document.querySelector('#panel .sp-anim'), running: document.getAnimations().filter((x) => /^sp-/.test(x.animationName || '')).length }));
+        const n = await page.evaluate(() => ({ anim: !!document.querySelector('#panel .spd-anim'), running: document.getAnimations().filter((x) => /^spd-/.test(x.animationName || '')).length }));
         assert(!n.anim && !n.running, JSON.stringify(n));
         noErrors(page);
       } finally { await page.ctx.close(); }
@@ -670,8 +670,8 @@ async function main() {
           await page.setViewportSize(view);
           await H.sleep(500);
           await openPage(page);
-          assert(!(await page.evaluate(() => !!document.querySelector('#panel .sp-tabhint'))), view.width + ': key hint on a tablet');
-          const pt = await page.evaluate(() => { const r = document.querySelector('#panel .sp-tab[data-page="where"]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+          assert(!(await page.evaluate(() => !!document.querySelector('#panel .spd-tabhint'))), view.width + ': key hint on a tablet');
+          const pt = await page.evaluate(() => { const r = document.querySelector('#panel .spd-tab[data-page="where"]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
           await page.touchscreen.tap(pt.x, pt.y);
           await H.until(async () => (await pageName(page)) === 'where', 3000, view.width + ': tap did not switch');
           await H.sleep(300);
@@ -680,7 +680,7 @@ async function main() {
             const oy = getComputedStyle(b).overflowY;
             b.scrollTop = b.scrollHeight;
             const br = b.getBoundingClientRect();
-            const last = document.querySelector('#panel .sp-wnote').getBoundingClientRect();
+            const last = document.querySelector('#panel .spd-wnote').getBoundingClientRect();
             return { oy: oy, inside: last.bottom <= br.bottom + 1 && last.top >= br.top - 1 };
           });
           assert(s.oy === 'auto' && s.inside, view.width + ': ' + JSON.stringify(s));
@@ -688,7 +688,7 @@ async function main() {
           assert(!p.length, view.width + ': ' + p.join('; '));
           // Back to Trend by tapping its pill.
           await page.evaluate(() => { document.querySelector('#panel .panel-body').scrollTop = 0; });
-          const pt2 = await page.evaluate(() => { const r = document.querySelector('#panel .sp-tab[data-page="trend"]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+          const pt2 = await page.evaluate(() => { const r = document.querySelector('#panel .spd-tab[data-page="trend"]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
           await page.touchscreen.tap(pt2.x, pt2.y);
           await H.until(async () => (await pageName(page)) === 'trend', 3000, view.width + ': tap back');
           noErrors(page);
@@ -700,7 +700,7 @@ async function main() {
       await env.setBudget(H.budgetSample.snapshot({ sentAt: OLD, trend: true }));
       const page = await open(env, { w: 4, h: 3 });
       try {
-        assert(await page.evaluate((s) => !!document.querySelector(s + ' .sp-tile.is-stale'), SEL), 'not dimmed');
+        assert(await page.evaluate((s) => !!document.querySelector(s + ' .spd-tile.is-stale'), SEL), 'not dimmed');
         assert(/as of 7:40 AM/.test(await text(page, '.cell[data-widget="spending"]')), 'no as of');
       } finally { await page.ctx.close(); await env.setBudget(H.budgetSample.snapshot({ sentAt: FRESH, trend: true })); }
     });
@@ -731,7 +731,7 @@ async function main() {
           // 1 column: the figure, then the last day with data under it.
           const solo = await open(env, { w: 1, h: 1, lang: lang });
           try {
-            const t = await text(solo, SEL + ' .sp-solo-gap');
+            const t = await text(solo, SEL + ' .spd-solo-gap');
             assert(/12/.test(t), lang + ' 1x1: ' + await text(solo, SEL));
             const p = await solo.evaluate(inspect, [SEL, 0.85]);
             assert(!p.length, lang + ' 1x1: ' + p.join('; '));
@@ -752,11 +752,11 @@ async function main() {
           const page = await open(env, { w: 8, h: 3, lang: lang });
           try {
             await openPage(page);
-            const sub = await text(page, '#panel .sp-kpi-sub.is-gap');
+            const sub = await text(page, '#panel .spd-kpi-sub.is-gap');
             const lastWords = lang === 'en' ? 'Last data Nov 12' : 'Último dato 12 nov';
             assert(sub === lastWords + ' | ' + gapWords, lang + ' page: ' + sub);
-            assert(!/Down from|Baja desde/.test(await text(page, '#panel .sp-kpis')), lang + ': direction on the page');
-            const c = await page.evaluate(() => ({ days: document.querySelectorAll('#panel .sp-day').length, f: window.HUB_SPENDING_TEST.focus() }));
+            assert(!/Down from|Baja desde/.test(await text(page, '#panel .spd-kpis')), lang + ': direction on the page');
+            const c = await page.evaluate(() => ({ days: document.querySelectorAll('#panel .spd-day').length, f: window.HUB_SPENDING_TEST.focus() }));
             // 31 chart days to Nov 15; the last 3 are empty, so 28 drawn; focus on the last day with data.
             assert(c.days === 28 && c.f.n === 31 && c.f.date === '2026-11-12', JSON.stringify(c));
             const p = await page.evaluate(inspect, ['#panel .panel-body', 0.95]);

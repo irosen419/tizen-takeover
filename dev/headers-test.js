@@ -295,7 +295,10 @@ function edgeOn(p, id) {
     });
 
     await check('A language change refits every title (and the Soon badge) at once, and back', async () => {
-      const p = await page(env, { layout: LAYOUTS.main, lang: 'en' });
+      // A World Worth Saving 3 wide (the full name in English, AWWS in Spanish) and Mirror (Soon).
+      const lay = [{ widget: 'awws', x: 0, y: 0, w: 3, h: 3 }, { widget: 'mirror', x: 3, y: 0, w: 3, h: 3 }, { widget: 'today', x: 6, y: 0, w: 3, h: 3 },
+        { widget: 'calendar', x: 9, y: 0, w: 3, h: 6 }, { widget: 'weather', x: 0, y: 3, w: 3, h: 3 }, { widget: 'todo', x: 3, y: 3, w: 6, h: 3 }];
+      const p = await page(env, { layout: lay, lang: 'en' });
       const read = () => p.evaluate(() => ({ awws: document.querySelector('.cell[data-widget="awws"] .tile-title').textContent,
         soon: document.querySelector('.cell[data-widget="mirror"] .tile-badge').textContent }));
       const a = await read();
@@ -314,7 +317,8 @@ function edgeOn(p, id) {
 
     await check('Weather: the place is the title, Sample the badge; Spotify: its state as the badge; the Clock has no title row', async () => {
       for (const lang of ['en', 'es']) {
-        const p = await page(env, { layout: LAYOUTS.main, lang: lang });
+        // Get ready: Weather and Now Playing 3x2, where both keep their title row.
+        const p = await page(env, { layout: LAYOUTS['get-ready'], lang: lang });
         const r = await p.evaluate(() => {
           const q = (id, s) => { const e = document.querySelector('.cell[data-widget="' + id + '"] ' + s); return e && e.offsetParent !== null ? e.textContent : null; };
           return { wTitle: q('weather', '.tile-title'), wBadge: q('weather', '.tile-badge'), npTitle: q('nowplaying', '.tile-title'), npBadge: q('nowplaying', '.tile-badge'),
@@ -612,7 +616,7 @@ function edgeOn(p, id) {
       assert(JSON.stringify(heads) === JSON.stringify(headsOn), 'the headers changed: ' + JSON.stringify([heads, headsOn]));
     });
 
-    await check('The Clock page with four control groups fits its panel, every group inside (English and Spanish, panel and full screen)', async () => {
+    await check('The Clock page with five control groups (Face, Clock, Look, Language, Guest mode) fits its panel, every group inside (English and Spanish, panel and full screen)', async () => {
       for (const lang of ['en', 'es']) {
         const p = await pushPage(env, { layout: LAYOUTS.stock, lang: lang });
         await p.evaluate(() => window.HUB_TEST.openPanel('today'));
@@ -638,13 +642,13 @@ function edgeOn(p, id) {
         const errs = H.errorsOf(p, true);
         await p.context().close();
         [['panel', a], ['full screen', b]].forEach(([w, s]) => {
-          if (s.groups.length !== 4) out.push(w + ': ' + s.groups.length + ' groups');
+          if (s.groups.length !== 5) out.push(w + ': ' + s.groups.length + ' groups');
           if (s.frame !== s.ghost) out.push(w + ': frame ' + s.frame + ' vs content ' + s.ghost);
           s.groups.forEach((g) => {
             if (g.bottom > s.body.bottom + 1 || g.top < s.body.top - 1 || g.right > s.body.right + 1 || g.left < s.body.left - 1) out.push(w + ': "' + g.label + '" outside the panel ' + JSON.stringify(g) + ' ' + JSON.stringify(s.body));
           });
         });
-        assert(a.groups.length && /Guest mode|Modo invitados/.test(a.groups[3] && a.groups[3].label), lang + ': last group ' + JSON.stringify(a.groups[3]));
+        assert(a.groups.length && /Guest mode|Modo invitados/.test(a.groups[4] && a.groups[4].label), lang + ': last group ' + JSON.stringify(a.groups[a.groups.length - 1]));
         assert(!out.length, lang + ': ' + out.join('; '));
         assert(!errs.length, lang + ': console: ' + errs.join(' | '));
       }

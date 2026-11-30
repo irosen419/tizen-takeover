@@ -505,9 +505,9 @@ async function main() {
     const id = photos.idFor(fs.readdirSync(path.join(data, 'photos', 'orig'))[0]);
     const probe = cp.execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_name,profile,width,height,pix_fmt', '-of', 'compact=p=0:nk=1',
       path.join(data, 'photos', 'clip', id + '.mp4')], { encoding: 'utf8' }).trim();
-    assert.strictEqual(probe, 'h264|Main|720|1280|yuv420p');
+    assert.strictEqual(probe, 'h264|Constrained Baseline|540|960|yuv420p');
     const idx = JSON.parse(fs.readFileSync(path.join(data, 'photos', 'index.json'), 'utf8'));
-    assert.deepStrictEqual([idx.items[0].video, idx.items[0].w, idx.items[0].h, idx.items[0].dur], [1, 720, 1280, 1]);
+    assert.deepStrictEqual([idx.items[0].video, idx.items[0].w, idx.items[0].h, idx.items[0].dur], [1, 540, 960, 1]);
     assert.ok(fs.existsSync(path.join(data, 'photos', 'thumb', id + '.jpg')));
     // Nothing to do, calendar away: quiet.
     assert.strictEqual(run(bin + path.delimiter + process.env.PATH, { OFF: '1' }), '');

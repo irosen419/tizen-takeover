@@ -535,7 +535,7 @@ async function main() {
     });
 
     /* ---------- the layout switcher ---------- */
-    await check('the switcher shows ten layouts; to AWWS desk and back', async () => {
+    await check('the switcher shows every saved layout; to AWWS desk and back', async () => {
       const page = await env.newPage({});
       try {
         const start = await page.evaluate(() => document.querySelectorAll('.cell').length);
@@ -564,7 +564,8 @@ async function main() {
           return { items: items, over: b.scrollWidth > b.clientWidth + 1, width: window.innerWidth,
             active: (document.querySelector('.switcher-item.is-active') || {}).textContent };
         });
-        assert(bar.items.length === 11, 'layouts: ' + bar.items.map((i) => i.name).join(', '));
+        const saved = await page.evaluate(() => window.HUB_CONFIG.layouts.filter((l) => l && l.name).length);
+        assert(bar.items.length === saved, 'layouts: ' + bar.items.length + ' of ' + saved + ': ' + bar.items.map((i) => i.name).join(', '));
         assert(!bar.over, 'the bar overflows');
         for (const it of bar.items) assert(it.left >= 0 && it.right <= bar.width && !it.cut, 'pill cut: ' + it.name);
         const was = bar.active;
