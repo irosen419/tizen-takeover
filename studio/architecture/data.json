@@ -3263,7 +3263,8 @@
       "Passive: nothing is sent to WLED until a person sets a mood or runs a probe. The first mood saves a snapshot of the wall's state; Off sends it back (fallback: the live preset). A mood is one POST /json/state, checked first (ids, ranges, keys): it can select preset 2 but never saves or deletes a preset, playlist or config.",
       "Power: every body is fitted under an 800 mA budget with one fixed scale, flashes capped again. The bulb current is assumed (55 mA) until moods probe reads it, so palette moods may look dim.",
       "The lamp and bars change through the music lights store (a hidden look per mood), skipped while music lights are on. Thunder for the effects form dims the drum frame and returns; automatic thunder pauses 5 minutes after an outside cue.",
-      "Doors: /api/moods* (./hub moods, the mailbox moods.* commands), POST /moods/set for screens (saved ids only, rate limited), POST /api/command type mood for Home Assistant, GET /api/moods/now for its sensor. MOODS_DRY=1 makes every call a dry run."
+      "Doors: /api/moods* (./hub moods, the mailbox moods.* commands), POST /moods/set for screens (saved ids only, rate limited), POST /api/command type mood for Home Assistant, GET /api/moods/now for its sensor. MOODS_DRY=1 makes every call a dry run.",
+      "Sound: a mood with sound.play (Thunderstorm, Rainforest storm) can be set with sound (\"sound\": true); the hub only keeps the choice and the event counts, the mood sound player on the Pi host plays it."
      ],
      "files": [
       "pi/moods/controller.js",
@@ -3276,7 +3277,8 @@
       "pi/moods-test.js",
       "pi/moods-data-test.js",
       "pi/moods-compile-test.js",
-      "dev/mock-wall.js"
+      "dev/mock-wall.js",
+      "pi/moods/sounds.json"
      ],
      "talksTo": [
       {
@@ -3330,6 +3332,40 @@
        ],
        "notes": [
         "Never run on the wall: brightness scale, drift and gamma are unverified. Switch it on only after the Pi-render thread's own first run with Ian watching."
+       ]
+      },
+      {
+       "id": "pi.moods.sounds",
+       "title": "Mood sound player",
+       "kind": "service",
+       "status": "unverified",
+       "summary": "Plays a mood's sound on the Pi's speaker when the mood is set with sound (the right half of a split Home Assistant button, the Sound switch on the TV and phone).",
+       "details": [
+        "Runs on the Pi itself (not in Docker) as the user unit mood-sounds, because it plays through the Pi's audio (pw-play to the Bluetooth speaker). Asks the hub once a second over 127.0.0.1 what to play (GET /api/moods/sound) and reports what it does.",
+        "pi/moods/sounds.json lists the sounds: a loop (rain), a song played once, and short hits (thunder). Rainforest storm's thunder follows the mood's own thunder events, so the bulbs dim and the thunder rolls in after; Thunderstorm plays thunder at random times.",
+        "Files come once from the private mailbox bucket (files/mood-sounds/) into ~/.cache/home-hub/mood-sounds/. Songs never go in a public bucket. Another mood, Mood off, Wall off or sound off stops it within a second."
+       ],
+       "files": [
+        "pi/moods/sound-player.js",
+        "pi/moods/sounds.json",
+        "pi/moods/sounds.js",
+        "pi/moods/mood-sounds.service",
+        "pi/moods-sound-test.js"
+       ],
+       "talksTo": [
+        {
+         "to": "pi.server.control-api",
+         "label": "asks what to play once a second, reports state",
+         "dir": "both"
+        },
+        {
+         "to": "cloud.r2",
+         "label": "copies each sound file once",
+         "dir": "in"
+        }
+       ],
+       "notes": [
+        "Built 2026-11-30. Not yet run on the Pi: needs the user unit installed once (pi/README.md, Mood sounds)."
        ]
       }
      ]
@@ -6347,6 +6383,10 @@
     {
      "node": "pi.moods.engine",
      "say": "Rainforest moods with MOODS_ENGINE=forest: the renderer streams every bulb and takes thunder cues"
+    },
+    {
+     "node": "pi.moods.sounds",
+     "say": "Set with sound: the sound player on the Pi starts the rain loop on the speaker, with thunder after each thunder dim"
     },
     {
      "node": "pi.server.screen",

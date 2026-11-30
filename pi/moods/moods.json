@@ -1254,7 +1254,8 @@
         "kind": "storm",
         "hint": "A thunderstorm recording near the board",
         "hintEs": "Una grabación de tormenta cerca de la placa",
-        "cue": "thunder"
+        "cue": "thunder",
+        "play": "storm"
       },
       "ha": { "expose": true, "icon": "mdi:weather-lightning-rainy" }
     },
@@ -1302,7 +1303,8 @@
         "kind": "storm",
         "hint": "A rainforest thunderstorm recording",
         "hintEs": "Una grabación de tormenta en la selva",
-        "cue": "thunder"
+        "cue": "thunder",
+        "play": "storm"
       },
       "ha": { "expose": true, "icon": "mdi:weather-pouring" }
     },

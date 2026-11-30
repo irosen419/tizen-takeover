@@ -1,0 +1,24 @@
+# Mood sound player (pi/moods/sound-player.js): plays a mood's sound on the
+# Pi's speaker when the mood is started "with sound". A systemd user unit, like
+# music-lights. Install (pi/README.md, "Mood sounds"):
+#   cp pi/moods/mood-sounds.service ~/.config/systemd/user/mood-sounds.service
+#   systemctl --user daemon-reload && systemctl --user enable --now mood-sounds
+# It idles (plays nothing) until a mood is set with sound.
+# Undo: systemctl --user disable --now mood-sounds && rm ~/.config/systemd/user/mood-sounds.service
+# %h is your home folder; change the path if the repo lives elsewhere.
+[Unit]
+Description=Home Hub mood sounds (a mood's sound on the Pi's speaker)
+After=pipewire.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/code/tizen-takeover/pi
+ExecStart=/usr/bin/env node %h/code/tizen-takeover/pi/moods/sound-player.js
+Restart=on-failure
+RestartSec=30
+TimeoutStopSec=8
+Nice=5
+
+[Install]
+WantedBy=default.target

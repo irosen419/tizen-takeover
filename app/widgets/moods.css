@@ -274,6 +274,7 @@
   border: 0.06rem solid rgba(255, 255, 255, 0.08);
   white-space: nowrap;
 }
+.md-tag.is-sound { color: #bfe8f0; background: rgba(110, 196, 214, 0.14); border-color: rgba(110, 196, 214, 0.28); }
 .md-state.is-on { color: #c9f2d5; background: rgba(90, 197, 118, 0.18); border-color: rgba(90, 197, 118, 0.4); }
 .md-state.is-pending {
   color: #cfeeff;
@@ -297,6 +298,8 @@
   border: var(--edge) solid transparent;
 }
 .md-ctl.is-focused { background: var(--card-2); border-color: var(--focus); }
+/* Three controls (Sound, or Menorah's night) in the small panel: a little tighter, so Spanish +25% still fits. */
+.md-ctls.is-3 .md-ctl { min-height: 1.75rem; padding-top: 0.1rem; padding-bottom: 0.1rem; }
 .md-ctl-label {
   flex: 0 1 auto;
   min-width: 0;
@@ -463,6 +466,7 @@
 .md-page.is-full .md-state { font-size: 0.82rem; padding: 0.06rem 0.55rem 0.1rem; }
 .md-page.is-full .md-ctls { margin-top: 0.9rem; }
 .md-page.is-full .md-ctl { min-height: 3rem; padding: 0.45rem 0.9rem; }
+.md-page.is-full .md-ctls.is-3 .md-ctl { min-height: 3rem; padding: 0.45rem 0.9rem; }
 .md-page.is-full .md-ctl-label { font-size: 1.15rem; }
 .md-page.is-full .md-pip { margin-left: 0.6rem; }
 .md-page.is-full .md-pip-dot { width: 0.95rem; height: 0.95rem; }

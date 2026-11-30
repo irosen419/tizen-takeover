@@ -117,6 +117,8 @@ function fakePi(opts) {
     if (typeof body.bri === 'number') res.now.bri = body.bri;
     if (typeof body.night === 'number') { res.now.night = body.night; pickNight(body.night); }
     if (typeof body.pair === 'boolean') res.now.pair = body.pair;
+    if (typeof body.sound === 'boolean') res.now.sound = body.sound ? 'storm' : '';
+    else if (body.id && !body.step && res.now.id !== n.id) res.now.sound = '';
     res.last = { result: 'ok', at: 0 };
     setTimeout(bump, 150);
     return { status: 200, body: { ok: true, result: 'ok' } };
@@ -477,6 +479,31 @@ async function startRealPi(o) {
       assert(!p.night, 'a night stepper for a mood that is not Menorah');
       page.fake.posts.length = 0;
     });
+    await check('Sound (a mood with a sound): the switch shows only for it, OK sends { id, sound, step }, the card says Sound', async () => {
+      assert(!(await page.evaluate(() => !!document.querySelector('#panel [data-ctl="sound"]'))), 'no Sound switch for a mood without a sound');
+      const tagged = await page.evaluate(() => [].map.call(document.querySelectorAll('#panel .md-card .md-tag.is-sound'), (t) => t.closest('.md-card').getAttribute('data-mood')).sort());
+      assert(JSON.stringify(tagged) === JSON.stringify(['rainforest-storm', 'thunderstorm']), 'Sound tags: ' + tagged);
+      await goCard(page, 'thunderstorm');
+      await H.key(page, 'Enter');
+      await H.until(async () => (await panelInfo(page)).active[0] === 'thunderstorm', 4000, 'not confirmed');
+      assert(page.fake.posts[0].id === 'thunderstorm' && page.fake.posts[0].sound === undefined, 'a tap is lights only: ' + JSON.stringify(page.fake.posts));
+      page.fake.posts.length = 0;
+      await leftToControls(page);
+      await H.key(page, 'ArrowDown', 2);
+      const sw = () => page.evaluate(() => { const n = document.querySelector('#panel [data-ctl="sound"]'); return n ? { focus: n.className.indexOf('is-focused') >= 0, text: n.querySelector('.md-switch-text').textContent } : null; });
+      let q = await sw();
+      assert(q && q.focus && q.text === 'Lights only', JSON.stringify(q));
+      await H.key(page, 'Enter');
+      q = await sw();
+      assert(q.text === 'With sound', JSON.stringify(q));
+      await H.until(() => page.fake.posts.length > 0, 3000, 'nothing sent');
+      assert(JSON.stringify(page.fake.posts[0]) === JSON.stringify({ id: 'thunderstorm', sound: true, step: true }), JSON.stringify(page.fake.posts));
+      await H.until(() => page.evaluate(() => window.HUB_LIVE.get('moods').now.sound === 'storm'), 4000, 'the Pi did not take it');
+      await H.sleep(300);
+      assert((await sw()).text === 'With sound', 'stays on once the Pi says so');
+      page.fake.posts.length = 0;
+    });
+
     await check('no console errors (English panel)', async () => {
       const errs = H.errorsOf(page, true);
       assert(!errs.length, errs.join(' | '));
@@ -542,6 +569,29 @@ async function startRealPi(o) {
             assert(!eng, mode + ': English "' + (eng && eng[0]) + '"');
             assert(/Toda la pared/.test(s.text) && /Brillo/.test(s.text) && /Navidad/.test(s.text), mode + ': ' + s.text.slice(0, 120));
           }
+        }
+        const errs = H.errorsOf(p, true);
+        assert(!errs.length, errs.join(' | '));
+        await p.ctx.close();
+      });
+      await check(tag + ': a mood with sound on: the Sound switch and tag fit, nothing clipped', async () => {
+        const p = await open(Object.assign({}, o, { fake: Object.assign({}, o.fake || {}, { now: { id: 'thunderstorm', bri: 100, sound: 'storm' } }) }));
+        await H.openPanel(p, 'moods');
+        for (const mode of ['panel', 'full']) {
+          if (mode === 'full') await H.fullScreen(p);
+          const s = await p.evaluate(survey, 'panel');
+          assert(!s.outside.length, mode + ' outside: ' + s.outside.join(' | '));
+          assert(!s.tight.length, mode + ' tight: ' + s.tight.join(' | '));
+          const sw = await p.evaluate(() => {
+            const n = document.querySelector('#panel [data-ctl="sound"]');
+            if (!n) return null;
+            const t = n.querySelector('.md-switch-text'), l = n.querySelector('.md-ctl-label'), r = n.getBoundingClientRect();
+            const inside = [t, l].every((x) => { const b = x.getBoundingClientRect(); return b.left >= r.left - 1 && b.right <= r.right + 1 && b.top >= r.top - 1 && b.bottom <= r.bottom + 1; });
+            return { text: t.textContent, label: l.textContent, inside, h: t.scrollHeight <= t.clientHeight + 1 };
+          });
+          assert(sw && sw.inside && sw.h, mode + ' switch: ' + JSON.stringify(sw));
+          if (o.lang === 'es') assert(/^Con sonido/.test(sw.text) && /^Sonido/.test(sw.label), mode + ': ' + JSON.stringify(sw));
+          else assert(sw.text === 'With sound' && sw.label === 'Sound', mode + ': ' + JSON.stringify(sw));
         }
         const errs = H.errorsOf(p, true);
         assert(!errs.length, errs.join(' | '));
@@ -638,6 +688,36 @@ async function startRealPi(o) {
       await H.until(() => p.evaluate(() => (document.querySelector('.mt-name') || {}).textContent === 'Sunset'), 6000, 'the phone did not follow');
       assert(!errors.length, errors.join(' | '));
       await ctx.close();
+    });
+
+    await check('the phone: a mood with sound shows the Sound switch (Spanish too); a tap sends { id, step, sound }', async () => {
+      for (const lang of ['en', 'es']) {
+        const fake = fakePi({ now: { id: 'thunderstorm', bri: 100, sound: '' } });
+        const ctx = await env.browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
+        await ctx.addInitScript((l) => { try { localStorage.setItem('homeHub.lang', l); } catch (e) { /* none */ } }, lang);
+        const errors = [];
+        await fake.touchRoute(ctx, env.PAGE);
+        const p = await ctx.newPage();
+        p.on('pageerror', (e) => errors.push(e.message));
+        await p.goto(env.PAGE + '/touch.html?as=phone#/moods');
+        await p.waitForSelector('.mt-hero svg', { timeout: 10000 });
+        const find = () => p.evaluate(() => {
+          const rows = [].slice.call(document.querySelectorAll('.mt-ctl'));
+          const row = rows.filter((r) => /^(Sound|Sonido)$/.test((r.querySelector('.mt-ctl-label') || {}).textContent || ''))[0];
+          if (!row) return null;
+          const b = row.querySelector('.mt-switch'), rb = row.getBoundingClientRect(), bb = b.getBoundingClientRect();
+          return { text: b.textContent, inside: bb.right <= rb.right + 1 && bb.left >= rb.left - 1, wide: document.documentElement.scrollWidth };
+        });
+        let q = await find();
+        assert(q && q.inside && q.wide <= 390 && q.text === (lang === 'es' ? 'Solo luces' : 'Lights only'), lang + ' ' + JSON.stringify(q));
+        await p.evaluate(() => { [].slice.call(document.querySelectorAll('.mt-ctl')).filter((r) => /^(Sound|Sonido)$/.test(r.querySelector('.mt-ctl-label').textContent))[0].querySelector('.mt-switch').click(); });
+        await H.until(() => fake.posts.length > 0, 3000, 'nothing sent');
+        assert(JSON.stringify(fake.posts[0]) === JSON.stringify({ id: 'thunderstorm', step: true, sound: true }), JSON.stringify(fake.posts));
+        q = await find();
+        assert(q.text === (lang === 'es' ? 'Con sonido' : 'With sound'), lang + ' ' + JSON.stringify(q));
+        assert(!errors.length, errors.join(' | '));
+        await ctx.close();
+      }
     });
 
     /* ----- the same widget against the real Pi (pi/server.js in this process) ----- */

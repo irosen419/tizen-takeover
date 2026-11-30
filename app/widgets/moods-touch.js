@@ -49,7 +49,7 @@
         group: m.group === 'vases' ? 'vases' : 'wall', sw: sw, tags: tags, bri: typeof m.bri === 'number' ? m.bri : 100,
         family: typeof m.family === 'string' && /^[a-z0-9-]{1,40}$/.test(m.family) ? m.family : '',
         night: night ? { min: Math.max(1, night.min | 0 || 1), max: Math.min(8, night.max | 0 || 8), tonight: night.tonight | 0 || 0 } : null,
-        pv: m.pv && typeof m.pv === 'object' ? m.pv : null });
+        pv: m.pv && typeof m.pv === 'object' ? m.pv : null, sound: m.sound === true });
     }
     return out;
   }
@@ -66,7 +66,7 @@
 
   function renderTouch(host, ctx) {
     var t = ctx.t;
-    var st = { pending: null, note: null, bri: null, night: null, pair: null, dragging: false, sig: '' };
+    var st = { pending: null, note: null, bri: null, night: null, pair: null, sound: null, dragging: false, sig: '' };
     var root = el('div', 'mt-root', host);
 
     function T(key, en, vars) { return t('moods.' + key, en, vars); }
@@ -98,6 +98,8 @@
       return n && m && n.id === m.id && typeof n.bri === 'number' ? Math.round(n.bri) : (m ? m.bri : 100);
     }
     function pairOn(d) { if (st.pair !== null) return st.pair; var n = d && d.now; return !(n && n.pair === false); }
+    // The mood on now plays its sound on the Pi's speaker (now.sound names it).
+    function soundOn(d) { if (st.sound !== null) return st.sound; var n = d && d.now; return !!(n && n.sound); }
     function nightOf(d, m) {
       if (!m || !m.night) return null;
       // The Pi's night for today on every Menorah card, the one on too: the
@@ -131,6 +133,7 @@
       // family) share it, so moving between them keeps it (the Pi does the same).
       var was = find(ms, current(d));
       if (current(d) !== id && !(was && m && was.night && m.night && was.family && was.family === m.family)) st.night = null;
+      if (current(d) !== id) st.sound = null; // a new mood starts lights only
       st.pending = { id: id, at: new Date().getTime() };
       st.bri = null;
       st.note = { text: T('sending', 'Sending…'), kind: '' };
@@ -154,19 +157,20 @@
       var body = { id: id, step: true };
       for (var k in extra) if (extra.hasOwnProperty(k)) body[k] = extra[k];
       send(body, function (err) {
-        if (err) { st.bri = null; st.night = null; st.note = { text: err, kind: 'bad' }; draw(true); }
+        if (err) { st.bri = null; st.night = null; st.sound = null; st.note = { text: err, kind: 'bad' }; draw(true); }
         ctx.refresh();
       });
     }
 
     function draw(force) {
       var d = ctx.data();
-      var sig = JSON.stringify([ctx.lang(), ctx.status(), d && d.now, d && d.state, d && d.problem, st.pending && st.pending.id, st.note && st.note.text, st.bri, st.night, st.pair]);
+      var sig = JSON.stringify([ctx.lang(), ctx.status(), d && d.now, d && d.state, d && d.problem, st.pending && st.pending.id, st.note && st.note.text, st.bri, st.night, st.pair, st.sound]);
       if (!force && (sig === st.sig || st.dragging)) return;
       st.sig = sig;
       // The Pi's state confirms what was on its way.
       if (st.pending && selNow(d) === st.pending.id) st.pending = null;
       if (st.night !== null && d && d.now && d.now.night === st.night) st.night = null; // the Pi has it
+      if (st.sound !== null && d && d.now && !!d.now.sound === st.sound) st.sound = null;
       while (root.firstChild) root.removeChild(root.firstChild);
       if (!d || !isArr(d.moods)) {
         el('div', 'mt-name', root, ctx.status() === 'offline' ? T('offline', 'Can’t reach the Pi') : T('waiting', 'Waiting for the Pi'));
@@ -242,6 +246,20 @@
         if (m) sendFor(m.id, { pair: st.pair });
         draw(true);
       });
+      // Sound, for a mood that has one: lights only, or its sound on the Pi's speaker too.
+      if (m && m.sound) {
+        var srow = el('div', 'mt-ctl', ctls);
+        el('span', 'mt-ctl-label', srow, T('sound', 'Sound'));
+        var son = soundOn(d);
+        var ssw = el('button', 'mt-switch', srow, son ? T('soundWith', 'With sound') : T('soundOff', 'Lights only'));
+        ssw.type = 'button';
+        ssw.setAttribute('aria-pressed', son ? 'true' : 'false');
+        ssw.addEventListener('click', function () {
+          st.sound = !son;
+          sendFor(m.id, { sound: st.sound });
+          draw(true);
+        });
+      }
       // Menorah's night.
       if (m && m.night) {
         var n = nightOf(d, m);
@@ -306,7 +324,9 @@
       if (sending) el('span', 'md-state is-pending', foot, T('sending', 'Sending…'));
       else if (active) el('span', 'md-state is-on', foot, m && m.base !== 'off' ? T('onNow', 'On now') : T('offNow', 'Off now'));
       var tags = m ? m.tags : [];
-      for (var k = 0; k < tags.length && k < (sending || active ? 1 : 2); k++) el('span', 'md-tag', foot, tagWord(tags[k]));
+      var shown = 0;
+      if (m && m.sound && !sending && !active) { el('span', 'md-tag is-sound', foot, T('tag.sound', 'Sound')); shown = 1; }
+      for (var k = 0; k < tags.length && k < (sending || active ? 1 : 2) - shown; k++) el('span', 'md-tag', foot, tagWord(tags[k]));
       b.addEventListener('click', function () { if (!active) apply(id, ctx.data()); });
     }
 

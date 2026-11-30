@@ -17,6 +17,9 @@
  *
  * The "mood" command's data (handled on the Pi, plan 4.3):
  *   { "id": "<mood id>" }       set a mood            (POST /api/moods/set)
+ *   { "id": "<mood id>", "sound": true }   the mood with its sound on the Pi's speaker
+ *                               (moods with sound.play: a split button, left lights only
+ *                               with "sound": false, right with sound)
  *   { "id": "off" }             Mood off: the wall as it was (POST /api/moods/off)
  *   { "wall": "off" }           Wall off: every bulb off (POST /api/moods/look)
  *   { "wall": "sections" }      Wall sections: the wall's own preset (POST /api/moods/look)
@@ -65,6 +68,11 @@ function exposed(catalog) {
     .sort((a, b) => a.n - b.n);
 }
 
+// A mood with a sound (sound.play in moods.json): one wide split button,
+// left part lights only, right part with sound.
+const hasSound = (m) => !!(m.sound && m.sound.play);
+const SPLIT = { left: 5, right: 3, name: 'With sound', icon: 'mdi:volume-high' };
+
 function button(ind, name, icon, data, cols) {
   const p = ' '.repeat(ind);
   return [
@@ -104,7 +112,7 @@ function nowCard(ind) {
     p + "    The wall is as it was before the last mood.{% elif id == 'wall-off' %}### Wall off",
     p + "    Every bulb on the wall is off.{% elif id == 'wall-sections' %}### Wall sections",
     p + "    Each part of the wall in its own color.{% else %}### {{ state_attr(" + s + ", 'name') }} · {{ state_attr(" + s + ", 'bri') }}%",
-    p + "    {{ 'Pi-drawn' if state_attr(" + s + ", 'path') == 'pi-drawn' else 'WLED effects' }}{% if state_attr(" + s + ", 'stale') %} · Changed somewhere else{% endif %}{% endif %}",
+    p + "    {{ 'Pi-drawn' if state_attr(" + s + ", 'path') == 'pi-drawn' else 'WLED effects' }}{% if state_attr(" + s + ", 'sound') %} · With sound{% endif %}{% if state_attr(" + s + ", 'stale') %} · Changed somewhere else{% endif %}{% endif %}",
     p + '- type: entities',
     p + '  grid_options:',
     p + '    columns: 12',
@@ -133,7 +141,9 @@ function dashboardYaml(catalog, opt) {
     stage === 'a'
       ? 'Stage A needs no HA file change and no restart.'
       : 'Stage B needs moods-package.yaml installed first (sensor.wall_mood, select.wall_mood).',
-    'A mood also sets the lamp and bars when the hub pairs them (its default; skipped while music lights are on).'
+    'A mood also sets the lamp and bars when the hub pairs them (its default; skipped while music lights are on).',
+    'A mood with a sound is a split button: the left part lights only, the right part ("With sound")',
+    'also plays its sound on the Pi\'s speaker (needs the mood-sounds player on the Pi).'
   ]));
   out.push('title: "Wall moods"');
   out.push('views:');
@@ -167,7 +177,12 @@ function dashboardYaml(catalog, opt) {
     out.push('        cards:');
     Array.prototype.push.apply(out, heading(10, g[1]));
     list.forEach((m) => {
-      Array.prototype.push.apply(out, button(10, m.name, m.ha.icon, { id: m.id }));
+      if (hasSound(m)) {
+        Array.prototype.push.apply(out, button(10, m.name, m.ha.icon, { id: m.id, sound: false }, SPLIT.left));
+        Array.prototype.push.apply(out, button(10, SPLIT.name, SPLIT.icon, { id: m.id, sound: true }, SPLIT.right));
+      } else {
+        Array.prototype.push.apply(out, button(10, m.name, m.ha.icon, { id: m.id }));
+      }
     });
   });
   const stray = moods.filter((m) => !GROUPS.some((g) => g[0] === groupOf(m)));
@@ -207,7 +222,7 @@ function packageYaml(catalog, opt) {
   out.push('        unique_id: wall_mood');
   out.push('        icon: mdi:wall-sconce-flat-variant');
   out.push('        value_template: "{{ \'wall-\' ~ value_json.wall if value_json.id == \'off\' and value_json.wall in [\'off\', \'sections\'] else value_json.id }}"');
-  out.push('        json_attributes: [name, bri, path, stale]');
+  out.push('        json_attributes: [name, bri, path, stale, sound]');
   out.push('');
   out.push('script:');
   names.forEach((n) => {

@@ -1,0 +1,319 @@
+/*
+ * Tests for the mood sound player (pi/moods/sound-player.js) and the sound
+ * list (pi/moods/sounds.json, pi/moods/sounds.js). Run from the repo root:
+ *
+ *   node pi/moods-sound-test.js
+ *
+ * The player runs with a pretend hub, pretend files and a pretend pw-play:
+ * nothing plays, nothing reaches the bucket. Fake timers, a counter clock.
+ * Prints one line per check, then "N passed, M failed".
+ */
+'use strict';
+
+const assert = require('assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const SP = require('./moods/sound-player');
+const S = require('./moods/sounds');
+const C = require('./moods/catalog');
+
+let passed = 0;
+let failed = 0;
+async function check(name, fn) {
+  try {
+    await fn();
+    passed++;
+    console.log('ok   ' + name);
+  } catch (e) {
+    failed++;
+    console.log('FAIL ' + name + '\n     ' + (e && e.stack ? e.stack.split('\n').slice(0, 4).join('\n     ') : e));
+  }
+}
+const flush = () => new Promise((r) => setImmediate(r));
+
+const STORM = { id: 'storm', name: 'Storm', loop: { file: 'rain.ogg', volume: 0.5 }, hits: { files: ['thunder.ogg'], volume: 0.8, cue: 'thunder', every: [40, 100] } };
+const SONG = { id: 'carol', name: 'Carol', once: { file: 'carol.ogg', volume: 0.7 } };
+
+function world(o) {
+  const x = o || {};
+  const w = {
+    clock: 1000, answer: { ok: true, prefix: 'files/mood-sounds/', id: '', since: 0, play: null, events: [], cues: {} },
+    have: new Set(x.have || []), bucket: new Set(x.bucket || []), fetched: [], procs: [], reports: [], logs: [], timers: [],
+    speaker: x.speaker || 'ok', down: false
+  };
+  w.player = SP.createPlayer({
+    ask: () => (w.down ? Promise.reject(new Error('down')) : Promise.resolve(JSON.parse(JSON.stringify(w.answer)))),
+    report: (s) => { w.reports.push(s); return Promise.resolve(); },
+    files: {
+      path: (n) => '/cache/' + n,
+      have: (n) => w.have.has(n),
+      fetch: (prefix, n) => { w.fetched.push(prefix + n); if (w.failNext) { w.failNext = false; return Promise.reject(new Error('timeout')); } if (w.bucket.has(n)) { w.have.add(n); return Promise.resolve('ok'); } return Promise.resolve('missing'); }
+    },
+    play: (file, vol) => {
+      const p = { file, vol, stopped: false, exit: null };
+      p.handle = { stop: () => { p.stopped = true; }, onExit: (fn) => { p.exit = fn; } };
+      p.end = () => p.exit && p.exit();
+      w.procs.push(p);
+      return p.handle;
+    },
+    speaker: () => (w.speakerP ? w.speakerP : Promise.resolve(w.speaker)),
+    now: () => w.clock,
+    rng: () => 0.5,
+    log: (l) => w.logs.push(l),
+    timers: {
+      setTimeout: (fn, ms) => { const t = { fn, ms }; w.timers.push(t); return t; },
+      clearTimeout: (t) => { const i = w.timers.indexOf(t); if (i >= 0) w.timers.splice(i, 1); }
+    }
+  });
+  w.tick = async () => { await w.player.tick(); await flush(); await flush(); await flush(); };
+  w.live = () => w.procs.filter((p) => !p.stopped && !p.ended);
+  w.runTimer = () => { const t = w.timers.shift(); if (t) t.fn(); return t; };
+  return w;
+}
+const playing = (w, file) => w.procs.filter((p) => p.file === '/cache/' + file && !p.stopped);
+
+async function main() {
+  await check('sounds.json is valid; every mood with sound.play names a sound in it; the files are plain names', () => {
+    const d = S.load();
+    assert.deepStrictEqual(S.check(d), []);
+    const cat = C.load(null).catalog;
+    const withPlay = cat.moods.filter((m) => m.sound && m.sound.play);
+    assert.ok(withPlay.length >= 2);
+    withPlay.forEach((m) => assert.ok(S.byId(d, m.sound.play), m.id));
+    d.sounds.forEach((s) => S.filesOf(s).forEach((f) => assert.ok(SP.SAFE_NAME.test(f), f)));
+    assert.strictEqual(d.prefix, 'files/mood-sounds/');
+  });
+
+  await check('sounds check() refuses bad data', () => {
+    const bad = (s) => S.check({ v: 1, prefix: 'files/mood-sounds/', sounds: [s] }).length > 0;
+    assert.ok(bad({ id: 'x', name: 'X' }), 'neither loop nor once');
+    assert.ok(bad({ id: 'x', name: 'X', loop: { file: 'a.ogg', volume: 0.5 }, once: { file: 'b.ogg', volume: 0.5 } }), 'both');
+    assert.ok(bad({ id: 'x', name: 'X', loop: { file: '../a.ogg', volume: 0.5 } }), 'a path');
+    assert.ok(bad({ id: 'x', name: 'X', loop: { file: 'a.mp3', volume: 0.5 } }), 'mp3');
+    assert.ok(bad({ id: 'x', name: 'X', loop: { file: 'a.ogg', volume: 2 } }), 'too loud');
+    assert.ok(bad({ id: 'x', name: 'X', once: { file: 'a.ogg', volume: 0.5 }, hits: { files: ['b.ogg'], volume: 0.5, every: [20, 40] } }), 'hits without a loop');
+    assert.ok(bad({ id: 'x', name: 'X', loop: { file: 'a.ogg', volume: 0.5 }, hits: { files: ['b.ogg'], volume: 0.5 } }), 'hits need cue or every');
+    assert.ok(S.check({ v: 1, prefix: 'https://x/', sounds: [] }).length > 0, 'a web address as prefix');
+    assert.deepStrictEqual(S.check({ v: 1, prefix: 'files/mood-sounds/', sounds: [STORM, SONG] }), []);
+  });
+
+  await check('a mood with sound: the files are copied once, the loop plays, then plays again when it ends', async () => {
+    const w = world({ bucket: ['rain.ogg', 'thunder.ogg'] });
+    await w.tick();
+    assert.strictEqual(w.procs.length, 0, 'nothing on with no sound');
+    assert.deepStrictEqual(w.reports, ['idle']);
+    w.answer = Object.assign(w.answer, { id: 'rainforest-storm', since: 5, play: STORM, events: ['thunder'], cues: { thunder: 4 } });
+    await w.tick();
+    assert.deepStrictEqual(w.fetched, ['files/mood-sounds/rain.ogg', 'files/mood-sounds/thunder.ogg']);
+    assert.strictEqual(playing(w, 'rain.ogg').length, 1);
+    assert.strictEqual(playing(w, 'rain.ogg')[0].vol, 0.5);
+    assert.strictEqual(w.player.state(), 'playing');
+    assert.ok(w.logs.indexOf('mood sounds: 2 files copied') >= 0);
+    await w.tick();
+    assert.strictEqual(w.fetched.length, 2, 'copied only once');
+    // The loop ends after a while: it starts again.
+    w.clock += 200000;
+    playing(w, 'rain.ogg')[0].end();
+    playing(w, 'rain.ogg')[0].stopped = true;
+    assert.strictEqual(w.timers.length, 1);
+    w.runTimer();
+    assert.strictEqual(w.procs.filter((p) => p.file === '/cache/rain.ogg').length, 2);
+  });
+
+  await check('thunder follows the mood\'s own thunder events; a hub restart (count back to 0) is not a hit', async () => {
+    const w = world({ have: ['rain.ogg', 'thunder.ogg'] });
+    w.answer = Object.assign(w.answer, { id: 'rainforest-storm', since: 5, play: STORM, events: ['thunder'], cues: { thunder: 4 } });
+    await w.tick();
+    assert.strictEqual(playing(w, 'thunder.ogg').length, 0, 'the old count is the base');
+    assert.strictEqual(w.timers.length, 0, 'no random clock when the mood has the event');
+    w.answer.cues.thunder = 5;
+    await w.tick();
+    assert.strictEqual(playing(w, 'thunder.ogg').length, 1);
+    assert.strictEqual(playing(w, 'thunder.ogg')[0].vol, 0.8);
+    w.answer.cues.thunder = 7;
+    await w.tick();
+    assert.strictEqual(w.procs.filter((p) => p.file === '/cache/thunder.ogg').length, 1, 'one at a time');
+    w.procs.filter((p) => p.file === '/cache/thunder.ogg')[0].end();
+    w.answer.cues.thunder = 0;
+    await w.tick();
+    w.answer.cues.thunder = 0;
+    await w.tick();
+    assert.strictEqual(w.procs.filter((p) => p.file === '/cache/thunder.ogg').length, 1, 'a drop to 0 sets a new base');
+    w.answer.cues.thunder = 1;
+    await w.tick();
+    assert.strictEqual(w.procs.filter((p) => p.file === '/cache/thunder.ogg').length, 2);
+  });
+
+  await check('a mood without the event (Thunderstorm): thunder at random times on the timers', async () => {
+    const w = world({ have: ['rain.ogg', 'thunder.ogg'] });
+    w.answer = Object.assign(w.answer, { id: 'thunderstorm', since: 9, play: STORM, events: [], cues: {} });
+    await w.tick();
+    assert.strictEqual(w.timers.length, 1);
+    assert.strictEqual(w.timers[0].ms, 70000, 'halfway between 40 and 100 s with rng 0.5');
+    w.runTimer();
+    assert.strictEqual(playing(w, 'thunder.ogg').length, 1);
+    assert.strictEqual(w.timers.length, 1, 'the next one is set');
+  });
+
+  await check('another mood, sound off, or the hub gone a minute: everything stops', async () => {
+    const w = world({ have: ['rain.ogg', 'thunder.ogg'] });
+    w.answer = Object.assign(w.answer, { id: 'thunderstorm', since: 9, play: STORM, events: [], cues: {} });
+    await w.tick();
+    const rain = playing(w, 'rain.ogg')[0];
+    w.answer = Object.assign(w.answer, { id: '', since: 0, play: null, events: [] });
+    await w.tick();
+    assert.ok(rain.stopped);
+    assert.strictEqual(w.timers.length, 0, 'the thunder clock is gone');
+    assert.strictEqual(w.player.state(), 'idle');
+    rain.end();
+    assert.strictEqual(w.procs.length, 1, 'a stopped loop never starts again');
+    // Set again (a new since): plays again.
+    w.answer = Object.assign(w.answer, { id: 'thunderstorm', since: 20, play: STORM, events: [] });
+    await w.tick();
+    assert.strictEqual(playing(w, 'rain.ogg').length, 1);
+    w.down = true;
+    w.clock += 30000;
+    await w.tick();
+    assert.strictEqual(playing(w, 'rain.ogg').length, 1, 'a short gap keeps playing');
+    w.clock += 31000;
+    await w.tick();
+    assert.strictEqual(playing(w, 'rain.ogg').length, 0);
+    assert.ok(w.logs.indexOf('mood sounds: the hub is not answering, stopped') >= 0);
+  });
+
+  await check('a song plays once and the player goes quiet; the lights are the hub\'s business', async () => {
+    const w = world({ have: ['carol.ogg'] });
+    w.answer = Object.assign(w.answer, { id: 'carol-of-the-bells', since: 3, play: SONG, events: [] });
+    await w.tick();
+    assert.strictEqual(playing(w, 'carol.ogg').length, 1);
+    playing(w, 'carol.ogg')[0].end();
+    await w.tick();
+    assert.strictEqual(w.procs.length, 1, 'not played again');
+    assert.strictEqual(w.player.state(), 'idle');
+  });
+
+  await check('a file not in the bucket: missing, tried again after 5 minutes; no speaker: waits', async () => {
+    const w = world({ bucket: [] });
+    w.answer = Object.assign(w.answer, { id: 'thunderstorm', since: 9, play: STORM, events: [] });
+    await w.tick();
+    assert.strictEqual(w.player.state(), 'missing');
+    assert.strictEqual(w.procs.length, 0);
+    await w.tick();
+    assert.ok(w.reports.indexOf('missing') >= 0, 'reported on the next round');
+    assert.strictEqual(w.fetched.length, 1, 'not again at once');
+    w.bucket.add('rain.ogg');
+    w.bucket.add('thunder.ogg');
+    w.clock += 5 * 60 * 1000 + 1;
+    await w.tick();
+    assert.strictEqual(w.player.state(), 'playing');
+    const w2 = world({ have: ['rain.ogg', 'thunder.ogg'], speaker: 'none' });
+    w2.answer = Object.assign(w2.answer, { id: 'thunderstorm', since: 9, play: STORM, events: [] });
+    await w2.tick();
+    assert.strictEqual(w2.player.state(), 'nospeaker');
+    assert.strictEqual(w2.procs.length, 0);
+    w2.speaker = 'ok';
+    w2.clock += 31000;
+    await w2.tick();
+    assert.strictEqual(w2.player.state(), 'playing');
+  });
+
+  await check('a loop that keeps stopping at once: failed after 3 tries, until the next mood', async () => {
+    const w = world({ have: ['rain.ogg', 'thunder.ogg'] });
+    w.answer = Object.assign(w.answer, { id: 'thunderstorm', since: 9, play: STORM, events: [] });
+    await w.tick();
+    for (let i = 0; i < 3; i++) {
+      const p = w.procs.filter((x) => x.file === '/cache/rain.ogg').pop();
+      p.end();
+      const t = w.timers.filter((x) => x.ms === 150)[0];
+      if (t) { w.timers.splice(w.timers.indexOf(t), 1); t.fn(); }
+    }
+    assert.strictEqual(w.player.state(), 'failed');
+    assert.strictEqual(w.procs.filter((x) => x.file === '/cache/rain.ogg').length, 3);
+  });
+
+  await check('reports: on each change and every 30 s, never more', async () => {
+    const w = world({ have: ['rain.ogg', 'thunder.ogg'] });
+    await w.tick();
+    await w.tick();
+    assert.deepStrictEqual(w.reports, ['idle']);
+    w.clock += 30001;
+    await w.tick();
+    assert.deepStrictEqual(w.reports, ['idle', 'idle']);
+  });
+
+  await check('the file store: plain names only, written whole, missing when the bucket has none', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-snd-'));
+    const objs = { 'files/mood-sounds/rain.ogg': Buffer.from('OggS-test') };
+    const st = SP.fileStore(dir, { get: async (k) => objs[k] || null });
+    assert.strictEqual(st.have('rain.ogg'), false);
+    assert.strictEqual(await st.fetch('files/mood-sounds/', 'rain.ogg'), 'ok');
+    assert.strictEqual(st.have('rain.ogg'), true);
+    assert.strictEqual(fs.readFileSync(path.join(dir, 'rain.ogg'), 'utf8'), 'OggS-test');
+    assert.strictEqual(await st.fetch('files/mood-sounds/', 'nope.ogg'), 'missing');
+    assert.strictEqual(await st.fetch('files/mood-sounds/', '../x.ogg'), 'failed');
+    assert.strictEqual(await st.fetch('https://evil/', 'rain.ogg'), 'failed');
+    assert.strictEqual(await SP.fileStore(dir, null).fetch('files/mood-sounds/', 'x.ogg'), 'missing');
+    assert.deepStrictEqual(fs.readdirSync(dir), ['rain.ogg'], 'no temp file left');
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  await check('logs: fixed words and counts only, never a file name', async () => {
+    const w = world({ bucket: ['rain.ogg', 'thunder.ogg'] });
+    w.answer = Object.assign(w.answer, { id: 'thunderstorm', since: 9, play: STORM, events: [] });
+    await w.tick();
+    assert.ok(w.logs.length > 0);
+    w.logs.forEach((l) => {
+      assert.match(l, /^mood sounds: /);
+      assert.ok(!/\.ogg|rain|thunder|storm/i.test(l), l);
+    });
+  });
+
+  await check('sound off then on again before the first start finishes: one rain loop, not two', async () => {
+    const w = world({ have: ['rain.ogg', 'thunder.ogg'] });
+    let r1; w.speakerP = new Promise((r) => { r1 = r; });
+    w.answer = Object.assign(w.answer, { id: 'thunderstorm', since: 9, play: STORM, events: [] });
+    await w.tick();
+    w.answer.play = null; await w.tick();
+    let r2; w.speakerP = new Promise((r) => { r2 = r; });
+    w.answer.play = STORM; await w.tick();
+    r1('ok'); await flush(); await flush();
+    r2('ok'); await flush(); await flush();
+    assert.strictEqual(playing(w, 'rain.ogg').length, 1);
+    assert.strictEqual(w.player.state(), 'playing');
+  });
+
+  await check('the loop gives up after quick exits: the thunder clock stops too', async () => {
+    const w = world({ have: ['rain.ogg', 'thunder.ogg'] });
+    w.answer = Object.assign(w.answer, { id: 'thunderstorm', since: 9, play: STORM, events: [] });
+    await w.tick();
+    assert.ok(w.timers.some((t) => t.ms >= 10000), 'a thunder timer runs');
+    for (let i = 0; i < 3; i++) {
+      w.live().filter((p) => p.file === '/cache/rain.ogg').forEach((p) => { p.ended = true; p.end(); });
+      const re = w.timers.filter((t) => t.ms < 1000)[0];
+      if (re) { w.timers.splice(w.timers.indexOf(re), 1); re.fn(); }
+    }
+    assert.strictEqual(w.player.state(), 'failed');
+    assert.strictEqual(w.timers.length, 0, 'no thunder timer left: ' + w.timers.map((t) => t.ms).join(','));
+    assert.strictEqual(w.live().length, 0);
+  });
+
+  await check('a failed copy from the bucket is tried again 5 minutes later', async () => {
+    const w = world({ bucket: ['rain.ogg', 'thunder.ogg'] });
+    w.failNext = true;
+    w.answer = Object.assign(w.answer, { id: 'thunderstorm', since: 9, play: STORM, events: [] });
+    await w.tick();
+    assert.strictEqual(w.player.state(), 'failed');
+    await w.tick();
+    assert.strictEqual(w.player.state(), 'failed', 'no retry straight away');
+    w.clock += 5 * 60 * 1000 + 1;
+    await w.tick();
+    assert.strictEqual(w.player.state(), 'playing');
+    assert.strictEqual(playing(w, 'rain.ogg').length, 1);
+  });
+
+  console.log(passed + ' passed, ' + failed + ' failed');
+  process.exit(failed ? 1 : 0);
+}
+
+main();

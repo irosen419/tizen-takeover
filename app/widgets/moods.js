@@ -45,6 +45,7 @@
   var localBri = {};       // id -> pct shown at once while it is sent
   var localNight = null;   // Menorah's night shown at once
   var localPair = null;    // true / false once changed here, until the Pi says
+  var localSound = null;   // the mood's sound: true / false once switched here, until the Pi says
   var sendTimer = null;
   var note = null;         // { text, kind, at } in the panel head
   var noteTimer = null;
@@ -148,7 +149,8 @@
         family: typeof m.family === 'string' && /^[a-z0-9-]{1,40}$/.test(m.family) ? m.family : '',
         bri: typeof m.bri === 'number' ? Math.max(10, Math.min(100, Math.round(m.bri))) : 100,
         night: night ? { min: Math.max(1, night.min | 0 || 1), max: Math.min(8, night.max | 0 || 8), tonight: night.tonight | 0 || 0 } : null,
-        pv: m.pv && typeof m.pv === 'object' ? m.pv : null
+        pv: m.pv && typeof m.pv === 'object' ? m.pv : null,
+        sound: m.sound === true
       });
     }
     return out;
@@ -223,6 +225,12 @@
     if (localPair !== null) return localPair;
     var n = data && data.now;
     return !(n && n.pair === false);
+  }
+  // The mood on now plays its sound on the Pi's speaker (now.sound names it).
+  function soundOn() {
+    if (localSound !== null) return localSound;
+    var n = data && data.now;
+    return !!(n && n.sound);
   }
   function nightOf(m) {
     if (!m || !m.night) return null;
@@ -554,7 +562,9 @@
     if (sending) el('span', 'md-state is-pending', foot, T('sending', 'Sending…'));
     else if (active) el('span', 'md-state is-on', foot, m && m.base !== 'off' ? T('onNow', 'On now') : T('offNow', 'Off now'));
     var tags = m ? m.tags : [];
-    for (var t = 0; t < tags.length && t < (sending || active ? 1 : 2); t++) el('span', 'md-tag', foot, tagWord(tags[t]));
+    var shown = 0;
+    if (m && m.sound && !sending && !active) { el('span', 'md-tag is-sound', foot, T('tag.sound', 'Sound')); shown = 1; }
+    for (var t = 0; t < tags.length && t < (sending || active ? 1 : 2) - shown; t++) el('span', 'md-tag', foot, tagWord(tags[t]));
     return node;
   }
 
@@ -587,6 +597,19 @@
     el('b', 'md-toggle', sw);
     page.ctls.push(pair);
 
+    // Sound, for a mood that has one: lights only, or its sound on the Pi's speaker too.
+    if (m && m.sound) {
+      var so = soundOn();
+      var snd = el('div', 'f md-ctl md-ctl-sound', box);
+      snd.setAttribute('data-key', 'ctl:sound');
+      snd.setAttribute('data-ctl', 'sound');
+      el('span', 'md-ctl-label', snd, T('sound', 'Sound'));
+      var ssw = el('span', 'md-switch' + (so ? ' is-on' : ''), snd);
+      el('span', 'md-switch-text', ssw, so ? T('soundWith', 'With sound') : T('soundOff', 'Lights only'));
+      el('b', 'md-toggle', ssw);
+      page.ctls.push(snd);
+    }
+
     // Menorah's night, 1 to 8.
     if (m && m.night) {
       var n = nightOf(m);
@@ -604,6 +627,7 @@
       for (var k = 1; k <= m.night.max; k++) el('i', 'md-candle' + (k <= n ? ' is-lit' : ''), candles);
       page.ctls.push(ni);
     }
+    box.className = box.className.replace(/\s*is-3/g, '') + (box.childNodes.length >= 3 ? ' is-3' : '');
   }
 
   // The hero shows the focused card's mood (Preview) or what is on.
@@ -626,6 +650,7 @@
     page.capDesc.textContent = descOf(m);
     while (page.capTags.firstChild) page.capTags.removeChild(page.capTags.firstChild);
     var tags = m ? m.tags : [];
+    if (m && m.sound) el('span', 'md-tag is-sound', page.capTags, T('tag.sound', 'Sound'));
     for (var i = 0; i < tags.length; i++) el('span', 'md-tag', page.capTags, tagWord(tags[i]));
     page.root.className = page.root.className.replace(/\s*is-previewing/g, '') + (isPreview ? ' is-previewing' : '');
   }
@@ -660,7 +685,7 @@
     var k = target && target.getAttribute ? (target.getAttribute('data-ctl') || (target.getAttribute('data-mood') ? 'mood' : '')) : '';
     if (k === 'mood') text = C && C.tablet ? T('hintCardTap', 'Tap sets the wall') : T('hintCard', 'OK sets the wall · Back shows what is on');
     else if (k === 'bri') text = currentId() ? T('hintBri', '◀ ▶ dimmer or brighter') : T('hintBriOff', 'Pick a mood first');
-    else if (k === 'pair') text = T('hintPair', 'OK switches · ▶ back to the moods');
+    else if (k === 'pair' || k === 'sound') text = T('hintPair', 'OK switches · ▶ back to the moods');
     else if (k === 'night') text = T('hintNight', '◀ ▶ picks the night');
     page.hint = text;
     paintStatus();
@@ -727,6 +752,7 @@
     pending = mine;
     preview = null;
     localBri = {};
+    if (currentId() !== id) localSound = null; // a new mood starts lights only (the sound switch turns it on)
     setNote(T('sending', 'Sending…'), 'ok');
     redraw();
     var body = id === 'off' ? { off: true } : m.base ? { wall: m.base } : { id: id };
@@ -762,6 +788,7 @@
         if (err) {
           localBri = {};
           localNight = null;
+          localSound = null;
           setNote(failText(err, code), 'bad');
         } else adopt(r);
         redraw();
@@ -806,6 +833,18 @@
     if (id) sendLater(function () { return { id: id, pair: next, step: true }; });
     var n = data && data.now;
     if (next && n && n.govee === 'music') setNote(T('pairMusic', 'Music lights are on, so the lamp and bars stay as they are'), 'warn');
+  }
+
+  function toggleSound(want) {
+    var id = currentId();
+    var m = find(moodsOf(data), id);
+    if (!m || !m.sound) return;
+    var next = typeof want === 'boolean' ? want : !soundOn();
+    if (next === soundOn()) return;
+    localSound = next;
+    repaintControls();
+    sendLater(function () { return currentId() === id ? { id: id, sound: next, step: true } : null; });
+    setNote(next ? T('soundOnNote', 'Sound on the Pi’s speaker') : T('soundOffNote', 'Sound off'), 'ok');
   }
 
   // Redraws the control list in place, keeping focus on the same control.
@@ -891,6 +930,7 @@
           if (pending && selNow(data) === pending.id) pending = null;
           var n = data && data.now;
           if (n && typeof n.pair === 'boolean' && n.pair === localPair) localPair = null;
+          if (n && localSound !== null && !!n.sound === localSound) localSound = null;
           if (n && typeof n.night === 'number' && n.night === localNight) localNight = null;
           if (n && n.id && localBri[n.id] && n.bri === localBri[n.id]) delete localBri[n.id];
           refresh(false);
@@ -946,6 +986,8 @@
       if (id) { apply(id); return; }
       if (k === 'pair') {
         togglePair();
+      } else if (k === 'sound') {
+        toggleSound();
       } else if (k === 'bri') {
         var pip = tapped('data-pip');
         if (pip) changeBri(0, Number(pip));
@@ -986,7 +1028,7 @@
           var d = dir === 'left' ? -1 : 1;
           if (k === 'bri') { changeBri(d); return true; }
           if (k === 'night') { changeNight(d); return true; }
-          if (k === 'pair') return dir === 'right' ? (remembered(rowW) || true) : true;
+          if (k === 'pair' || k === 'sound') return dir === 'right' ? (remembered(rowW) || true) : true;
         }
         if (dir === 'up') return ci > 0 ? ctls[ci - 1] : undefined;
         if (dir === 'down') return ci < ctls.length - 1 ? ctls[ci + 1] : true;

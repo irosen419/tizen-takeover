@@ -1,0 +1,394 @@
+#!/usr/bin/env node
+/*
+ * The mood sound player: plays a mood's sound on the Pi's speaker when the
+ * mood was started "with sound" (the right half of a split mood button in
+ * Home Assistant, the sound switch on the TV and phone, ./hub moods set
+ * <id> --sound). The sounds are listed in pi/moods/sounds.json.
+ *
+ * Runs on the Pi itself, not in Docker (it needs the Pi's audio), as the
+ * systemd user unit mood-sounds (pi/moods/mood-sounds.service), like the
+ * music lights engine. Once a second it asks the hub over 127.0.0.1 what to
+ * play (GET /api/moods/sound) and tells it what it does (POST
+ * /api/moods/sound/report). It never touches the audio services.
+ *
+ *   loop   played again and again with pw-play while the mood is on
+ *   once   played one time (a song); the mood's lights stay on after it
+ *   hits   short sounds over the loop: one for each of the mood's own events
+ *          (Rainforest storm's thunder: the bulbs dim, the thunder follows),
+ *          or at random times for a mood without that event (Thunderstorm,
+ *          whose own sound-reactive bursts then follow the board's mic)
+ *   Another mood, Mood off, Wall off or sound off: stops within a second.
+ *   The hub not answering for a minute: stops.
+ *
+ * Files: copied once from the private mailbox bucket (HUB_MAILBOX_* in
+ * pi/.env, the folder in sounds.json's prefix) into
+ * ~/.cache/home-hub/mood-sounds/ (MOOD_SOUNDS_DIR to change it). A file not
+ * in the bucket: the report says "missing" and it tries again in 5 minutes.
+ *
+ * Settings (pi/.env, next to this folder): HUB_TOKEN, HUB_PORT (the hub);
+ * HUB_MAILBOX_ENDPOINT, HUB_MAILBOX_BUCKET, HUB_MAILBOX_ACCESS_KEY_ID,
+ * HUB_MAILBOX_SECRET_ACCESS_KEY (the files); MOOD_SOUNDS_DIR (optional).
+ *
+ *   node pi/moods/sound-player.js           run (what the unit does)
+ *   node pi/moods/sound-player.js --check   say what is set up, then exit
+ *
+ * Logs a few plain lines with fixed words and counts only: never a file
+ * name, a song, an address or a key. Node 14 or newer, no npm packages.
+ */
+'use strict';
+
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const http = require('http');
+const childProcess = require('child_process');
+
+const ENV_FILE = path.join(__dirname, '..', '.env');
+const ASK_EVERY_MS = 1000;
+const REPORT_EVERY_MS = 30 * 1000;
+const HUB_LOST_MS = 60 * 1000;
+const MISSING_RETRY_MS = 5 * 60 * 1000;
+const RESPAWN_MS = 150;
+const FAST_EXIT_MS = 2000;      // a loop that ends sooner than this...
+const FAST_EXITS_MAX = 3;       // ...this many times in a row: failed (until the next mood)
+const SPEAKER_RECHECK_MS = 30 * 1000;
+const MAX_FILE_BYTES = 80 * 1024 * 1024;
+
+const isObj = (o) => !!o && typeof o === 'object' && !Array.isArray(o);
+
+/*
+ * The player, with the outside world passed in so tests can drive it:
+ *   o.ask()            -> Promise<the GET /api/moods/sound answer>
+ *   o.report(state)    -> Promise (POST /api/moods/sound/report)
+ *   o.files            { have(name) -> bool, fetch(prefix, name) -> Promise<'ok' | 'missing'> , path(name) }
+ *   o.play(file, vol)  -> { stop(), onExit(fn) }  (pw-play)
+ *   o.speaker()        -> Promise<'ok' | 'none' | 'unknown'>
+ *   o.now(), o.timers { setTimeout, clearTimeout }, o.rng(), o.log(line)
+ * tick() does one round (the unit calls it once a second); stopAll() at exit.
+ */
+function createPlayer(o) {
+  const now = o.now || Date.now;
+  const timers = o.timers || { setTimeout, clearTimeout };
+  const rng = o.rng || Math.random;
+  const log = o.log || (() => {});
+  let key = '';          // what plays now: mood id + since + sound id. A player restart
+                         // starts the sound again (a `once` song too: none is set yet)
+  let gen = 0;           // bumped by every stop, so old callbacks do nothing
+  let state = 'idle';
+  let reported = '';
+  let reportedAt = 0;
+  let lastOkAt = now();
+  let loopProc = null;
+  let hitProc = null;
+  let onceProc = null;
+  let hitTimer = null;
+  let cueBase = null;    // cues[cue] when the sound started
+  let fastExits = 0;
+  let retryAt = 0;       // missing files or no speaker: try again from then
+  let busy = false;
+
+  function setState(s) {
+    if (s === state) return;
+    state = s;
+    if (s === 'playing') log('mood sounds: playing');
+    else if (s === 'missing') log('mood sounds: a file is not in the bucket yet');
+    else if (s === 'nospeaker') log('mood sounds: no speaker connected, waiting');
+    else if (s === 'failed') log('mood sounds: the player keeps stopping, given up until the next mood');
+  }
+
+  function stopAll() {
+    gen += 1;
+    [loopProc, hitProc, onceProc].forEach((p) => { if (p) { try { p.stop(); } catch (e) { /* gone */ } } });
+    loopProc = null;
+    hitProc = null;
+    onceProc = null;
+    if (hitTimer) { timers.clearTimeout(hitTimer); hitTimer = null; }
+    cueBase = null;
+    fastExits = 0;
+  }
+
+  function startLoop(snd, g) {
+    const started = now();
+    const p = o.play(o.files.path(snd.loop.file), snd.loop.volume);
+    loopProc = p;
+    p.onExit(() => {
+      if (g !== gen || loopProc !== p) return;
+      loopProc = null;
+      fastExits = now() - started < FAST_EXIT_MS ? fastExits + 1 : 0;
+      // Given up: stop the hits too, so thunder never plays over silence.
+      if (fastExits >= FAST_EXITS_MAX) { stopAll(); setState('failed'); return; }
+      const h = timers.setTimeout(() => { if (g === gen) startLoop(snd, g); }, RESPAWN_MS);
+      if (h && h.unref) h.unref();
+    });
+  }
+
+  function playHit(snd, g) {
+    if (g !== gen || hitProc) return; // one at a time
+    const list = snd.hits.files;
+    const f = list[Math.min(list.length - 1, Math.floor(rng() * list.length))];
+    const p = o.play(o.files.path(f), snd.hits.volume);
+    hitProc = p;
+    p.onExit(() => { if (hitProc === p) hitProc = null; });
+  }
+
+  function scheduleHit(snd, g) {
+    const e = snd.hits.every;
+    const ms = Math.round((e[0] + rng() * (e[1] - e[0])) * 1000);
+    hitTimer = timers.setTimeout(() => {
+      hitTimer = null;
+      if (g !== gen) return;
+      playHit(snd, g);
+      scheduleHit(snd, g);
+    }, ms);
+    if (hitTimer && hitTimer.unref) hitTimer.unref();
+  }
+
+  // The hits follow the mood's event when it has one, else the random clock.
+  const followsCue = (snd, ans) => !!(snd.hits && snd.hits.cue && (ans.events || []).indexOf(snd.hits.cue) >= 0);
+
+  function start(snd, ans) {
+    const g = gen;
+    if (snd.loop) startLoop(snd, g);
+    if (snd.once) {
+      const p = o.play(o.files.path(snd.once.file), snd.once.volume);
+      onceProc = p;
+      p.onExit(() => { if (onceProc === p) { onceProc = null; if (g === gen) setState('idle'); } });
+    }
+    if (snd.hits) {
+      if (followsCue(snd, ans)) cueBase = (ans.cues && ans.cues[snd.hits.cue]) || 0;
+      else if (snd.hits.every) scheduleHit(snd, g);
+    }
+    setState('playing');
+  }
+
+  // A sound turned off and on again quickly keeps its key, so each prepare
+  // also checks gen: stopAll bumps it, and an older prepare then does nothing.
+  async function prepare(snd, ans, k) {
+    const g = gen;
+    const stale = () => k !== key || g !== gen;
+    const sp = await o.speaker().catch(() => 'unknown');
+    if (stale()) return;
+    if (sp === 'none') { setState('nospeaker'); retryAt = now() + SPEAKER_RECHECK_MS; return; }
+    const need = filesOf(snd).filter((f) => !o.files.have(f));
+    if (need.length) {
+      setState('loading');
+      for (let i = 0; i < need.length; i++) {
+        let r = 'missing';
+        try { r = await o.files.fetch(ans.prefix, need[i]); } catch (e) { r = 'failed'; }
+        if (stale()) return;
+        if (r !== 'ok') {
+          setState(r === 'missing' ? 'missing' : 'failed');
+          retryAt = now() + MISSING_RETRY_MS;
+          return;
+        }
+      }
+      log('mood sounds: ' + need.length + (need.length === 1 ? ' file' : ' files') + ' copied');
+      if (stale()) return;
+    }
+    start(snd, ans);
+  }
+
+  function maybeReport() {
+    if (state === reported && now() - reportedAt < REPORT_EVERY_MS) return;
+    reported = state;
+    reportedAt = now();
+    Promise.resolve().then(() => o.report(state)).catch(() => { reportedAt = 0; });
+  }
+
+  async function tick() {
+    if (busy) return;
+    busy = true;
+    try {
+      let ans = null;
+      try { ans = await o.ask(); } catch (e) { ans = null; }
+      if (!isObj(ans) || ans.ok !== true) {
+        if (now() - lastOkAt > HUB_LOST_MS && key) {
+          log('mood sounds: the hub is not answering, stopped');
+          stopAll();
+          key = '';
+          setState('idle');
+        }
+        return;
+      }
+      lastOkAt = now();
+      const snd = isObj(ans.play) ? ans.play : null;
+      const k = snd ? ans.id + '|' + ans.since + '|' + snd.id : '';
+      if (k !== key) {
+        stopAll();
+        key = k;
+        retryAt = 0;
+        if (!snd) { setState('idle'); maybeReport(); return; }
+        prepare(snd, ans, k).catch(() => { if (k === key) setState('failed'); });
+      } else if (snd && (state === 'missing' || state === 'nospeaker' || state === 'failed') && retryAt && now() >= retryAt) {
+        // retryAt is set only by a missing file, a failed copy or no speaker,
+        // never by the loop giving up, so that one waits for the next mood.
+        retryAt = 0;
+        prepare(snd, ans, k).catch(() => { if (k === key) setState('failed'); });
+      } else if (snd && state === 'playing' && cueBase !== null && followsCue(snd, ans)) {
+        const n = (ans.cues && ans.cues[snd.hits.cue]) || 0;
+        if (n > cueBase) playHit(snd, gen); // one hit, even for several events at once
+        cueBase = n; // a hub restart counts from 0 again: that is a new base, not a hit
+      }
+      maybeReport();
+    } finally {
+      busy = false;
+    }
+  }
+
+  return { tick, stopAll, state: () => state, key: () => key };
+}
+
+function filesOf(s) {
+  const out = [];
+  if (s.loop) out.push(s.loop.file);
+  if (s.once) out.push(s.once.file);
+  if (s.hits) s.hits.files.forEach((f) => { if (out.indexOf(f) < 0) out.push(f); });
+  return out;
+}
+
+/* ---------- the real world ---------- */
+
+function parseEnv(text) {
+  const out = {};
+  String(text || '').split(/\r?\n/).forEach((line) => {
+    const t = line.trim();
+    if (!t || t[0] === '#') return;
+    const m = /^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/.exec(t);
+    if (!m) return;
+    let v = m[2];
+    if ((v[0] === '"' || v[0] === "'") && v.length >= 2 && v[v.length - 1] === v[0]) v = v.slice(1, -1);
+    else v = v.replace(/\s+#.*$/, '').trim();
+    out[m[1]] = v;
+  });
+  return out;
+}
+
+function readEnv(file) {
+  let env = {};
+  try { env = parseEnv(fs.readFileSync(file || ENV_FILE, 'utf8')); } catch (e) { /* no .env */ }
+  ['HUB_TOKEN', 'HUB_PORT', 'HUB_MAILBOX_ENDPOINT', 'HUB_MAILBOX_BUCKET', 'HUB_MAILBOX_ACCESS_KEY_ID', 'HUB_MAILBOX_SECRET_ACCESS_KEY', 'MOOD_SOUNDS_DIR']
+    .forEach((k) => { if (process.env[k]) env[k] = process.env[k]; });
+  return env;
+}
+
+function hubCall(env, method, route, body) {
+  const port = parseInt(env.HUB_PORT, 10) || 8097;
+  const data = body === undefined ? null : Buffer.from(JSON.stringify(body));
+  const headers = { Authorization: 'Bearer ' + env.HUB_TOKEN };
+  if (data) { headers['Content-Type'] = 'application/json'; headers['Content-Length'] = data.length; }
+  return new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port, method, path: route, timeout: 3000, headers }, (res) => {
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => {
+        if (res.statusCode !== 200) { reject(new Error('hub answered ' + res.statusCode)); return; }
+        try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))); } catch (e) { reject(new Error('hub answer unreadable')); }
+      });
+    });
+    req.on('timeout', () => req.destroy(new Error('hub did not answer')));
+    req.on('error', reject);
+    req.end(data || undefined);
+  });
+}
+
+const SAFE_NAME = /^[a-z0-9][a-z0-9._-]{0,79}\.(ogg|wav|flac)$/;
+
+function fileStore(dir, s3) {
+  return {
+    path: (name) => path.join(dir, name),
+    have: (name) => {
+      if (!SAFE_NAME.test(name)) return false;
+      try { return fs.statSync(path.join(dir, name)).size > 0; } catch (e) { return false; }
+    },
+    fetch: async (prefix, name) => {
+      if (!SAFE_NAME.test(name) || !/^[a-z0-9][a-z0-9/-]{0,60}\/$/.test(String(prefix || ''))) return 'failed';
+      if (!s3) return 'missing';
+      const buf = await s3.get(prefix + name, MAX_FILE_BYTES);
+      if (!buf || !buf.length) return 'missing';
+      fs.mkdirSync(dir, { recursive: true });
+      const tmp = path.join(dir, '.' + name + '.tmp-' + process.pid);
+      fs.writeFileSync(tmp, buf);
+      fs.renameSync(tmp, path.join(dir, name));
+      return 'ok';
+    }
+  };
+}
+
+function pwPlay(log) {
+  let said = false;
+  return function play(file, volume) {
+    let proc = null;
+    let exitFn = () => {};
+    let ended = false;
+    const end = () => { if (!ended) { ended = true; exitFn(); } };
+    try {
+      proc = childProcess.spawn('pw-play', ['--volume', String(volume), file], { stdio: 'ignore' });
+      proc.on('error', (e) => {
+        if (!said) { said = true; log('mood sounds: cannot start pw-play (' + (e && e.code) + ')'); }
+        end();
+      });
+      proc.on('exit', end);
+    } catch (e) {
+      if (!said) { said = true; log('mood sounds: cannot start pw-play (' + (e && e.code) + ')'); }
+      setTimeout(end, 0);
+    }
+    return {
+      stop: () => { if (proc) { try { proc.kill('SIGTERM'); } catch (e) { /* gone */ } } },
+      onExit: (fn) => { exitFn = fn; }
+    };
+  };
+}
+
+// Is the default output a real speaker? 'none' only when PipeWire says the
+// default sink is its dummy one; 'unknown' when wpctl is not there.
+function speakerCheck() {
+  return new Promise((resolve) => {
+    childProcess.execFile('wpctl', ['inspect', '@DEFAULT_AUDIO_SINK@'], { timeout: 3000 }, (err, out) => {
+      if (err) { resolve(err.code === 'ENOENT' ? 'unknown' : 'none'); return; }
+      const t = String(out || '');
+      resolve(/auto_null|Dummy Output/i.test(t) ? 'none' : 'ok');
+    });
+  });
+}
+
+function main(argv) {
+  const env = readEnv();
+  const log = (line) => console.log(line);
+  const dir = env.MOOD_SOUNDS_DIR || path.join(os.homedir(), '.cache', 'home-hub', 'mood-sounds');
+  let s3 = null;
+  let mailboxProblem = '';
+  try {
+    const mb = require('../mailbox');
+    const cfg = mb.configFromEnv(env);
+    if (cfg.configured) s3 = mb.createS3({ url: cfg.url, bucket: cfg.bucket, accessKeyId: cfg.accessKeyId, secretAccessKey: cfg.secretAccessKey, region: 'auto', timeoutMs: 120000 });
+    else mailboxProblem = cfg.problem || 'not set up';
+  } catch (e) { mailboxProblem = 'could not be read'; }
+  if (argv.indexOf('--check') >= 0) {
+    console.log('hub token: ' + (env.HUB_TOKEN ? 'set' : 'MISSING') + ', port ' + (parseInt(env.HUB_PORT, 10) || 8097));
+    console.log('mailbox (for the files): ' + (s3 ? 'set' : mailboxProblem));
+    let n = 0;
+    try { n = fs.readdirSync(dir).filter((f) => SAFE_NAME.test(f)).length; } catch (e) { n = 0; }
+    console.log('cache: ' + n + (n === 1 ? ' file' : ' files'));
+    speakerCheck().then((s) => console.log('speaker: ' + (s === 'ok' ? 'connected' : s === 'none' ? 'not connected (Dummy Output)' : 'unknown (no wpctl)')));
+    return;
+  }
+  if (!env.HUB_TOKEN) { log('mood sounds: no HUB_TOKEN in pi/.env, stopped'); process.exit(1); }
+  if (!s3) log('mood sounds: the mailbox is not set up (' + mailboxProblem + '), only files already in the cache play');
+  const player = createPlayer({
+    ask: () => hubCall(env, 'GET', '/api/moods/sound'),
+    report: (state) => hubCall(env, 'POST', '/api/moods/sound/report', { state }),
+    files: fileStore(dir, s3),
+    play: pwPlay(log),
+    speaker: speakerCheck,
+    log
+  });
+  log('mood sounds: started');
+  const timer = setInterval(() => { player.tick(); }, ASK_EVERY_MS);
+  const quit = () => { clearInterval(timer); player.stopAll(); setTimeout(() => process.exit(0), 100); };
+  process.on('SIGTERM', quit);
+  process.on('SIGINT', quit);
+}
+
+module.exports = { createPlayer, parseEnv, fileStore, filesOf, SAFE_NAME };
+
+if (require.main === module) main(process.argv.slice(2));
