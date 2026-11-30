@@ -349,11 +349,16 @@ async function main() {
     w.answer = Object.assign(w.answer, { id: 'thunderstorm', since: 9, play: STORM, events: [] });
     await w.tick();
     assert.strictEqual(w.player.state(), 'playing');
+    w.clock += 3000;
+    await w.tick(); // a check with the speaker there
     w.speaker = 'none';
     w.clock += 1000;
     await w.tick();
     assert.strictEqual(w.player.state(), 'playing', 'checked only every few seconds');
-    w.clock += 3000;
+    w.clock += 2000;
+    await w.tick(); // first "no speaker": looked at again in a second
+    assert.strictEqual(w.player.state(), 'playing', 'one bad answer is not enough');
+    w.clock += 1000;
     await w.tick();
     assert.strictEqual(w.player.state(), 'nospeaker');
     assert.strictEqual(w.live().length, 0, 'everything stopped');
@@ -368,6 +373,8 @@ async function main() {
     await w2.tick();
     w2.speaker = 'none';
     w2.clock += 4000;
+    await w2.tick();
+    w2.clock += 1000;
     await w2.tick();
     assert.strictEqual(w2.player.state(), 'nospeaker');
     assert.strictEqual(w2.live().length, 0);
