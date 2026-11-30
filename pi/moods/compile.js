@@ -41,7 +41,8 @@
  * at B = 255, so a brightness change only ever changes the top-level bri, and
  * at 100% every body is at or under wall.power.budgetMa (the hidden check mood,
  * which has no brightness control, is fitted at its own 20%). Flash effects are first
- * capped so all of them together add at most wall.power.flashMa.
+ * capped so all of them together add at most wall.power.flashMa. The Menorah
+ * shamash is kept at bri 255 outside the scale; the rest share what is left.
  * A preset mood (wled.preset) selects the preset and, when the forest wash at
  * that brightness would top the budget, a second body caps bri; its estimate is
  * forest-render's own (gamma 2.8 peak of the drift), since the preset is the wash.
@@ -290,7 +291,9 @@ function haloRuns(painting, mood, ctx, tags, extras, night) {
     const inZone = (led) => led >= a0 && led <= b0;
     mb.lit.filter(inZone).forEach((led) => extras.push({ a: led, b: led, bri, spec: wspec(m.flame, m.flame.col) }));
     const sh = mb.shamash.filter(inZone).sort((x, y) => x - y);
-    if (sh.length) extras.push({ a: sh[0], b: sh[sh.length - 1], bri, spec: wspec(m.shamash, m.shamash.col) });
+    // The shamash burns at full and is left out of the power scale (keep), so it
+    // is the brightest bulb on the wall at every night and brightness.
+    if (sh.length) extras.push({ a: sh[0], b: sh[sh.length - 1], bri: 255, keep: true, spec: wspec(m.shamash, m.shamash.col) });
     if (ctx.wall.menorah && ctx.wall.menorah.sure === false && tags.indexOf('candles') < 0) tags.push('candles');
     return [{ a: a0, b: b0, bri: baseBri, spec: wspec(m.base, m.base.col) }];
   }
@@ -427,17 +430,23 @@ function fitBudget(segs, ctx, Bref) {
       flash.forEach((s) => { if (s.bri > 1) s.bri -= 1; });
     }
   }
+  // Kept segments (the Menorah shamash) stay at their bri; the rest share what is left.
   const orig = segs.map((s) => s.bri);
   const total = () => pw.baseMa + segs.reduce((t, s) => t + segMa(s, Bref, ctx), 0);
+  const keptMa = segs.reduce((t, s) => t + (s._keep ? segMa(s, Bref, ctx) : 0), 0);
   let scale = 1;
   const t0 = total();
   if (t0 > pw.budgetMa) {
-    scale = (pw.budgetMa - pw.baseMa) / (t0 - pw.baseMa);
+    scale = Math.max(0, pw.budgetMa - pw.baseMa - keptMa) / Math.max(1e-9, t0 - pw.baseMa - keptMa);
     for (let tries = 0; tries < 200; tries++) {
-      segs.forEach((s, i) => { s.bri = Math.max(1, Math.floor(orig[i] * scale)); });
+      segs.forEach((s, i) => { if (!s._keep) s.bri = Math.max(1, Math.floor(orig[i] * scale)); });
       if (total() <= pw.budgetMa) break;
       scale *= 0.98;
     }
+    // Still over (a measured ledMa or a lowered budget leaves no room for a kept
+    // segment at its bri): the kept segments give way too, never the budget.
+    const kept = segs.filter((s) => s._keep);
+    while (total() > pw.budgetMa && kept.some((s) => s.bri > 1)) kept.forEach((s) => { if (s.bri > 1) s.bri -= 1; });
   }
   return { scale: Math.round(scale * 10000) / 10000, flash: Math.round(flashScale * 10000) / 10000 };
 }
@@ -508,13 +517,13 @@ function compileWled(mood, ctx) {
   runs.forEach((r, i) => segs.push(Object.assign(segOf(VASE_IDS[i], r, fxSettings(r.spec, ctx, uses, tags)), { _fx: r.spec.fx })));
   halo.forEach((r, i) => segs.push(Object.assign(segOf(HALO_FIRST + i, r, fxSettings(r.spec, ctx, uses, tags)), { _fx: r.spec.fx })));
   const ex0 = Math.max(EXTRA_FIRST, HALO_FIRST + halo.length);
-  extras.forEach((r, i) => segs.push(Object.assign(segOf(ex0 + i, r, fxSettings(r.spec, ctx, uses, tags)), { _fx: r.spec.fx })));
+  extras.forEach((r, i) => segs.push(Object.assign(segOf(ex0 + i, r, fxSettings(r.spec, ctx, uses, tags)), { _fx: r.spec.fx, _keep: !!r.keep })));
   if (segs.some((s) => s.id > MAX_ID)) throw new Error('mood needs more than 32 segments');
 
   // The hidden check mood has no brightness control: it is fitted at its own 20%.
   const fit = fitBudget(segs, ctx, mood.hidden ? B : 255);
   const byId = {};
-  segs.forEach((s) => { delete s._fx; byId[s.id] = s; });
+  segs.forEach((s) => { delete s._fx; delete s._keep; byId[s.id] = s; });
   // The lighting-up sequence (ctx.lit): tonight's layout and power scale, with the
   // candles not lit yet switched off, so each step only lights more candles.
   // The newest candle first: the ones not lit yet are the oldest (rightmost).

@@ -28,7 +28,8 @@
  *   strike    -> a sparse, very short sparkle (random strikes; the general
  *                renderer has no whole-frame flash)
  *   pixels    -> menorah: a solid base at baseLevel, solid flames on the lit
- *                candles and the shamash, and a flicker sparkle on them
+ *                candles and the shamash (at shamashLevel when given), and a flicker
+ *                sparkle on them
  * Every level is multiplied by the zone's brightness (vases.bri or halos.bri
  * over 255), so the balance between vases and halos stays as authored.
  * "$sx" periods come from the mood's vase speed, as WLED would play them.
@@ -175,13 +176,14 @@ function menorahLayers(L, zoneRanges, lvl, ctx, night) {
   out.push({ kind: 'solid', ranges: zoneRanges, color: hexL(L.base), level: round(clamp((L.baseLevel == null ? 1 : L.baseLevel) * lvl, 0, 1)) });
   const flame = mb.lit.filter(inZone).map((b) => [b, b]);
   const sh = mb.shamash.filter(inZone).map((b) => [b, b]);
-  const pair = (rr, cols) => {
+  const pair = (rr, cols, level) => {
     if (!rr.length) return;
-    out.push({ kind: 'solid', ranges: rr, color: hexL(cols[cols.length - 1]), level: round(lvl) });
-    out.push({ kind: 'sparkle', ranges: rr, color: hexL(cols[0]), level: round(lvl), density: 0.6, rise: 0.06, hold: [0.05, 0.25], fall: 0.2 });
+    out.push({ kind: 'solid', ranges: rr, color: hexL(cols[cols.length - 1]), level: round(level) });
+    out.push({ kind: 'sparkle', ranges: rr, color: hexL(cols[0]), level: round(level), density: 0.6, rise: 0.06, hold: [0.05, 0.25], fall: 0.2 });
   };
-  pair(flame, L.flame);
-  pair(sh, L.shamash);
+  pair(flame, L.flame, lvl);
+  // shamashLevel (0-1): the helper candle's own level, never under the candles'.
+  pair(sh, L.shamash, typeof L.shamashLevel === 'number' ? Math.max(lvl, clamp(L.shamashLevel, 0, 1)) : lvl);
   return out;
 }
 
