@@ -120,7 +120,10 @@ function createPlayer(o) {
     p.onExit(() => {
       if (g !== gen || loopProc !== p) return;
       loopProc = null;
-      fastExits = now() - started < FAST_EXIT_MS ? fastExits + 1 : 0;
+      // A gapless loop reports when pw-play really began, so decoding time
+      // does not hide a pw-play that dies at once.
+      const began = p.startedAt && p.startedAt() ? p.startedAt() : started;
+      fastExits = now() - began < FAST_EXIT_MS ? fastExits + 1 : 0;
       // Given up: stop the hits too, so thunder never plays over silence.
       if (fastExits >= FAST_EXITS_MAX) { stopAll(); setState('failed'); return; }
       const h = timers.setTimeout(() => { if (g === gen) startLoop(snd, g); }, RESPAWN_MS);
@@ -338,6 +341,7 @@ const LOOP_RATE = 48000;
 const LOOP_FRAME = 4;          // 16-bit stereo
 const LOOP_FADE_S = 3;         // the end fades into the start over this long
 const LOOP_CHUNK = 64 * 1024;
+const LOOP_MAX_BYTES = 120 * 1024 * 1024; // about 10 minutes; a longer file plays the plain way
 
 /*
  * Makes raw 16-bit stereo sound loop with no seam: the first `fade` frames
@@ -353,8 +357,9 @@ function crossfade(pcm, fadeFrames) {
   const out = Buffer.alloc(outFrames * LOOP_FRAME);
   pcm.copy(out, 0, 0, outFrames * LOOP_FRAME);
   for (let i = 0; i < f; i++) {
-    const up = (i + 0.5) / f;       // the start comes in
-    const down = 1 - up;            // the tail goes out
+    const t = (i + 0.5) / f;
+    const up = Math.sin(t * Math.PI / 2);    // the start comes in
+    const down = Math.cos(t * Math.PI / 2);  // the tail goes out (equal power: no dip on rain)
     for (let c = 0; c < 2; c++) {
       const a = i * LOOP_FRAME + c * 2;
       const b = (outFrames + i) * LOOP_FRAME + c * 2;
@@ -369,15 +374,21 @@ function crossfade(pcm, fadeFrames) {
 function decodePcm(file, onProc) {
   return new Promise((resolve, reject) => {
     const chunks = [];
+    let size = 0;
     let proc;
     try {
       proc = childProcess.spawn('ffmpeg', ['-v', 'error', '-nostdin', '-i', file, '-f', 's16le', '-acodec', 'pcm_s16le', '-ar', String(LOOP_RATE), '-ac', '2', '-'], { stdio: ['ignore', 'pipe', 'ignore'] });
     } catch (e) { reject(e); return; }
     onProc(proc);
-    proc.stdout.on('data', (c) => chunks.push(c));
+    proc.stdout.on('data', (c) => {
+      size += c.length;
+      if (size > LOOP_MAX_BYTES) { chunks.length = 0; try { proc.kill('SIGTERM'); } catch (e) { /* gone */ } return; }
+      chunks.push(c);
+    });
     proc.on('error', reject);
     proc.on('close', (code) => {
-      const buf = Buffer.concat(chunks);
+      const buf = size > LOOP_MAX_BYTES ? Buffer.alloc(0) : Buffer.concat(chunks);
+      chunks.length = 0;
       if (code === 0 && buf.length >= LOOP_FRAME * LOOP_RATE) resolve(buf); else reject(new Error('decode failed'));
     });
   });
@@ -393,11 +404,13 @@ function pwLoop(log, fallback) {
     let stopped = false;
     let dec = null;
     let player = null;
+    let began = 0;
     let inner = null;      // the plain pw-play used when ffmpeg is not usable
     const end = () => { if (!ended) { ended = true; exitFn(); } };
     const useFallback = (why) => {
       if (stopped || inner) return;
       if (!said) { said = true; log('mood sounds: no gapless loop (' + why + '), using plain playback'); }
+      began = Date.now();
       inner = fallback(file, volume);
       inner.onExit(end);
     };
@@ -407,6 +420,7 @@ function pwLoop(log, fallback) {
       try {
         player = childProcess.spawn('pw-play', ['--raw', '--rate', String(LOOP_RATE), '--channels', '2', '--format', 's16', '--volume', String(volume), '-'], { stdio: ['pipe', 'ignore', 'ignore'] });
       } catch (e) { useFallback('cannot start pw-play'); return; }
+      began = Date.now();
       player.on('error', () => { if (!said) { said = true; log('mood sounds: cannot start pw-play'); } end(); });
       player.on('exit', end);
       player.stdin.on('error', () => { /* pw-play ended */ });
@@ -426,7 +440,8 @@ function pwLoop(log, fallback) {
         [dec, player].forEach((p) => { if (p) { try { p.kill('SIGTERM'); } catch (e) { /* gone */ } } });
         if (inner) inner.stop();
       },
-      onExit: (fn) => { exitFn = fn; }
+      onExit: (fn) => { exitFn = fn; },
+      startedAt: () => began
     };
   };
 }
