@@ -52,6 +52,7 @@ const RESPAWN_MS = 150;
 const FAST_EXIT_MS = 2000;      // a loop that ends sooner than this...
 const FAST_EXITS_MAX = 3;       // ...this many times in a row: failed (until the next mood)
 const SPEAKER_RECHECK_MS = 30 * 1000;
+const SPEAKER_WATCH_MS = 3 * 1000; // while playing: is the speaker still there?
 const MAX_FILE_BYTES = 80 * 1024 * 1024;
 
 const isObj = (o) => !!o && typeof o === 'object' && !Array.isArray(o);
@@ -86,6 +87,7 @@ function createPlayer(o) {
   let fastExits = 0;
   let retryAt = 0;       // missing files or no speaker: try again from then
   let busy = false;
+  let watchedAt = 0;
 
   function setState(s) {
     if (s === state) return;
@@ -228,6 +230,20 @@ function createPlayer(o) {
         const n = (ans.cues && ans.cues[snd.hits.cue]) || 0;
         if (n > cueBase) playHit(snd, gen); // one hit, even for several events at once
         cueBase = n; // a hub restart counts from 0 again: that is a new base, not a hit
+      }
+      if (snd && k === key && state === 'playing' && now() - watchedAt >= SPEAKER_WATCH_MS) {
+        watchedAt = now();
+        // The speaker was switched off or dropped: PipeWire falls back to its
+        // dummy output and the sound would play into nothing. Stop it. A loop
+        // starts again when the speaker returns (the mood is still on); a song
+        // does not start over.
+        const g = gen;
+        const sp = await o.speaker().catch(() => 'unknown');
+        if (sp === 'none' && g === gen && k === key && state === 'playing') {
+          stopAll();
+          setState('nospeaker');
+          retryAt = snd.loop ? now() + SPEAKER_RECHECK_MS : 0;
+        }
       }
       maybeReport();
     } finally {
