@@ -88,6 +88,7 @@ function createPlayer(o) {
   let retryAt = 0;       // missing files or no speaker: try again from then
   let busy = false;
   let watchedAt = 0;
+  let goneOnce = false;  // the last watch check found no speaker
 
   function setState(s) {
     if (s === state) return;
@@ -215,7 +216,10 @@ function createPlayer(o) {
       lastOkAt = now();
       const snd = isObj(ans.play) ? ans.play : null;
       const k = snd ? ans.id + '|' + ans.since + '|' + snd.id : '';
+      let changed = false;
       if (k !== key) {
+        changed = true;
+        goneOnce = false;
         stopAll();
         key = k;
         retryAt = 0;
@@ -231,7 +235,7 @@ function createPlayer(o) {
         if (n > cueBase) playHit(snd, gen); // one hit, even for several events at once
         cueBase = n; // a hub restart counts from 0 again: that is a new base, not a hit
       }
-      if (snd && k === key && state === 'playing' && now() - watchedAt >= SPEAKER_WATCH_MS) {
+      if (snd && !changed && k === key && state === 'playing' && now() - watchedAt >= SPEAKER_WATCH_MS) {
         watchedAt = now();
         // The speaker was switched off or dropped: PipeWire falls back to its
         // dummy output and the sound would play into nothing. Stop it. A loop
@@ -239,7 +243,14 @@ function createPlayer(o) {
         // does not start over.
         const g = gen;
         const sp = await o.speaker().catch(() => 'unknown');
-        if (sp === 'none' && g === gen && k === key && state === 'playing') {
+        if (sp !== 'none') goneOnce = false;
+        else if (g === gen && k === key && state === 'playing' && !goneOnce) {
+          // One bad answer (wpctl slow, PipeWire restarting) is not enough:
+          // look again in a second.
+          goneOnce = true;
+          watchedAt = now() - SPEAKER_WATCH_MS + 1000;
+        } else if (g === gen && k === key && state === 'playing') {
+          goneOnce = false;
           stopAll();
           setState('nospeaker');
           retryAt = snd.loop ? now() + SPEAKER_RECHECK_MS : 0;
