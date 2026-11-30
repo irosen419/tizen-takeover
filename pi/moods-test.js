@@ -1548,6 +1548,7 @@ async function main() {
     clock += 1000;
     r = await api('POST', '/api/moods/set', { id: 'rainforest-storm', pair: false, bri: 60 });
     assert.strictEqual(r.body.now.sound, 'storm');
+    assert.strictEqual((await api('GET', '/api/moods/sound')).body.since, sn.since, 'set again: the sound goes on, not from the start');
     r = await api('POST', '/api/moods/set', { id: 'rainforest-storm', pair: false, sound: false });
     assert.strictEqual(r.body.now.sound, '');
     // A mood without a sound refuses one; another mood starts lights only.
@@ -1561,6 +1562,11 @@ async function main() {
     r = await api('POST', '/api/moods/sound', { on: true });
     assert.strictEqual(r.body.applied, true);
     assert.strictEqual(r.body.now.sound, 'storm');
+    const s1 = (await api('GET', '/api/moods/sound')).body.since;
+    clock += 1000;
+    await api('POST', '/api/moods/sound', { on: false });
+    await api('POST', '/api/moods/sound', { on: true });
+    assert.ok((await api('GET', '/api/moods/sound')).body.since > s1, 'sound on again is a new start');
     assert.deepStrictEqual((await api('GET', '/api/moods/sound')).body.events, [], 'Thunderstorm has no thunder event: hits come at random');
     assert.strictEqual(wall.posts().length, n0, 'nothing sent to the wall');
     assert.strictEqual((await api('POST', '/api/moods/sound', { on: false })).body.now.sound, '');
@@ -1591,6 +1597,7 @@ async function main() {
     assert.strictEqual((await api('POST', '/api/moods/sound/report', { state: 'loud' })).status, 400);
     await api('POST', '/api/moods/sound/report', { state: 'missing' });
     assert.ok(logs.some((l) => / moods: sound player says missing$/.test(l)));
+    assert.ok(!logs.some((l) => /control (GET \/api\/moods\/sound|POST \/api\/moods\/sound\/report) -> 200/.test(l)), 'the player\'s once-a-second calls are not logged');
     clock += 91 * 1000;
     assert.strictEqual((await api('GET', '/api/moods')).body.sound.player, 'off', 'no report for 90 s: not running');
     // Mailbox.

@@ -215,6 +215,7 @@ function loadState(file) {
     if (Number.isInteger(c.lit) && c.lit >= 0 && c.lit <= 8) st.current.lit = c.lit;
     if (c.lightStop === 'candles' || c.lightStop === 'interrupted') st.current.lightStop = c.lightStop;
     if (typeof c.sound === 'string' && ID_RE.test(c.sound)) st.current.sound = c.sound;
+    if (st.current.sound && Number(c.soundAt) > 0) st.current.soundAt = Number(c.soundAt);
   }
   const np = raw.nightPicked;
   if (isObj(np) && Number.isInteger(np.n) && np.n >= 1 && np.n <= 8 && typeof np.date === 'string' && /^\d{4}-\d\d-\d\d$/.test(np.date) &&
@@ -873,11 +874,13 @@ function createController(opts) {
         log('moods: renderer refused, the wall plays the effects form');
       }
     }
+    // The same mood set again with its sound kept goes on playing, not from the start.
+    const prevSound = st.current && st.current.id === mood.id && st.current.sound === soundId ? st.current.soundAt : 0;
     st.current = {
       id: mood.id, at: now(), path: pathWord, bri: pct, night: W.nightOf(mood, ctx), master: masterOf(comp.bodies),
       look: gWord === 'set' ? govee.id : '', govee: gWord, approx: comp.approx.slice()
     };
-    if (soundId) st.current.sound = soundId;
+    if (soundId) { st.current.sound = soundId; st.current.soundAt = prevSound || st.current.at; }
     if (light) st.current.lit = 0;
     if (light && result === 'partial') st.current.lightStop = 'candles';
     st.offAt = 0;
@@ -1075,8 +1078,9 @@ function createController(opts) {
     if (on && !snd) throw bad('this mood has no sound yet');
     if (cfg.dry) return { ok: true, dry: true, plan: { sound: on ? snd.id : null } };
     const was = cur.sound || '';
-    if (on) cur.sound = snd.id; else delete cur.sound;
+    if (on) cur.sound = snd.id; else { delete cur.sound; delete cur.soundAt; }
     if (was !== (cur.sound || '')) {
+      if (on) cur.soundAt = now(); // a new start, so the player never mixes it with the last one
       log(on ? 'moods: sound on' : 'moods: sound off');
       save();
       push();
@@ -1092,10 +1096,12 @@ function createController(opts) {
     const c = st.current;
     const mood = c && c.sound ? C.moodById(catalog, c.id) : null;
     const snd = mood ? soundOf(mood) : null;
-    const evs = mood && mood.render && mood.render.events ? Object.keys(mood.render.events) : [];
+    // Events count only while the director fires them (after a restart it waits
+    // for the mood to be set again), else the player keeps its own clock.
+    const evs = mood && mood.render && mood.render.events && dirHandles.size > 0 ? Object.keys(mood.render.events) : [];
     return {
       ok: true, prefix: soundData ? soundData.prefix : '',
-      id: snd ? c.id : '', since: snd ? c.at : 0, play: snd ? copy(snd) : null,
+      id: snd ? c.id : '', since: snd ? (c.soundAt || c.at) : 0, play: snd ? copy(snd) : null,
       events: snd ? evs : [], cues: copy(cues)
     };
   }

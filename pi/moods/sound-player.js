@@ -71,7 +71,8 @@ function createPlayer(o) {
   const timers = o.timers || { setTimeout, clearTimeout };
   const rng = o.rng || Math.random;
   const log = o.log || (() => {});
-  let key = '';          // what plays now: mood id + since + sound id
+  let key = '';          // what plays now: mood id + since + sound id. A player restart
+                         // starts the sound again (a `once` song too: none is set yet)
   let gen = 0;           // bumped by every stop, so old callbacks do nothing
   let state = 'idle';
   let reported = '';
@@ -114,7 +115,8 @@ function createPlayer(o) {
       if (g !== gen || loopProc !== p) return;
       loopProc = null;
       fastExits = now() - started < FAST_EXIT_MS ? fastExits + 1 : 0;
-      if (fastExits >= FAST_EXITS_MAX) { setState('failed'); return; }
+      // Given up: stop the hits too, so thunder never plays over silence.
+      if (fastExits >= FAST_EXITS_MAX) { stopAll(); setState('failed'); return; }
       const h = timers.setTimeout(() => { if (g === gen) startLoop(snd, g); }, RESPAWN_MS);
       if (h && h.unref) h.unref();
     });
@@ -159,9 +161,13 @@ function createPlayer(o) {
     setState('playing');
   }
 
+  // A sound turned off and on again quickly keeps its key, so each prepare
+  // also checks gen: stopAll bumps it, and an older prepare then does nothing.
   async function prepare(snd, ans, k) {
+    const g = gen;
+    const stale = () => k !== key || g !== gen;
     const sp = await o.speaker().catch(() => 'unknown');
-    if (k !== key) return;
+    if (stale()) return;
     if (sp === 'none') { setState('nospeaker'); retryAt = now() + SPEAKER_RECHECK_MS; return; }
     const need = filesOf(snd).filter((f) => !o.files.have(f));
     if (need.length) {
@@ -169,7 +175,7 @@ function createPlayer(o) {
       for (let i = 0; i < need.length; i++) {
         let r = 'missing';
         try { r = await o.files.fetch(ans.prefix, need[i]); } catch (e) { r = 'failed'; }
-        if (k !== key) return;
+        if (stale()) return;
         if (r !== 'ok') {
           setState(r === 'missing' ? 'missing' : 'failed');
           retryAt = now() + MISSING_RETRY_MS;
@@ -177,6 +183,7 @@ function createPlayer(o) {
         }
       }
       log('mood sounds: ' + need.length + (need.length === 1 ? ' file' : ' files') + ' copied');
+      if (stale()) return;
     }
     start(snd, ans);
   }
@@ -212,12 +219,14 @@ function createPlayer(o) {
         retryAt = 0;
         if (!snd) { setState('idle'); maybeReport(); return; }
         prepare(snd, ans, k).catch(() => { if (k === key) setState('failed'); });
-      } else if (snd && (state === 'missing' || state === 'nospeaker') && retryAt && now() >= retryAt) {
+      } else if (snd && (state === 'missing' || state === 'nospeaker' || state === 'failed') && retryAt && now() >= retryAt) {
+        // retryAt is set only by a missing file, a failed copy or no speaker,
+        // never by the loop giving up, so that one waits for the next mood.
         retryAt = 0;
         prepare(snd, ans, k).catch(() => { if (k === key) setState('failed'); });
       } else if (snd && state === 'playing' && cueBase !== null && followsCue(snd, ans)) {
         const n = (ans.cues && ans.cues[snd.hits.cue]) || 0;
-        if (n > cueBase) playHit(snd, gen);
+        if (n > cueBase) playHit(snd, gen); // one hit, even for several events at once
         cueBase = n; // a hub restart counts from 0 again: that is a new base, not a hit
       }
       maybeReport();

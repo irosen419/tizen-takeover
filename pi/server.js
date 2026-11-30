@@ -2411,7 +2411,9 @@ function start(options) {
       // A good read of the log is printed but not kept, or reading would fill it.
       // The music light engine reports once a second: a good report is not
       // logged at all, a refused one at most once a minute.
-      if (route === '/api/lights/engine') {
+      // The mood sound player asks and reports the same way.
+      if (route === '/api/lights/engine' || route === '/api/moods/sound/report' ||
+          (route === '/api/moods/sound' && req.method === 'GET')) {
         if (status === 200) return;
         if (Date.now() - engineRefusedAt < 60000) return;
         engineRefusedAt = Date.now();
