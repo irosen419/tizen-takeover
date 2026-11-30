@@ -422,6 +422,23 @@ After changing `.env`, restart the hub (`hubrestart`).
 
 Never run a mood together with the Pi's `storm-lights` unit until someone has read what that unit sends. If Off ever misbehaves, picking preset 2 in WLED's own page puts the live look back.
 
+## Mood sounds (a mood's sound on the Pi's speaker)
+
+A mood with a sound (Thunderstorm and Rainforest storm for now: rain, with thunder over it) can be started two ways: lights only, or **with sound**. Home Assistant shows those moods as a split button (left: lights only, right: with sound); the TV and phone show a sound switch on the mood's card. `./hub moods set thunderstorm --sound` does the same; `./hub moods sound on|off` changes only the sound of the mood on now. Another mood, Mood off or Wall off stops the sound.
+
+- `moods/sounds.json`: the sounds (a loop, or a song played once, plus short hits). A mood names one with `sound.play` in `moods.json`. Rainforest storm's thunder follows its own thunder events (the bulbs dim, then the thunder rolls in); Thunderstorm plays thunder at random times and its sound-reactive bursts follow the board's mic.
+- The files live in the private mailbox bucket under `files/mood-sounds/` (songs never go in a public bucket). The player copies each one once into `~/.cache/home-hub/mood-sounds/`.
+- The player is `moods/sound-player.js`, a systemd **user** unit on the Pi host like music lights (it needs the Pi's audio, so not Docker). Install once:
+
+```
+cp pi/moods/mood-sounds.service ~/.config/systemd/user/mood-sounds.service
+systemctl --user daemon-reload && systemctl --user enable --now mood-sounds
+```
+
+  Undo: `systemctl --user disable --now mood-sounds && rm ~/.config/systemd/user/mood-sounds.service` (and `rm -r ~/.cache/home-hub/mood-sounds` for the files). Check it: `node pi/moods/sound-player.js --check`. It reads `HUB_TOKEN`, `HUB_PORT` and the `HUB_MAILBOX_` keys from `.env` and never touches the audio services.
+- `./hub moods` says "With sound" and, when the player is not playing, why (not running, files not copied yet, speaker not connected). The log has `mood sounds:` lines (journalctl --user -u mood-sounds) with fixed words only.
+- API: `GET /api/moods/sound` (what to play), `POST /api/moods/sound {"on": true}`, `POST /api/moods/sound/report {"state": "playing"}` (the player). Mailbox: `moods.set {"id": "thunderstorm", "sound": true}`, `moods.sound {"on": false}`. Home Assistant: the mood command takes `"sound": true` beside an id.
+
 ## Spanish for your own text (server 0.12.0)
 
 In Spanish mode the TV shows your to-dos, calendar events and AWWS task lines in Spanish. It sends new lines to `POST /translate`; the Pi answers lines it already knows from `data/translations-es.json` (up to 5000) and sends new ones to Gemini (`gemini-3.5-flash-lite`; 2.5 Flash-Lite refuses new keys with HTTP 403) in one batch, so each line is translated once. Show titles, songs and place names are kept as they are.

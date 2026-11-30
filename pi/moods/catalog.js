@@ -38,6 +38,7 @@
 'use strict';
 
 const fs = require('fs');
+const SOUNDS = require('./sounds');
 const path = require('path');
 const Hebrew = require('./hebrew');
 
@@ -567,6 +568,12 @@ function validateCatalog(catalog, wall, opt, problems) {
       else if (m.govee.look && Object.keys(m.govee.look).some((k) => ['lamp', 'bars', 'motion'].indexOf(k) < 0)) p(what + ' govee look holds only lamp, bars, motion');
     }
     if (m.sound !== null && !(isObj(m.sound) && typeof m.sound.kind === 'string' && typeof m.sound.hint === 'string' && typeof m.sound.hintEs === 'string')) p(what + ' sound needs kind, hint, hintEs');
+    // sound.play: a sound in sounds.json the Pi's speaker plays when the mood is set "with sound".
+    if (isObj(m.sound) && m.sound.play !== undefined) {
+      let sd = null;
+      try { sd = SOUNDS.load(); } catch (e) { p(what + ' sound.play: ' + e.message); }
+      if (sd && (typeof m.sound.play !== 'string' || !SOUNDS.byId(sd, m.sound.play))) p(what + ' sound.play is not a sound in sounds.json');
+    }
     if (!isObj(m.ha) || typeof m.ha.expose !== 'boolean') p(what + ' ha needs expose');
     if (m.hidden && m.ha && m.ha.expose) p(what + ' is hidden but exposed to Home Assistant');
     // A still mood (the "Still light" moods): steady colour on the whole wall, nothing moves.

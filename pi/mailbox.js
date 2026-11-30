@@ -1068,16 +1068,24 @@ const COMMANDS = {
     }
   },
   'moods.set': {
-    args: { id: [V.text(40), true], bri: [V.int(10, 100), false], night: [V.int(1, 8), false], pair: [V.bool(), false], dry: [V.bool(), false] },
+    args: { id: [V.text(40), true], bri: [V.int(10, 100), false], night: [V.int(1, 8), false], pair: [V.bool(), false], sound: [V.bool(), false], dry: [V.bool(), false] },
     run: async (a, ctx) => {
       const body = { id: a.id };
-      ['bri', 'night', 'pair', 'dry'].forEach((k) => { if (a[k] !== undefined) body[k] = a[k]; });
+      ['bri', 'night', 'pair', 'sound', 'dry'].forEach((k) => { if (a[k] !== undefined) body[k] = a[k]; });
       const r = await ctx.call('POST', '/api/moods/set', body);
       const list = (await ctx.call('GET', '/api/moods')).moods || [];
       const name = (list.filter((m) => m.id === a.id)[0] || {}).name;
       const out = { message: hubctl.moodsSetText(r, name), data: r.dry ? { dry: true, plan: r.plan } : { result: r.result, now: r.now, budget: r.budget, approx: r.approx, govee: r.govee, engine: r.engine || null } };
       if (r.result === 'partial' || (r.dry && r.ok === false)) out.ok = false;
       return out;
+    }
+  },
+  // The sound of the mood on now on the Pi's speaker ({ on: true|false }); the wall stays as it is.
+  'moods.sound': {
+    args: { on: [V.bool(), true] },
+    run: async (a, ctx) => {
+      const r = await ctx.call('POST', '/api/moods/sound', { on: a.on });
+      return { message: hubctl.moodsSoundText(r, a.on), data: { result: r.result, applied: r.applied, now: r.now } };
     }
   },
   'moods.off': {

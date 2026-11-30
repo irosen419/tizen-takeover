@@ -159,7 +159,7 @@ async function main() {
     assert.strictEqual(live.moods.length, VISIBLE_N);
     assert.ok(!live.moods.some((m) => m.id === 'check'), 'the hidden check mood is not on the rail');
     assert.deepStrictEqual(Object.keys(live).sort(), ['last', 'moods', 'now', 'problem', 'state', 'wall']);
-    assert.deepStrictEqual(Object.keys(live.moods[0]).sort(), ['bri', 'desc', 'descEs', 'es', 'family', 'group', 'id', 'name', 'param', 'pv', 'sw', 'tags']);
+    assert.deepStrictEqual(Object.keys(live.moods[0]).sort(), ['bri', 'desc', 'descEs', 'es', 'family', 'group', 'id', 'name', 'param', 'pv', 'sound', 'sw', 'tags']);
     assert.deepStrictEqual(Object.keys(live.wall).sort(), ['geometry', 'leds', 'menorah', 'zones']);
     assert.ok(live.moods.find((m) => m.id === 'rainforest-storm').tags.indexOf('pi') >= 0, 'the forest moods can be drawn by the (fake) engine');
     assert.ok(live.moods.find((m) => m.id === 'santa').tags.indexOf('mic') >= 0);
@@ -210,7 +210,7 @@ async function main() {
     assert.strictEqual(n.name, 'Christmas');
     assert.strictEqual(n.path, 'wled-effects');
     assert.strictEqual(n.on, true);
-    assert.deepStrictEqual(Object.keys(n).sort(), ['bri', 'id', 'name', 'night', 'on', 'ok', 'pair', 'path', 'since', 'stale', 'wall'].sort());
+    assert.deepStrictEqual(Object.keys(n).sort(), ['bri', 'id', 'name', 'night', 'on', 'ok', 'pair', 'path', 'since', 'sound', 'stale', 'wall'].sort());
     const saved = stateFile();
     assert.strictEqual(saved.snapshot.ps, 2);
     assert.strictEqual(saved.current.id, 'christmas');
@@ -1516,6 +1516,96 @@ async function main() {
     assert.strictEqual(hubctl.moodsDryFailed({ dry: true, ok: true, plan: { checks: [] } }), false);
     assert.strictEqual(hubctl.moodsDryFailed({ result: 'ok' }), false);
     assert.match(hubctl.moodsTuneText({ dry: true, id: 'rainforest', tune: { spans: 2 } }), /^Dry run, nothing saved/);
+  });
+
+  await check('mood sounds: with sound or lights only; sound on/off; the player door; HA, screens, ./hub and mailbox', async () => {
+    wall.reset();
+    timers.clear();
+    clock += 10000;
+    await api('POST', '/api/moods/off', {});
+    const list = (await api('GET', '/api/moods')).body.moods;
+    assert.deepStrictEqual(list.filter((m) => m.sound).map((m) => m.id).sort(), ['rainforest-storm', 'thunderstorm']);
+    assert.strictEqual((await api('GET', '/api/moods/sound')).body.play, null, 'nothing plays with no mood on');
+    // Lights only by default; with sound when asked.
+    let r = await api('POST', '/api/moods/set', { id: 'rainforest-storm', pair: false });
+    assert.strictEqual(r.body.now.sound, '');
+    assert.strictEqual((await api('GET', '/api/moods/sound')).body.play, null);
+    clock += 1000;
+    r = await api('POST', '/api/moods/set', { id: 'rainforest-storm', pair: false, sound: true });
+    assert.strictEqual(r.body.now.sound, 'storm');
+    assert.strictEqual((await nowOf()).sound, true);
+    let sn = (await api('GET', '/api/moods/sound')).body;
+    assert.strictEqual(sn.play.id, 'storm');
+    assert.strictEqual(sn.id, 'rainforest-storm');
+    assert.strictEqual(sn.since, r.body.now.at);
+    assert.deepStrictEqual(sn.events, ['thunder']);
+    assert.strictEqual(sn.prefix, 'files/mood-sounds/');
+    const before = sn.cues.thunder || 0;
+    await api('POST', '/api/moods/event', { name: 'thunder', n: 2 });
+    assert.strictEqual((await api('GET', '/api/moods/sound')).body.cues.thunder, before + 2, 'the player sees each thunder');
+    assert.ok(stateFile().current.sound === 'storm', 'kept in the state file');
+    // The same mood again with no word on sound keeps it; sound: false drops it.
+    clock += 1000;
+    r = await api('POST', '/api/moods/set', { id: 'rainforest-storm', pair: false, bri: 60 });
+    assert.strictEqual(r.body.now.sound, 'storm');
+    r = await api('POST', '/api/moods/set', { id: 'rainforest-storm', pair: false, sound: false });
+    assert.strictEqual(r.body.now.sound, '');
+    // A mood without a sound refuses one; another mood starts lights only.
+    assert.strictEqual((await api('POST', '/api/moods/set', { id: 'christmas', sound: true })).status, 400);
+    assert.strictEqual((await api('POST', '/api/moods/set', { id: 'christmas', sound: 'yes' })).status, 400);
+    const d = await api('POST', '/api/moods/set', { id: 'thunderstorm', sound: true, dry: true });
+    assert.strictEqual(d.body.plan.sound, 'storm', 'a dry run says it');
+    // Sound on and off for the mood on now: the wall is left alone.
+    await api('POST', '/api/moods/set', { id: 'thunderstorm', pair: false });
+    const n0 = wall.posts().length;
+    r = await api('POST', '/api/moods/sound', { on: true });
+    assert.strictEqual(r.body.applied, true);
+    assert.strictEqual(r.body.now.sound, 'storm');
+    assert.deepStrictEqual((await api('GET', '/api/moods/sound')).body.events, [], 'Thunderstorm has no thunder event: hits come at random');
+    assert.strictEqual(wall.posts().length, n0, 'nothing sent to the wall');
+    assert.strictEqual((await api('POST', '/api/moods/sound', { on: false })).body.now.sound, '');
+    assert.strictEqual((await api('POST', '/api/moods/sound', { on: 1 })).status, 400);
+    assert.strictEqual((await api('POST', '/api/moods/sound', { on: true, id: 'rainforest-storm' })).body.applied, false, 'for another mood: ignored');
+    // Screens: a step for the mood on now.
+    clock += 10000;
+    r = await scr('POST', '/moods/set', { id: 'thunderstorm', sound: true, step: true });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    assert.strictEqual(r.body.now.sound, 'storm');
+    // Home Assistant's split button.
+    clock += 10000;
+    r = await api('POST', '/api/command', { type: 'mood', data: { id: 'rainforest-storm', sound: false } });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    assert.strictEqual((await nowOf()).sound, false);
+    r = await api('POST', '/api/command', { type: 'mood', data: { id: 'rainforest-storm', sound: true } });
+    assert.strictEqual((await nowOf()).sound, true);
+    assert.strictEqual((await api('POST', '/api/command', { type: 'mood', data: { id: 'off', sound: true } })).status, 400);
+    assert.strictEqual((await api('POST', '/api/command', { type: 'mood', data: { bri: 40, sound: true } })).status, 400);
+    // The player's reports, and ./hub's line.
+    let st = (await api('GET', '/api/moods')).body;
+    assert.deepStrictEqual(st.sound, { on: true, player: 'off' });
+    assert.match(hubctl.moodsLine(st), /With sound \(but the sound player is not running on the Pi\)\./);
+    assert.strictEqual((await api('POST', '/api/moods/sound/report', { state: 'playing' })).status, 200);
+    st = (await api('GET', '/api/moods')).body;
+    assert.strictEqual(st.sound.player, 'playing');
+    assert.match(hubctl.moodsLine(st), /left alone\. With sound\. /);
+    assert.strictEqual((await api('POST', '/api/moods/sound/report', { state: 'loud' })).status, 400);
+    await api('POST', '/api/moods/sound/report', { state: 'missing' });
+    assert.ok(logs.some((l) => / moods: sound player says missing$/.test(l)));
+    clock += 91 * 1000;
+    assert.strictEqual((await api('GET', '/api/moods')).body.sound.player, 'off', 'no report for 90 s: not running');
+    // Mailbox.
+    const mail = async (cmd, args) => {
+      const env = mailbox.checkEnvelope('md-test-2', Buffer.from(JSON.stringify({ id: 'md-test-2', created: new Date().toISOString(), cmd, args })), Date.now());
+      return mailbox.COMMANDS[env.cmd].run(env.args, { call: async (m, rt, b) => (await h.api(m, rt, b)).body });
+    };
+    assert.strictEqual((await mail('moods.sound', { on: false })).message, 'Sound off.');
+    assert.strictEqual((await nowOf()).sound, false);
+    assert.match((await mail('moods.set', { id: 'thunderstorm', sound: true, pair: false })).message, /^Thunderstorm is on \(.*; with sound\)\.$/);
+    assert.match(hubctl.moodsListLines(list).join('\n'), /thunderstorm .*sound\)/);
+    // Off, Wall off: nothing plays.
+    await api('POST', '/api/moods/off', {});
+    assert.strictEqual((await api('GET', '/api/moods/sound')).body.play, null);
+    assert.strictEqual((await mail('moods.sound', { on: true })).message, 'No mood is on, so nothing changed.');
   });
 
   await check('logs: every Moods line starts "moods:" and holds no address, token, mood name or id', () => {

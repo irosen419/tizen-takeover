@@ -1,0 +1,12 @@
+{
+  "v": 1,
+  "prefix": "files/mood-sounds/",
+  "sounds": [
+    {
+      "id": "storm",
+      "name": "Storm",
+      "loop": { "file": "rain-canopy.ogg", "volume": 0.6 },
+      "hits": { "files": ["thunder-munich.ogg"], "volume": 0.9, "cue": "thunder", "every": [45, 120] }
+    }
+  ]
+}

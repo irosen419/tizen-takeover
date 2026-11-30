@@ -140,6 +140,8 @@
  *   POST /api/ambience/config  replace them, { config }, or { config: null } for the defaults
  *   GET  /api/moods      plant wall moods (moods/controller.js): list, now, engine, probe
  *   GET  /api/moods/now  flat, for Home Assistant: { ok, id, name, wall, on, bri, path, stale, night, pair, since }
+ *   GET  /api/moods/sound  for the mood sound player on the Pi host (moods/sound-player.js): what to play
+ *   POST /api/moods/sound  { on, id? }: sound on or off for the mood on now; /api/moods/sound/report { state }
  *   POST /api/moods/set|off|look|bri|night|event|probe|tune|wall   see pi/moods/controller.js;
  *                        POST /api/command { type: "mood" } is handled here, never sent to screens
  *   GET  /api/lights     music lights: settings, palettes, what the engine does (lights/store.js)
@@ -639,7 +641,7 @@ function normalizeCommand(body) {
   throw bad('unknown command type (use show, home, say, play, stop, reload, layout, scene, visualizer or mood)');
 }
 
-// { id } | { id: "off" } | { bri } | { night } (the Menorah mood on now) | { event, n? }, with pair, night and bri beside an id.
+// { id } | { id: "off" } | { bri } | { night } (the Menorah mood on now) | { event, n? }, with pair, night, bri and sound beside an id.
 function normalizeMood(data) {
   const out = {};
   const int = (k, lo, hi) => {
@@ -647,7 +649,7 @@ function normalizeMood(data) {
     if (!Number.isInteger(data[k]) || data[k] < lo || data[k] > hi) throw bad('"' + k + '" must be a whole number from ' + lo + ' to ' + hi);
     out[k] = data[k];
   };
-  Object.keys(data).forEach((k) => { if (['id', 'bri', 'pair', 'night', 'event', 'n', 'halo', 'wall'].indexOf(k) < 0) throw bad('"mood" does not take "' + k + '"'); });
+  Object.keys(data).forEach((k) => { if (['id', 'bri', 'pair', 'night', 'event', 'n', 'halo', 'wall', 'sound'].indexOf(k) < 0) throw bad('"mood" does not take "' + k + '"'); });
   // Per-painting halo picks were removed (2026-11-29); an old Home Assistant button gets a plain answer.
   if (data.halo !== undefined) throw bad('halo picks were removed; moods light the whole wall as they are');
   if (data.id !== undefined && data.id !== null) {
@@ -671,6 +673,12 @@ function normalizeMood(data) {
   if (data.pair !== undefined && data.pair !== null) {
     if (typeof data.pair !== 'boolean') throw bad('"pair" must be true or false');
     out.pair = data.pair;
+  }
+  // sound: true plays the mood's sound on the Pi's speaker (the right half of a split button).
+  if (data.sound !== undefined && data.sound !== null) {
+    if (typeof data.sound !== 'boolean') throw bad('"sound" must be true or false');
+    if (out.id === undefined || out.id === 'off') throw bad('"sound" goes with a mood id');
+    out.sound = data.sound;
   }
   if (out.id === undefined && out.event === undefined && out.bri === undefined && out.night === undefined) throw bad('"mood" needs an id, bri, night or event');
   // { night } alone: the Menorah mood on now (Home Assistant's Night buttons).
@@ -2030,6 +2038,8 @@ function start(options) {
     '/api/lights/looks': ['GET', 'POST'],
     '/api/moods': ['GET'],
     '/api/moods/now': ['GET'],
+    '/api/moods/sound': ['GET', 'POST'],
+    '/api/moods/sound/report': ['POST'],
     '/api/moods/set': ['POST'],
     '/api/moods/off': ['POST'],
     '/api/moods/look': ['POST'],

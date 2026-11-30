@@ -38,11 +38,21 @@ check(exposed.length === 39, '39 exposed moods (got ' + exposed.length + ')');
 ['menorah', 'menorah-glow', 'menorah-lighting', 'menorah-silver'].forEach((id) => check(exposed.some((m) => m.id === id), 'the Menorah family gets buttons: ' + id));
 check(ha.exposed(catalog).length === exposed.length, 'exposed() agrees with the catalog');
 const count = (text, s) => text.split(s).length - 1;
+// Moods with a sound get a second button (the "With sound" half).
+const SPLITS = exposed.filter((m) => m.sound && m.sound.play).length;
+check(SPLITS === 2, 'two moods with a sound (Thunderstorm, Rainforest storm)');
 
 // Every exposed mood once, hidden never.
 ['dashboard a', 'dashboard b'].forEach((k) => {
   exposed.forEach((m) => {
-    check(count(yamls[k], 'data: {"id":"' + m.id + '"}') === 1, k + ': ' + m.id + ' once');
+    if (m.sound && m.sound.play) {
+      // A mood with a sound: one split button, left lights only, right with sound (in that order, side by side).
+      const l = yamls[k].indexOf('data: {"id":"' + m.id + '","sound":false}'), r = yamls[k].indexOf('data: {"id":"' + m.id + '","sound":true}');
+      check(count(yamls[k], 'data: {"id":"' + m.id + '"}') === 0 && l > 0 && r > l && count(yamls[k], 'data: {"id":"' + m.id + '","sound":true}') === 1, k + ': ' + m.id + ' split into lights only and with sound');
+      check(yamls[k].slice(l, r).split('- type: button').length === 2, k + ': ' + m.id + ' halves side by side');
+    } else {
+      check(count(yamls[k], 'data: {"id":"' + m.id + '"}') === 1, k + ': ' + m.id + ' once');
+    }
     check(yamls[k].indexOf('icon: ' + m.ha.icon) >= 0, k + ': icon of ' + m.id);
     check(yamls[k].indexOf('name: ' + JSON.stringify(m.name)) >= 0, k + ': name of ' + m.id);
   });
@@ -55,7 +65,7 @@ const count = (text, s) => text.split(s).length - 1;
     check(yamls[k].indexOf('name: "Night ' + n + '"') >= 0 && yamls[k].indexOf('icon: mdi:numeric-' + n + '-circle') >= 0, k + ': Night ' + n + ' name and icon');
   }
   check(/heading: "Hanukkah night"/.test(yamls[k]) && yamls[k].indexOf('heading: "Hanukkah night"') < yamls[k].indexOf('data: {"night":1}'), k + ': the night buttons under their heading');
-  check(count(yamls[k], '- type: button') === 39 + 4 + 5 + 8, k + ': 56 buttons');
+  check(count(yamls[k], '- type: button') === 39 + SPLITS + 4 + 5 + 8, k + ': ' + (56 + SPLITS) + ' buttons');
   // The Plant wall section starts Wall off, Wall sections, Mood off (the live page, 2026-11-29).
   const at = (t) => yamls[k].indexOf(t);
   check(count(yamls[k], 'data: {"wall":"off"}') === 1 && count(yamls[k], 'data: {"wall":"sections"}') === 1, k + ': Wall off and Wall sections once');
@@ -67,7 +77,7 @@ const count = (text, s) => text.split(s).length - 1;
   const stillAt = yamls[k].indexOf('heading: "Still light"'), wallAt = yamls[k].indexOf('heading: "Whole wall"'), vaseAt = yamls[k].indexOf('heading: "Vases"');
   check(stillAt < wallAt && wallAt < vaseAt, k + ': Still light first');
   exposed.forEach((m) => {
-    const at = yamls[k].indexOf('data: {"id":"' + m.id + '"}');
+    const at = yamls[k].indexOf('data: {"id":"' + m.id + '"' + (m.sound && m.sound.play ? ',"sound":false}' : '}'));
     const ok = m.still ? (at > stillAt && at < wallAt) : m.group === 'wall' ? (at > wallAt && at < vaseAt) : at > vaseAt;
     check(ok, k + ': ' + m.id + ' under its group');
   });
@@ -98,7 +108,7 @@ ids.forEach((id) => check(/^wall_mood(_[a-z0-9_]+)?$/.test(id), 'id ' + id + ' i
 check(!/scene\.mood_|\bmood_[a-z]/.test(pkg.replace(/wall_mood_/g, '')), 'package: clear of the existing mood_* ids');
 check(/name: "Wall mood"/.test(pkg) && /unique_id: wall_mood_select/.test(pkg), 'package: select "Wall mood"');
 check(/resource: HUB_BASE\/api\/moods\/now/.test(pkg) && /scan_interval: 10\n/.test(pkg), 'package: sensor from /api/moods/now every 10 s');
-check(/json_attributes: \[name, bri, path, stale\]/.test(pkg), 'package: sensor attributes');
+check(/json_attributes: \[name, bri, path, stale, sound\]/.test(pkg), 'package: sensor attributes');
 check(/entity_id: "script\.wall_mood_\{\{ ids\[option\] \}\}"/.test(pkg), 'package: select_option runs the script');
 
 // Formatting: no tabs, 2-space indentation, children at most one level deeper.
@@ -134,7 +144,7 @@ check(dashA.indexOf('!secret') < 0 && dashA.indexOf('HUB_BASE') < 0, 'dashboard 
 
 // Stage A: only rest_command.hub_command, no sensor or select.
 const actions = (dashA.match(/perform_action: \S+/g) || []).map((s) => s.split(' ')[1]);
-check(actions.length === 56 && actions.every((a) => a === 'rest_command.hub_command'), 'dashboard a: only rest_command.hub_command');
+check(actions.length === 56 + SPLITS && actions.every((a) => a === 'rest_command.hub_command'), 'dashboard a: only rest_command.hub_command');
 check(!/(sensor|select|script)\.wall_mood/.test(dashA), 'dashboard a: needs nothing from stage B');
 check(/sensor\.wall_mood/.test(dashB) && /entity: select\.wall_mood/.test(dashB), 'dashboard b: Now line and select');
 check(dashA.indexOf('type: sections') >= 0 && dashA.indexOf('title: "Wall moods"') >= 0, 'dashboard a: sections view "Wall moods"');
@@ -181,7 +191,9 @@ if (pr.status === 0) {
   const secs = d['moods-dashboard.yaml'].views[0].sections;
   check(secs.length === 4, 'yaml: stage a has 4 sections');
   const btns = [].concat.apply([], secs.map((s) => s.cards)).filter((c) => c.type === 'button');
-  check(btns.length === 56, 'yaml: 56 buttons');
+  check(btns.length === 56 + SPLITS, 'yaml: ' + (56 + SPLITS) + ' buttons');
+  const split = btns.filter((b) => b.tap_action.data.data && b.tap_action.data.data.sound !== undefined);
+  check(split.length === SPLITS * 2 && split.every((b, i) => b.tap_action.data.data.sound === (i % 2 === 1) && b.grid_options.columns === (i % 2 ? 3 : 5)), 'yaml: split halves send sound false then true, 5 and 3 columns');
   check(btns.filter((b) => b.tap_action.data.data && b.tap_action.data.data.night).map((b) => b.tap_action.data.data.night).join() === '1,2,3,4,5,6,7,8', 'yaml: Night 1 to 8 send { night }');
   check(btns.every((b) => b.tap_action.perform_action === 'rest_command.hub_command' && b.tap_action.data.type === 'mood'), 'yaml: every button is a mood command');
   const p = d['moods-package.yaml'];

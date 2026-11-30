@@ -50,6 +50,7 @@ const W = require('./compile');
 const R = require('./render');
 const P = require('./preview');
 const E = require('./engine');
+const SOUNDS = require('./sounds');
 const ambience = require('../ambience');
 
 const STATE_FILE = 'moods-state.json';
@@ -82,6 +83,10 @@ const EVENT_RE = /^[a-z][a-z0-9-]{0,31}$/;
 const PROBE_PATHS = ['/json/info', '/json/effects', '/json/palettes', '/json/cfg', '/json/state'];
 const RESULTS = ['ok', 'partial', 'failed'];
 const TUNE_KEYS = ['cycleSeconds', 'spans', 'gamma'];
+// The mood sound player on the Pi host (pi/moods/sound-player.js) reports
+// what it does; no report for this long and it counts as not running.
+const PLAYER_STATES = ['idle', 'loading', 'playing', 'missing', 'nospeaker', 'failed'];
+const PLAYER_STALE_MS = 90 * 1000;
 
 const isObj = (o) => !!o && typeof o === 'object' && !Array.isArray(o);
 const isByte = (n) => Number.isInteger(n) && n >= 0 && n <= 255;
@@ -155,7 +160,7 @@ function request(method, url, body, timeoutMs) {
 /* ---------- the live resource when nothing is known yet ---------- */
 
 function offNow(pair) {
-  return { id: 'off', bri: null, path: null, approx: [], night: null, pair: pair !== false, govee: '', stale: false, at: 0 };
+  return { id: 'off', bri: null, path: null, approx: [], night: null, pair: pair !== false, govee: '', stale: false, at: 0, sound: '' };
 }
 
 function notsetData() {
@@ -209,6 +214,7 @@ function loadState(file) {
     };
     if (Number.isInteger(c.lit) && c.lit >= 0 && c.lit <= 8) st.current.lit = c.lit;
     if (c.lightStop === 'candles' || c.lightStop === 'interrupted') st.current.lightStop = c.lightStop;
+    if (typeof c.sound === 'string' && ID_RE.test(c.sound)) st.current.sound = c.sound;
   }
   const np = raw.nightPicked;
   if (isObj(np) && Number.isInteger(np.n) && np.n >= 1 && np.n <= 8 && typeof np.date === 'string' && /^\d{4}-\d\d-\d\d$/.test(np.date) &&
@@ -275,6 +281,8 @@ function createController(opts) {
   let tokens = RATE_BURST;
   let tokensAt = now();
   let slowLogged = false;
+  const cues = {}; // event name -> how many fired since the hub started (the sound player's thunder follows it)
+  let player = null; // { state, at }: the sound player's last report
 
   function loadCatalog() {
     try {
@@ -293,10 +301,22 @@ function createController(opts) {
   }
   loadCatalog();
 
+  // The sound a mood plays "with sound" (sounds.json), or null.
+  let soundData = null;
+  try { soundData = SOUNDS.load(); } catch (e) { soundData = null; }
+  function soundOf(mood) {
+    const id = mood && mood.sound && mood.sound.play;
+    return id && soundData ? SOUNDS.byId(soundData, id) : null;
+  }
+
   // After a restart the renderer is gone (it was the hub's child): the wall
   // plays the effects form. Nothing is started by itself.
   if (st.current && (!catalog || !C.moodById(catalog, st.current.id))) st.current = null;
   if (st.current) st.current.path = 'wled-effects';
+  if (st.current && st.current.sound) {
+    const so = soundOf(C.moodById(catalog, st.current.id));
+    if (!so || so.id !== st.current.sound) delete st.current.sound;
+  }
 
   const hooks = {
     log, now, timers,
@@ -592,6 +612,7 @@ function createController(opts) {
       const r = await engine.event(name, n).catch(() => ({ ok: false }));
       if (r && r.ok) {
         log('moods: event cue sent to the renderer');
+        cues[name] = (cues[name] || 0) + n;
         return { ok: true, result: 'ok', to: 'renderer', n };
       }
     }
@@ -616,6 +637,7 @@ function createController(opts) {
       });
     }, eb.holdMs);
     upHandles.add(h);
+    cues[name] = (cues[name] || 0) + 1;
     log('moods: event dim sent to the wall');
     return { ok: true, result: 'ok', to: 'wall', n: 1, holdMs: eb.holdMs };
   }
@@ -678,7 +700,7 @@ function createController(opts) {
       if (param && param.night) param.night.tonight = pickedToday(m) || W.nightOf(m, ctx);
       return {
         id: m.id, name: m.name, es: m.es, desc: m.desc, descEs: m.descEs, group: m.group, sw: (m.sw || []).slice(0, 4),
-        bri: m.bri, tags: tagsOf(m, comp), param, pv, family: m.family || null
+        bri: m.bri, tags: tagsOf(m, comp), param, pv, family: m.family || null, sound: !!soundOf(m)
       };
     });
     return listCache;
@@ -704,7 +726,7 @@ function createController(opts) {
   function nowOf() {
     const c = st.current;
     if (!c) return Object.assign(offNow(st.pair), { at: st.offAt || 0 }, st.base ? { wall: st.base } : {});
-    return { id: c.id, bri: c.bri, path: c.path, approx: c.approx.slice(), night: c.night, pair: st.pair, govee: c.govee, stale: stale(), at: c.at };
+    return { id: c.id, bri: c.bri, path: c.path, approx: c.approx.slice(), night: c.night, pair: st.pair, govee: c.govee, stale: stale(), at: c.at, sound: c.sound || '' };
   }
 
   function build() {
@@ -741,6 +763,14 @@ function createController(opts) {
       if (!Number.isInteger(x.night) || x.night < p.min || x.night > p.max) throw bad('"night" must be a whole number from ' + p.min + ' to ' + p.max);
     }
     if (x.pair !== undefined && x.pair !== null && typeof x.pair !== 'boolean') throw bad('"pair" must be true or false');
+    if (x.sound !== undefined && x.sound !== null && typeof x.sound !== 'boolean') throw bad('"sound" must be true or false');
+    const snd = soundOf(mood);
+    if (x.sound === true && !snd) throw bad('this mood has no sound yet');
+    // With sound: as asked; not said: kept when the same mood is set again
+    // (a night or brightness step), else none. A tap with no choice is lights only.
+    let soundId = '';
+    if (x.sound === true) soundId = snd.id;
+    else if ((x.sound === undefined || x.sound === null) && snd && st.current && st.current.id === mood.id && st.current.sound === snd.id) soundId = snd.id;
     const dry = x.dry === true || cfg.dry;
     const pct = Number.isInteger(x.bri) ? x.bri : (st.briByMood[mood.id] || mood.bri);
     // Menorah's night: as sent; else the night a person picked today for this
@@ -780,7 +810,7 @@ function createController(opts) {
           reads: st.snapshot ? [] : [{ method: 'GET', path: '/json/state' }],
           govee: govee.word === 'set' ? { look: govee.look } : govee.word === 'music' ? { skip: 'music' } : null,
           engine: can ? (can.ok ? { kind: engine.kind, args: engine.argsFor(plan, tune), env: ['WLED_HOST'] } : { kind: engine.kind, refused: can.why }) : null,
-          events, budget: comp.budget, checks, approx: comp.approx
+          events, budget: comp.budget, checks, approx: comp.approx, sound: soundId || null
         }
       };
     }
@@ -847,6 +877,7 @@ function createController(opts) {
       id: mood.id, at: now(), path: pathWord, bri: pct, night: W.nightOf(mood, ctx), master: masterOf(comp.bodies),
       look: gWord === 'set' ? govee.id : '', govee: gWord, approx: comp.approx.slice()
     };
+    if (soundId) st.current.sound = soundId;
     if (light) st.current.lit = 0;
     if (light && result === 'partial') st.current.lightStop = 'candles';
     st.offAt = 0;
@@ -859,7 +890,7 @@ function createController(opts) {
     if (light && result === 'ok') startLighting(mood, light);
     save();
     push();
-    log('moods: mood set (' + sent.n + ' of ' + plural(first.length, 'body') + ' sent, ' + (pathWord === 'pi-drawn' ? 'Pi-drawn' : 'effects form') + ')');
+    log('moods: mood set (' + sent.n + ' of ' + plural(first.length, 'body') + ' sent, ' + (pathWord === 'pi-drawn' ? 'Pi-drawn' : 'effects form') + (soundId ? ', with sound' : '') + ')');
     const out = { ok: true, result, now: nowOf(), budget: comp.budget, approx: comp.approx, govee: gWord };
     if (engineOut) out.engine = engineOut;
     if (light) out.sequence = { stepMs: light.stepMs, steps: light.steps.length - 1 };
@@ -1029,6 +1060,58 @@ function createController(opts) {
     save();
     push();
     return { ok: true, result: cur ? 'ok' : 'saved', applied: !!cur, now: nowOf(), govee: word };
+  }
+
+  // Sound on or off for the mood on now (a screen's sound switch, ./hub moods
+  // sound, the mailbox): the wall is left as it is; the sound player on the Pi
+  // starts or stops within a second or two. id: the mood the switch was for;
+  // when another mood (or none) is on by now, nothing changes.
+  function doSound(on, id) {
+    if (typeof on !== 'boolean') throw bad('"on" must be true or false');
+    const cur = st.current && (id === undefined || id === null || st.current.id === id) ? st.current : null;
+    const mood = cur ? C.moodById(catalog, cur.id) : null;
+    if (!cur || !mood) return { ok: true, result: 'ignored', applied: false, now: nowOf() };
+    const snd = soundOf(mood);
+    if (on && !snd) throw bad('this mood has no sound yet');
+    if (cfg.dry) return { ok: true, dry: true, plan: { sound: on ? snd.id : null } };
+    const was = cur.sound || '';
+    if (on) cur.sound = snd.id; else delete cur.sound;
+    if (was !== (cur.sound || '')) {
+      log(on ? 'moods: sound on' : 'moods: sound off');
+      save();
+      push();
+    }
+    return { ok: true, result: 'ok', applied: true, now: nowOf() };
+  }
+
+  // What the sound player plays now (GET /api/moods/sound): the sound of the
+  // mood on now when it was set with sound, else play null. cues counts the
+  // mood events fired since the hub started (the player plays a hit for each
+  // new one of its sound's cue); events names the mood's own events.
+  function soundNow() {
+    const c = st.current;
+    const mood = c && c.sound ? C.moodById(catalog, c.id) : null;
+    const snd = mood ? soundOf(mood) : null;
+    const evs = mood && mood.render && mood.render.events ? Object.keys(mood.render.events) : [];
+    return {
+      ok: true, prefix: soundData ? soundData.prefix : '',
+      id: snd ? c.id : '', since: snd ? c.at : 0, play: snd ? copy(snd) : null,
+      events: snd ? evs : [], cues: copy(cues)
+    };
+  }
+
+  // The sound player's report (POST /api/moods/sound/report): { state }.
+  function playerReport(b) {
+    if (!isObj(b) || PLAYER_STATES.indexOf(b.state) < 0) throw bad('"state" must be one of ' + PLAYER_STATES.join(', '));
+    const was = player ? player.state : '';
+    player = { state: b.state, at: now() };
+    if (was !== b.state && (b.state === 'missing' || b.state === 'failed' || b.state === 'nospeaker')) log('moods: sound player says ' + b.state);
+    return { ok: true };
+  }
+
+  function playerState() {
+    if (!player || now() - player.at > PLAYER_STALE_MS) return 'off';
+    return player.state;
   }
 
   // Hanukkah night for the Menorah mood on now ({ night } alone: Home
@@ -1221,10 +1304,11 @@ function createController(opts) {
     return {
       configured: !!cfg.wledUrl, state: d.state, problem: d.problem, dry: cfg.dry,
       now: Object.assign({ name: cur ? cur.name : '' }, d.now),
-      moods: d.moods.map((m) => ({ id: m.id, name: m.name, group: m.group, bri: m.bri, tags: m.tags, night: !!(m.param && m.param.night) })),
+      moods: d.moods.map((m) => ({ id: m.id, name: m.name, group: m.group, bri: m.bri, tags: m.tags, night: !!(m.param && m.param.night), sound: !!m.sound })),
       engine: { kind: engine ? engine.kind : 'none', running: !!(es && es.running), fps: es ? es.fps : null, scale: es ? es.scale : null, estMa: es ? es.estMa : null },
       probe: pr ? { at: pr.at, effects: pr.fx ? pr.fx.length : null, palettes: pr.pal ? pr.pal.length : null, ledMa: pr.ledMa, maxPwr: pr.maxPwr, segments: pr.segments, realtime: pr.realtime, mic: pr.mic, gamma: pr.gamma === undefined ? null : pr.gamma, ver: pr.ver } : null,
       snapshot: !!st.snapshot, pair: st.pair, last: d.last,
+      sound: { on: !!(st.current && st.current.sound), player: playerState() },
       director: { events: dirHandles.size, pausedFor: Math.max(0, Math.round((pausedUntil - now()) / 1000)) },
       tune: copy(st.tune)
     };
@@ -1235,11 +1319,11 @@ function createController(opts) {
     const n = nowOf();
     const cur = st.current ? C.moodById(catalog, st.current.id) : null;
     const name = cur ? cur.name : st.base === 'sections' ? 'Wall sections' : st.base === 'off' ? 'Wall off' : 'Off';
-    return { ok: true, id: n.id, name, wall: st.base || '', on: !!st.current, bri: n.bri, path: n.path, stale: n.stale, night: n.night, pair: n.pair, since: n.at };
+    return { ok: true, id: n.id, name, wall: st.base || '', on: !!st.current, bri: n.bri, path: n.path, stale: n.stale, night: n.night, pair: n.pair, since: n.at, sound: !!n.sound };
   }
 
   function list() {
-    return build().moods.map((m) => ({ id: m.id, name: m.name, group: m.group, bri: m.bri, tags: m.tags, night: !!(m.param && m.param.night) }));
+    return build().moods.map((m) => ({ id: m.id, name: m.name, group: m.group, bri: m.bri, tags: m.tags, night: !!(m.param && m.param.night), sound: !!m.sound }));
   }
 
   /* --- doors --- */
@@ -1291,14 +1375,15 @@ function createController(opts) {
       if (typeof b.id !== 'string' || !catalog || !C.visibleMoods(catalog).some((m) => m.id === b.id)) throw bad('send the id of a saved mood, or { "off": true }');
       if (b.step !== undefined && b.step !== true) throw bad('"step" must be true');
       const x = {};
-      ['bri', 'night', 'pair'].forEach((k) => { if (b[k] !== undefined) x[k] = b[k]; });
+      ['bri', 'night', 'pair', 'sound'].forEach((k) => { if (b[k] !== undefined) x[k] = b[k]; });
       const step = b.step === true;
       if (b.bri !== undefined && only(['id', 'bri', 'step'])) return bri(b.bri, b.id, {});
       if (step && b.pair !== undefined && only(['id', 'pair', 'step'])) return queue(() => doPair(b.pair, b.id));
+      if (step && b.sound !== undefined && only(['id', 'sound', 'step'])) return queue(() => doSound(b.sound, b.id));
       if (step && b.night !== undefined && only(['id', 'night', 'step'])) {
         return queue(() => (st.current && st.current.id === b.id ? doSet(b.id, x) : { ok: true, result: 'ignored', applied: false, now: nowOf() }));
       }
-      if (step) throw bad('a step sends one of bri, night or pair with the id');
+      if (step) throw bad('a step sends one of bri, night, pair or sound with the id');
       return set(b.id, x);
     });
   }
@@ -1315,7 +1400,7 @@ function createController(opts) {
       if (d.wall !== undefined) return base(d.wall, {});
       if (d.id !== undefined) {
         const x = {};
-        ['bri', 'night', 'pair'].forEach((k) => { if (d[k] !== undefined) x[k] = d[k]; });
+        ['bri', 'night', 'pair', 'sound'].forEach((k) => { if (d[k] !== undefined) x[k] = d[k]; });
         return set(d.id, x);
       }
       if (d.night !== undefined) {
@@ -1332,9 +1417,12 @@ function createController(opts) {
     const b = isObj(body) ? body : {};
     if (method === 'GET' && sub === '/moods') return Promise.resolve({ status: 200, body: Object.assign({ ok: true }, status()) });
     if (method === 'GET' && sub === '/moods/now') return Promise.resolve({ status: 200, body: nowFlat() });
+    if (method === 'GET' && sub === '/moods/sound') return Promise.resolve({ status: 200, body: soundNow() });
     if (method !== 'POST') return Promise.resolve({ status: 405, body: { ok: false, error: 'use POST for /api' + sub } });
     const opt = (keys) => { const x = {}; keys.forEach((k) => { if (b[k] !== undefined) x[k] = b[k]; }); return x; };
-    if (sub === '/moods/set') return answer(() => set(b.id, opt(['bri', 'night', 'pair', 'dry'])));
+    if (sub === '/moods/set') return answer(() => set(b.id, opt(['bri', 'night', 'pair', 'sound', 'dry'])));
+    if (sub === '/moods/sound') return answer(() => queue(() => doSound(b.on, b.id)), (r) => (r.dry ? 'dry run' : r.result));
+    if (sub === '/moods/sound/report') return answer(() => playerReport(b), () => 'report');
     if (sub === '/moods/off') return answer(() => off(opt(['dry'])));
     if (sub === '/moods/look') return answer(() => base(b.wall, opt(['dry'])));
     if (sub === '/moods/bri') return answer(() => bri(b.pct, b.id, opt(['dry'])));
@@ -1384,7 +1472,7 @@ function createController(opts) {
   }
 
   return {
-    start, close, refresh, status, nowFlat, list, set, off, base, bri, night, event, probe, tune, wall, looks,
+    start, close, refresh, status, nowFlat, list, soundNow, set, off, base, bri, night, event, probe, tune, wall, looks,
     screenAllowed, screenSet, command, http: httpCall,
     resource: build, engine: () => engine,
     debug: () => ({ director: dirHandles.size, ups: upHandles.size, pausedUntil, snapshot: copy(st.snapshot), state: copy(st) })

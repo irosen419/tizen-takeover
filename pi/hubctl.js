@@ -67,7 +67,8 @@
  *   ./hub ambience set <file.json|->   new lights, scenes and moods (see ambience.example.json)
  *   ./hub ambience reset             back to the defaults (no lights)
  *   ./hub moods                      plant wall moods: what is on, in one line (./hub ambiance too)
- *   ./hub moods list | set <id> [--bri 60] [--night 3] [--no-pair] [--dry-run] | off |
+ *   ./hub moods list | set <id> [--bri 60] [--night 3] [--no-pair] [--sound] [--dry-run] | off |
+ *          sound on|off (the mood on now: its sound on the Pi's speaker) |
  *          bri <pct> [--id <id>] | night <1-8> | event thunder [n] | probe |
  *          tune <id> [--cycle 40] [--spans 2] [--gamma off] [--clear] | wall set <file|-> | wall reset
  *   ./hub lights [status]            music lights: on or off, palette, dials, what the engine does
@@ -1354,7 +1355,7 @@ async function ambienceCommand(args) {
 /* ---------- Moods (moods/controller.js): the plant wall's moods ---------- */
 
 const MOODS_UPDATE = 'This server does not know Moods yet (it needs an update): run git pull, then restart the hub (hubup).';
-const MOODS_USE = 'Use one of: moods, moods list, moods set <id> [--bri 60] [--night 3] [--no-pair] [--dry-run], moods off, moods walloff, moods sections, ' +
+const MOODS_USE = 'Use one of: moods, moods list, moods set <id> [--bri 60] [--night 3] [--no-pair] [--sound] [--dry-run], moods sound on|off, moods off, moods walloff, moods sections, ' +
   'moods bri <10-100> [--id <id>], moods night <1-8>, moods event thunder [1-6], moods probe, moods tune <id> [--cycle 40] [--spans 2] [--gamma off] [--clear], ' +
   'moods wall set <file.json|->, moods wall reset. Run ./hub help for examples.';
 
@@ -1384,6 +1385,7 @@ function moodsLine(s) {
   else {
     line = 'Moods: ' + (n.name || n.id) + ' at ' + n.bri + '%, ' + moodsPath(n.path) + (n.night ? ', night ' + n.night : '') + '; ' + moodsGovee(n.govee) + '.';
     if (n.stale) line += ' Changed somewhere else since.';
+    if (n.sound) line += ' With sound' + (s.sound && s.sound.player && s.sound.player !== 'playing' ? ' (' + moodsPlayerWord(s.sound.player) + ')' : '') + '.';
   }
   if (s.engine && s.engine.kind !== 'none') line += ' Pi-drawn engine: ' + s.engine.kind + (s.engine.running ? ', running.' : ', idle.');
   if (s.state !== 'error' && s.problem === 'interrupted' && n.id !== 'off') line += ' Candle lighting was interrupted by a restart: set the mood again.';
@@ -1393,9 +1395,15 @@ function moodsLine(s) {
   return line;
 }
 
+// The sound player's state, for the status line (only when it is not playing).
+function moodsPlayerWord(p) {
+  return p === 'off' ? 'but the sound player is not running on the Pi' : p === 'missing' ? 'but its files are not on the Pi yet'
+    : p === 'nospeaker' ? 'but the speaker is not connected' : p === 'failed' ? 'but it could not play' : p === 'loading' ? 'copying its files' : 'starting';
+}
+
 function moodsListLines(list) {
   const out = [plain(list.length, 'mood') + ' (id, name, group, brightness, tags):'];
-  list.forEach((m) => out.push('  ' + m.id + '  ' + m.name + '  (' + [m.group, m.bri + '%'].concat(m.tags || []).concat(m.night ? ['night 1-8'] : []).join(', ') + ')'));
+  list.forEach((m) => out.push('  ' + m.id + '  ' + m.name + '  (' + [m.group, m.bri + '%'].concat(m.tags || []).concat(m.night ? ['night 1-8'] : []).concat(m.sound ? ['sound'] : []).join(', ') + ')'));
   return out;
 }
 
@@ -1420,8 +1428,15 @@ function moodsSetText(r, name) {
   if (r.dry) return moodsDryText(r);
   const n = name || 'The mood';
   const now = r.now || {};
-  const head = r.result === 'partial' ? n + ' is only partly on (the wall stopped answering part way).' : n + ' is on (' + moodsPath(now.path) + '; ' + moodsGovee(r.govee) + ').';
+  const head = r.result === 'partial' ? n + ' is only partly on (the wall stopped answering part way).' : n + ' is on (' + moodsPath(now.path) + '; ' + moodsGovee(r.govee) + (now.sound ? '; with sound' : '') + ').';
   return head + (r.message ? ' ' + r.message : '');
+}
+
+// ./hub moods sound on|off and the mailbox's moods.sound.
+function moodsSoundText(r, on) {
+  if (r.dry) return 'Dry run: nothing changed.';
+  if (!r.applied) return 'No mood is on, so nothing changed.';
+  return on ? 'Sound on: the Pi\'s speaker plays the mood\'s sound within a few seconds.' : 'Sound off.';
 }
 
 function moodsOffText(r) {
@@ -1516,6 +1531,8 @@ async function moodsCommand(args) {
     if (a.opts.bri !== undefined) body.bri = moodsNum(a.opts.bri, 'bri', 10, 100, true);
     if (a.opts.night !== undefined) body.night = moodsNum(a.opts.night, 'night', 1, 8, true);
     if (a.opts['no-pair']) body.pair = false;
+    if (a.opts.sound) body.sound = true;
+    if (a.opts['no-sound']) body.sound = false;
     if (a.opts.pair) body.pair = true;
     if (a.opts['dry-run']) body.dry = true;
     const r = await call('POST', '/api/moods/set', body);
@@ -1561,6 +1578,12 @@ async function moodsCommand(args) {
     if (a.words[1] !== undefined) body.n = moodsNum(a.words[1], 'n', 1, 6, true);
     const r = await call('POST', '/api/moods/event', body);
     say(moodsEventText(r, name.charAt(0).toUpperCase() + name.slice(1)));
+    return;
+  }
+  if (sub === 'sound') {
+    const w = a.words[0];
+    if (w !== 'on' && w !== 'off') stop('Use ./hub moods sound on or ./hub moods sound off (the mood on now).');
+    say(moodsSoundText(await call('POST', '/api/moods/sound', { on: w === 'on' }), w === 'on'));
     return;
   }
   if (sub === 'probe') { moodsProbeLines(await call('POST', '/api/moods/probe', {})).forEach(say); return; }
@@ -1939,6 +1962,8 @@ const HELP = [
   '  ./hub moods                the plant wall\'s mood now, in one line (./hub ambiance works too)',
   '  ./hub moods list           the moods, with ids; ./hub moods set christmas --bri 60 (--no-pair, --night 3, --dry-run)',
   '  ./hub moods off            the wall back to how it was before the first mood',
+  '  ./hub moods set thunderstorm --sound   a mood with its sound on the Pi\'s speaker (moods list: tag sound)',
+  '  ./hub moods sound on|off   the sound of the mood on now (the wall stays as it is)',
   '  ./hub moods bri 40         brightness of the mood on now (10 to 100)',
   '  ./hub moods night 3        Hanukkah night (1 to 8) for the Menorah mood on now',
   '  ./hub moods event thunder  a thunder cue (Rainforest storm); automatic thunder pauses 5 minutes',
@@ -2355,6 +2380,7 @@ module.exports = {
   moodsLine: moodsLine,
   moodsListLines: moodsListLines,
   moodsSetText: moodsSetText,
+  moodsSoundText: moodsSoundText,
   moodsOffText: moodsOffText,
   moodsLookText: moodsLookText,
   moodsBriText: moodsBriText,
