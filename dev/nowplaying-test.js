@@ -27,8 +27,8 @@
  * glow level animates only transform and opacity; the mood colors when the
  * picture cannot be read; a new song morphs on the same canvas; the
  * frame-rate check and its steps down (skipping rungs by frame cost); the
- * sharp levels; the About row; every file in app/ is
- * plain ES5; and a rough frame rate with the CPU slowed 6x (a sanity check
+ * sharp levels; the About row; every file in app/ (but the phone-only
+ * app/vendor/) is plain ES5; and a rough frame rate with the CPU slowed 6x (a sanity check
  * only: a desktop says little about the TV). NP_VIZ_ONLY=1 runs only these;
  * NP_GREP=<text> only the checks whose name has it.
  *
@@ -1407,7 +1407,7 @@ async function vizChecks() {
     console.log('     6x slower CPU: ' + out.join(', '));
   });
 
-  await check('every file in app/ is plain ES5', () => {
+  await check('every file in app/ (but the phone-only app/vendor/) is plain ES5', () => {
     let acorn = null;
     for (const p of ['acorn', '/opt/node-tools/node_modules/acorn', '/usr/local/lib/node_modules_global/acorn']) {
       try { acorn = require(p); break; } catch (e) { /* next */ }
@@ -1416,7 +1416,9 @@ async function vizChecks() {
     (function walk(d) {
       fs.readdirSync(d, { withFileTypes: true }).forEach((e) => {
         const f = path.join(d, e.name);
-        if (e.isDirectory()) walk(f); else if (/\.js$/.test(e.name)) files.push(f);
+        // app/vendor/ is the phone's barcode reader (modern JS, loaded only on
+        // a phone's first Scan; scan-test checks the TV never loads it).
+        if (e.isDirectory()) { if (f !== path.join(ROOT, 'app', 'vendor')) walk(f); } else if (/\.js$/.test(e.name)) files.push(f);
       });
     })(path.join(ROOT, 'app'));
     assert(files.some((f) => /nowplaying-viz\.js$/.test(f)), 'the visualizer file is there');
