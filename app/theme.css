@@ -251,7 +251,7 @@
 .theme-day.is-glass .tile:not(.is-planned):not(.is-lifted) {
   --tint: rgba(250, 252, 255, 0.55);
   --veil: rgba(246, 249, 252, var(--veil-l, 0.62));
-  --text: #151b24; --text-2: #3c4552; --text-3: #5a6371;
+  --text: #151b24; --text-2: #3c4552; --text-3: #505966;
   --ok-must: #b8352f; --ok-optional: #9a6c00; --ok-passive: #2c8a48;
   --todo-must: #b8352f; --todo-optional: #9a6c00; --todo-passive: #2c8a48;
   --hairline: rgba(255, 255, 255, 0.7);

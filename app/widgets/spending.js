@@ -398,7 +398,7 @@
     var goalEnd = last.goal !== null ? last.goal : last.ref;
     var capEnd = null;
     if (o.cap) for (i = n - 1; i >= 0 && capEnd === null; i--) capEnd = rows[i].cap;
-    var labs = el('div', 'sp-labs', box);
+    var labs = el('div', 'spd-labs', box);
 
     // Direct labels at the right end (page, wide tile) or a key above (small tile).
     var gl = null;
@@ -406,9 +406,9 @@
     var kl = null;
     var gutter = 0;
     if (o.gutter) {
-      if (goalEnd !== null) gl = el('span', 'sp-lab is-goal', labs, fill(STRINGS.goalLabel, { n: cash(goalEnd) }));
-      if (capEnd !== null) kl = el('span', 'sp-lab is-cap', labs, fill(STRINGS.capLabel, { n: cash(capEnd) }));
-      if (o.avg && last.avg7 !== null) al = el('span', 'sp-lab is-avg', labs, fill(STRINGS.avgLabel, { n: cash(last.avg7) }));
+      if (goalEnd !== null) gl = el('span', 'spd-lab is-goal', labs, fill(STRINGS.goalLabel, { n: cash(goalEnd) }));
+      if (capEnd !== null) kl = el('span', 'spd-lab is-cap', labs, fill(STRINGS.capLabel, { n: cash(capEnd) }));
+      if (o.avg && last.avg7 !== null) al = el('span', 'spd-lab is-avg', labs, fill(STRINGS.avgLabel, { n: cash(last.avg7) }));
       gutter = Math.max(gl ? gl.offsetWidth : 0, al ? al.offsetWidth : 0, kl ? kl.offsetWidth : 0);
       // The cap's label is the longest: it goes first when the gutter is too wide.
       if (kl && gutter > w * 0.34) { drop(kl); kl = null; gutter = Math.max(gl ? gl.offsetWidth : 0, al ? al.offsetWidth : 0); }
@@ -417,8 +417,8 @@
     }
     var keyH = 0;
     if (o.key && goalEnd !== null) {
-      var key = el('span', 'sp-lab is-key', labs);
-      el('span', 'sp-key', key);
+      var key = el('span', 'spd-lab is-key', labs);
+      el('span', 'spd-key', key);
       key.appendChild(document.createTextNode(fill(STRINGS.goalLabel, { n: cash(goalEnd) })));
       key.style.right = '0px';
       key.style.top = '0px';
@@ -427,7 +427,7 @@
     }
     var axisH = 0;
     if (o.axis) {
-      var probe = el('span', 'sp-tick', labs, '0');
+      var probe = el('span', 'spd-tick', labs, '0');
       axisH = probe.offsetHeight + rem * 0.35;
       drop(probe);
     }
@@ -442,13 +442,13 @@
     function y(v) { return base - v / top * plotH; }
     function cx(k) { return X0 + slot * k + slot / 2; }
 
-    var svg = svgEl('svg', 'sp-svg', null);
+    var svg = svgEl('svg', 'spd-svg', null);
     svg.setAttribute('width', String(w));
     svg.setAttribute('height', String(h));
     svg.setAttribute('viewBox', '0 0 ' + w + ' ' + h);
     svg.setAttribute('aria-hidden', 'true');
     box.insertBefore(svg, labs);
-    var bl = svgEl('line', 'sp-base', svg);
+    var bl = svgEl('line', 'spd-base', svg);
     bl.setAttribute('x1', px(X0));
     bl.setAttribute('x2', px(X1));
     bl.setAttribute('y1', px(base));
@@ -462,13 +462,13 @@
       var r = rows[i];
       bars.push(null);
       if (r.spent === null) continue;
-      var g = svgEl('g', 'sp-day', svg);
+      var g = svgEl('g', 'spd-day', svg);
       g.style.webkitTransformOrigin = '0px ' + px(base) + 'px';
       g.style.transformOrigin = '0px ' + px(base) + 'px';
       if (o.anim) g.style.animationDelay = g.style.webkitAnimationDelay = Math.round(80 + i * step) + 'ms';
       var x = cx(i) - bw / 2;
       if (r.spent <= 0) {
-        var dot = svgEl('circle', 'sp-zero', g);
+        var dot = svgEl('circle', 'spd-zero', g);
         dot.setAttribute('cx', px(cx(i)));
         dot.setAttribute('cy', px(base - rem * 0.25));
         dot.setAttribute('r', px(Math.max(1.5, Math.min(bw / 2, rem * 0.16))));
@@ -476,7 +476,7 @@
         continue;
       }
       var cap = r.goal !== null && r.spent > r.goal ? r.goal : r.spent;
-      var grey = svgEl('rect', 'sp-bar' + (r.goal === null ? ' is-free' : ''), g);
+      var grey = svgEl('rect', 'spd-bar' + (r.goal === null ? ' is-free' : ''), g);
       grey.setAttribute('x', px(x));
       grey.setAttribute('width', px(bw));
       grey.setAttribute('y', px(y(cap)));
@@ -485,7 +485,7 @@
       bars[i] = grey;
       if (r.over) {
         var gap = base - y(cap) > 4 ? 1.5 : 0;
-        var red = svgEl('rect', 'sp-over', g);
+        var red = svgEl('rect', 'spd-over', g);
         red.setAttribute('x', px(x));
         red.setAttribute('width', px(bw));
         red.setAttribute('y', px(y(r.spent)));
@@ -504,7 +504,7 @@
     }
     var goalPath = null;
     if (d) {
-      goalPath = svgEl('path', 'sp-goal', svg);
+      goalPath = svgEl('path', 'spd-goal', svg);
       goalPath.setAttribute('d', d);
       goalPath.style.webkitTransformOrigin = px(X0) + 'px 0px';
       goalPath.style.transformOrigin = px(X0) + 'px 0px';
@@ -520,7 +520,7 @@
     }
     var refPath = null;
     if (rd) {
-      refPath = svgEl('path', 'sp-goal is-ref', svg);
+      refPath = svgEl('path', 'spd-goal is-ref', svg);
       refPath.setAttribute('d', rd);
       refPath.style.webkitTransformOrigin = px(X0) + 'px 0px';
       refPath.style.transformOrigin = px(X0) + 'px 0px';
@@ -538,7 +538,7 @@
         kd += (i > 0 && rows[i - 1].cap !== null ? 'L' : 'M') + px(kx) + ',' + px(y(kv)) + 'L' + px(kx + slot) + ',' + px(y(kv));
       }
       if (kd) {
-        capPath = svgEl('path', 'sp-cap', svg);
+        capPath = svgEl('path', 'spd-cap', svg);
         capPath.setAttribute('d', kd);
         capPath.style.webkitTransformOrigin = px(X0) + 'px 0px';
         capPath.style.transformOrigin = px(X0) + 'px 0px';
@@ -557,12 +557,12 @@
         lastPt = [cx(i), y(av)];
       }
       if (a) {
-        var avgPath = svgEl('path', 'sp-avg', svg);
+        var avgPath = svgEl('path', 'spd-avg', svg);
         avgPath.setAttribute('d', a);
         avgPath.style.webkitTransformOrigin = px(X0) + 'px 0px';
         avgPath.style.transformOrigin = px(X0) + 'px 0px';
         if (lastPt) {
-          avgEnd = svgEl('circle', 'sp-avg-end', svg);
+          avgEnd = svgEl('circle', 'spd-avg-end', svg);
           avgEnd.setAttribute('cx', px(lastPt[0]));
           avgEnd.setAttribute('cy', px(lastPt[1]));
           avgEnd.setAttribute('r', px(rem * 0.2));
@@ -612,7 +612,7 @@
       want.sort(function (p1, p2) { return p1.pri - p2.pri || p1.i - p2.i; });
       var gapX = rem * 0.6;
       for (var k = 0; k < want.length; k++) {
-        var t = el('span', 'sp-tick' + (want[k].pri === 0 ? ' is-change' : ''), labs, want[k].text);
+        var t = el('span', 'spd-tick' + (want[k].pri === 0 ? ' is-change' : ''), labs, want[k].text);
         var tw = t.offsetWidth;
         var left = Math.max(0, Math.min(w - tw, cx(want[k].i) - tw / 2));
         var clash = false;
@@ -628,7 +628,7 @@
 
     var refs = { rows: rows, bars: bars, slot: slot, X0: X0, cx: cx, base: base, n: n, labs: labs, goal: goalPath, ref: refPath, cap: capPath, avgEnd: avgEnd };
     if (o.marker) {
-      var cross = el('div', 'sp-cross', box);
+      var cross = el('div', 'spd-cross', box);
       cross.style.height = px(base) + 'px';
       refs.cross = cross;
     }
@@ -638,24 +638,24 @@
   // The key to the two lines: a short dash in each line's colour and its
   // name. No figures, so Guest mode leaves it alone. No goal, no Goal entry.
   function legend(parent, r, cls) {
-    var box = el('div', 'sp-legend' + (cls ? ' ' + cls : ''), parent);
-    var it = el('span', 'sp-leg is-avg', box);
-    el('span', 'sp-leg-dash', it);
-    el('span', 'sp-leg-text', it, STRINGS.legend.avg);
+    var box = el('div', 'spd-legend' + (cls ? ' ' + cls : ''), parent);
+    var it = el('span', 'spd-leg is-avg', box);
+    el('span', 'spd-leg-dash', it);
+    el('span', 'spd-leg-text', it, STRINGS.legend.avg);
     if (r.hasGoal || r.goalNow !== null) {
-      it = el('span', 'sp-leg is-goal', box);
-      el('span', 'sp-leg-dash', it);
-      el('span', 'sp-leg-text', it, STRINGS.legend.goal);
+      it = el('span', 'spd-leg is-goal', box);
+      el('span', 'spd-leg-dash', it);
+      el('span', 'spd-leg-text', it, STRINGS.legend.goal);
     }
     if (r.hasCap) {
-      it = el('span', 'sp-leg is-cap', box);
-      el('span', 'sp-leg-dash', it);
-      el('span', 'sp-leg-text', it, STRINGS.legend.cap);
+      it = el('span', 'spd-leg is-cap', box);
+      el('span', 'spd-leg-dash', it);
+      el('span', 'spd-leg-text', it, STRINGS.legend.cap);
     }
     // The lines move each day: say so where there is room (the page).
     if (cls === 'is-page') {
-      el('div', 'sp-leg-note', box, STRINGS.legend.note);
-      if (r.hasCap) el('div', 'sp-leg-note', box, STRINGS.legend.capNote);
+      el('div', 'spd-leg-note', box, STRINGS.legend.note);
+      if (r.hasCap) el('div', 'spd-leg-note', box, STRINGS.legend.capNote);
     }
     return box;
   }
@@ -663,7 +663,7 @@
   /* ---------- the tile ---------- */
 
   function mark(parent, cls) {
-    var m = el('span', 'icon sp-mark' + (cls ? ' ' + cls : ''), parent);
+    var m = el('span', 'icon spd-mark' + (cls ? ' ' + cls : ''), parent);
     m.innerHTML = (window.HUB_ICONS && window.HUB_ICONS.wallet) || '';
     return m;
   }
@@ -672,12 +672,12 @@
     var msg = stateText(key, r);
     if (size.cols === 1) return mark(root, 'is-solo');
     if (size.tier === 'strip') {
-      root.className += ' sp-strip';
-      return el('div', 'sp-strip-text sp-cut is-quiet', root, msg.head);
+      root.className += ' spd-strip';
+      return el('div', 'spd-strip-text spd-cut is-quiet', root, msg.head);
     }
-    var box = el('div', 'sp-msg', root);
-    el('div', 'sp-msg-head', box, msg.head);
-    var line = msg.short ? el('div', 'sp-msg-line', box, msg.short) : null;
+    var box = el('div', 'spd-msg', root);
+    el('div', 'spd-msg-head', box, msg.head);
+    var line = msg.short ? el('div', 'spd-msg-line', box, msg.short) : null;
     if (line && overH(root)) box.removeChild(line);
     if (overH(root)) box.firstChild.className += ' is-small';
     mark(root);
@@ -685,9 +685,9 @@
   }
 
   function hero(parent, r, cap) {
-    var box = el('div', 'sp-hero', parent);
-    box.numEl = el('span', 'sp-hero-num', box, cash(r.avg7));
-    if (cap) box.capEl = el('span', 'sp-hero-cap', box, cap);
+    var box = el('div', 'spd-hero', parent);
+    box.numEl = el('span', 'spd-hero-num', box, cash(r.avg7));
+    if (cap) box.capEl = el('span', 'spd-hero-cap', box, cap);
     return box;
   }
 
@@ -703,10 +703,10 @@
 
   function footer(parent, r) {
     if (!judged(r)) return null;
-    var f = el('div', 'sp-foot', parent);
+    var f = el('div', 'spd-foot', parent);
     var k = keptForms(r);
-    var right = k ? el('span', 'sp-foot-kept ' + k.tone, f, k.text) : null;
-    var left = el('span', 'sp-foot-under', f);
+    var right = k ? el('span', 'spd-foot-kept ' + k.tone, f, k.text) : null;
+    var left = el('span', 'spd-foot-under', f);
     var o = { n: r.under.under, m: r.under.judged };
     left.textContent = fill(STRINGS.footUnder, o);
     var cs = window.getComputedStyle(f);
@@ -718,23 +718,23 @@
   }
 
   function soloTile(root, r) {
-    root.className += ' sp-solo';
-    var n = el('div', 'sp-solo-num', root, cash(r.avg7));
+    root.className += ' spd-solo';
+    var n = el('div', 'spd-solo-num', root, cash(r.avg7));
     fitWidth(n);
     // Old data: the last day with data under the figure ("Last data Nov 12", else "Nov 12").
     if (r.gap) {
-      var g = el('div', 'sp-solo-gap is-gap', root);
+      var g = el('div', 'spd-solo-gap is-gap', root);
       if (!fitForms(g, [fill(STRINGS.noDataShort, { d: dateText(r.gap.since) }), dateText(r.gap.since)])) drop(g);
       else if (overH(root)) drop(g);
     }
   }
 
   function stripTile(root, r, size) {
-    root.className += ' sp-strip';
-    var line = el('div', 'sp-strip-line', root);
-    el('span', 'sp-strip-num', line, cash(r.avg7));
-    var cap = el('span', 'sp-strip-cap', line, ' ' + STRINGS.aDayShort);
-    var v = el('span', 'sp-strip-dir ' + (r.gap ? 'is-gap' : dirTone(r)), line);
+    root.className += ' spd-strip';
+    var line = el('div', 'spd-strip-line', root);
+    el('span', 'spd-strip-num', line, cash(r.avg7));
+    var cap = el('span', 'spd-strip-cap', line, ' ' + STRINGS.aDayShort);
+    var v = el('span', 'spd-strip-dir ' + (r.gap ? 'is-gap' : dirTone(r)), line);
     var forms = r.gap ? gapForms(r) : dirForms(r);
     for (var i = 0; i < forms.length && size.cols >= 3; i++) {
       v.textContent = STRINGS.sep + forms[i];
@@ -759,13 +759,13 @@
 
   // A number with its label on a hairline and a line under it (wide tile, page).
   function kpi(parent, label, value, small, sub, subTone, cls) {
-    var k = el('div', 'sp-kpi' + (cls ? ' ' + cls : ''), parent);
-    el('div', 'sp-kpi-label', k, label);
-    var v = el('div', 'sp-kpi-val', k);
-    k.numEl = el('span', 'sp-kpi-num', v, value);
-    if (small) k.smallEl = el('span', 'sp-kpi-small', v, small);
+    var k = el('div', 'spd-kpi' + (cls ? ' ' + cls : ''), parent);
+    el('div', 'spd-kpi-label', k, label);
+    var v = el('div', 'spd-kpi-val', k);
+    k.numEl = el('span', 'spd-kpi-num', v, value);
+    if (small) k.smallEl = el('span', 'spd-kpi-small', v, small);
     k.valEl = v;
-    if (sub) k.subEl = el('div', 'sp-kpi-sub' + (subTone ? ' ' + subTone : ''), k, sub);
+    if (sub) k.subEl = el('div', 'spd-kpi-sub' + (subTone ? ' ' + subTone : ''), k, sub);
     return k;
   }
 
@@ -787,7 +787,7 @@
   }
 
   function kpiRow(parent, r, four, cls) {
-    var row = el('div', 'sp-kpis' + (cls ? ' ' + cls : ''), parent);
+    var row = el('div', 'spd-kpis' + (cls ? ' ' + cls : ''), parent);
     var list = kpiList(r, four);
     var nodes = [];
     for (var i = 0; i < list.length; i++) {
@@ -808,9 +808,9 @@
   }
 
   function wideTile(root, r, size) {
-    root.className += ' sp-wide';
+    root.className += ' spd-wide';
     var row = kpiRow(root, r, false, 'is-tile');
-    var box = el('div', 'sp-chart is-tile', root);
+    var box = el('div', 'spd-chart is-tile', root);
     var leg = legend(root, r, 'is-tile');
     if (overH(root) || overW(leg)) { drop(leg); leg = null; }
     // Short on room (2 rows): the lines under the numbers give way to the chart.
@@ -829,9 +829,9 @@
     var h = hero(root, r, STRINGS.aDay);
     fitHero(h);
     // Old data: say so where the verdict goes, not a direction that looks current.
-    var verdict = el('div', 'sp-verdict ' + (r.gap ? 'is-gap' : dirTone(r)), root);
+    var verdict = el('div', 'spd-verdict ' + (r.gap ? 'is-gap' : dirTone(r)), root);
     if (!fitForms(verdict, r.gap ? gapForms(r) : dirForms(r))) drop(verdict);
-    var box = el('div', 'sp-chart is-small', root);
+    var box = el('div', 'spd-chart is-small', root);
     var foot = footer(root, r);
     // Room goes first to the figures, then the footer, then the chart.
     if (overH(root)) drop(box);
@@ -845,7 +845,7 @@
 
   function drawTile(body, ctx) {
     var size = sizeOf(ctx);
-    var root = el('div', 'sp-tile', body);
+    var root = el('div', 'spd-tile', body);
     ctx.setTileSub(asOf());
     var r = result();
     if (!r) return tileMessage(root, size, emptyKey());
@@ -872,9 +872,9 @@
 
   function panelMessage(root, key, r) {
     var msg = stateText(key, r);
-    var box = el('div', 'sp-pmsg', root);
-    el('div', 'sp-pmsg-head', box, msg.head);
-    if (msg.line) el('div', 'sp-pmsg-line', box, msg.line);
+    var box = el('div', 'spd-pmsg', root);
+    el('div', 'spd-pmsg-head', box, msg.head);
+    if (msg.line) el('div', 'spd-pmsg-line', box, msg.line);
     mark(root, 'is-panel');
   }
 
@@ -893,9 +893,9 @@
   function readout(node, row) {
     while (node.firstChild) node.removeChild(node.firstChild);
     if (!row) return;
-    el('b', 'sp-read-date', node, dayDateText(row.date));
+    el('b', 'spd-read-date', node, dayDateText(row.date));
     if (row.spent === null) {
-      el('span', 'sp-read-note', node, STRINGS.readNoData);
+      el('span', 'spd-read-note', node, STRINGS.readNoData);
       return;
     }
     node.appendChild(document.createTextNode(STRINGS.sep + cash(row.spent)));
@@ -905,8 +905,8 @@
     else if (row.over !== null && Math.round(row.over) > 0) { text = fill(STRINGS.readOver, { n: cash(row.over), g: cash(row.goal) }); tone = ' is-neg'; }
     else if (Math.round(row.goal - row.spent) === 0) { text = fill(STRINGS.readEven, { g: cash(row.goal) }); tone = ' is-ok'; }
     else { text = fill(STRINGS.readUnder, { n: cash(row.goal - row.spent), g: cash(row.goal) }); tone = ' is-ok'; }
-    el('span', 'sp-read-note' + tone, node, text);
-    if (row.cap !== null && row.cap !== undefined) el('span', 'sp-read-note is-cap', node, fill(STRINGS.readCap, { n: cash(row.cap) }));
+    el('span', 'spd-read-note' + tone, node, text);
+    if (row.cap !== null && row.cap !== undefined) el('span', 'spd-read-note is-cap', node, fill(STRINGS.readCap, { n: cash(row.cap) }));
   }
 
   function setFocus(i, glide) {
@@ -921,8 +921,8 @@
     if (c.bars[i]) c.bars[i].setAttribute('class', c.bars[i].getAttribute('class') + ' is-focus');
     var x = c.cx(i) - 1;
     if (c.cross) {
-      if (glide && refs.glide) c.cross.className = 'sp-cross is-glide';
-      else c.cross.className = 'sp-cross';
+      if (glide && refs.glide) c.cross.className = 'spd-cross is-glide';
+      else c.cross.className = 'spd-cross';
       c.cross.style.webkitTransform = 'translateX(' + px(x) + 'px)';
       c.cross.style.transform = 'translateX(' + px(x) + 'px)';
     }
@@ -938,17 +938,17 @@
   }
 
   function historyLine(parent, r) {
-    var f = el('div', 'sp-hist', parent);
+    var f = el('div', 'spd-hist', parent);
     if (!r.history.length) {
-      el('span', 'sp-hist-none', f, STRINGS.noGoal);
+      el('span', 'spd-hist-none', f, STRINGS.noGoal);
       return f;
     }
-    el('span', 'sp-hist-label', f, STRINGS.history);
+    el('span', 'spd-hist-label', f, STRINGS.history);
     for (var i = 0; i < r.history.length && i < 3; i++) {
       var h = r.history[i];
-      var it = el('span', 'sp-hist-item' + (i > 0 ? ' is-old' : ''), f);
-      el('b', 'sp-hist-goal', it, cash(h.goal));
-      el('span', 'sp-hist-from', it, fill(STRINGS.from, { d: dateText(h.from) }));
+      var it = el('span', 'spd-hist-item' + (i > 0 ? ' is-old' : ''), f);
+      el('b', 'spd-hist-goal', it, cash(h.goal));
+      el('span', 'spd-hist-from', it, fill(STRINGS.from, { d: dateText(h.from) }));
     }
     return f;
   }
@@ -1021,7 +1021,7 @@
     stopMotion();
     var full = ctx.mode && ctx.mode() === 'full';
     ctx.setSub(asOf());
-    var root = el('div', 'sp-panel' + (full ? ' is-full' : ''), body);
+    var root = el('div', 'spd-panel' + (full ? ' is-full' : ''), body);
     S.refs = null;
     S.body = body;
     S.tabs = false;
@@ -1033,20 +1033,20 @@
     if (S.page === 'where') return drawWhere(root, ctx, r, full);
     var anim = !S.animated && canMove();
     S.animated = true;
-    var page = el('div', 'sp-page' + (full ? ' is-full' : '') + (stale() ? ' is-stale' : '') + (anim ? ' sp-anim' : ''), root);
+    var page = el('div', 'spd-page' + (full ? ' is-full' : '') + (stale() ? ' is-stale' : '') + (anim ? ' spd-anim' : ''), root);
     pageTabs(page, ctx);
     var kp = kpiRow(page, r, true, 'is-page');
-    var sec = el('div', 'sp-sec', page);
-    var secL = el('div', 'sp-sec-left', sec);
-    el('span', 'sp-sec-head', secL, fill(STRINGS.section, { m: r.chart.length }));
-    el('span', 'sp-sec-note', secL, STRINGS.sectionNote);
-    var read = el('div', 'sp-read', secL);
+    var sec = el('div', 'spd-sec', page);
+    var secL = el('div', 'spd-sec-left', sec);
+    el('span', 'spd-sec-head', secL, fill(STRINGS.section, { m: r.chart.length }));
+    el('span', 'spd-sec-note', secL, STRINGS.sectionNote);
+    var read = el('div', 'spd-read', secL);
     legend(sec, r, 'is-page');
-    var box = el('div', 'sp-chart is-page f', page);
+    var box = el('div', 'spd-chart is-page f', page);
     box.setAttribute('data-key', 'chart');
     box.setAttribute('data-autofocus', '');
-    var foot = el('div', 'sp-pfoot', page);
-    el('span', 'sp-hint', foot, ctx.tablet ? STRINGS.hintTouch : STRINGS.hint);
+    var foot = el('div', 'spd-pfoot', page);
+    el('span', 'spd-hint', foot, ctx.tablet ? STRINGS.hintTouch : STRINGS.hint);
     historyLine(foot, r);
     var chart = drawChart(box, r.chart, { avg: true, cap: true, gutter: true, axis: true, marker: true, change: r.change, anim: anim });
     S.refs = { read: read, chart: chart, at: null, glide: false, box: box };
@@ -1062,7 +1062,7 @@
       // The motion is over by then: the class comes off, so nothing replays.
       S.animTimer = setTimeout(function () {
         S.animTimer = null;
-        page.className = page.className.replace(/ sp-anim\b/g, '');
+        page.className = page.className.replace(/ spd-anim\b/g, '');
         if (S.refs) S.refs.glide = canMove();
       }, 1700);
     } else {
@@ -1081,15 +1081,15 @@
    * lands focus on the new page's own autofocus (the chart, or the pill).
    */
   function pageTabs(parent, ctx) {
-    var bar = el('div', 'sp-tabs', parent);
+    var bar = el('div', 'spd-tabs', parent);
     var names = ['trend', 'where'];
     for (var i = 0; i < names.length; i++) {
-      var t = el('span', 'sp-tab f' + (S.page === names[i] ? ' is-on' : ''), bar, STRINGS.tabs[names[i]]);
+      var t = el('span', 'spd-tab f' + (S.page === names[i] ? ' is-on' : ''), bar, STRINGS.tabs[names[i]]);
       t.setAttribute('data-page', names[i]);
       t.setAttribute('data-key', 'tab-' + names[i] + '-' + S.page);
       if (S.page === 'where' && names[i] === 'where') t.setAttribute('data-autofocus', '');
     }
-    if (!ctx.tablet) el('span', 'sp-tabhint', bar, S.page === 'trend' ? STRINGS.tabs.toWhere : STRINGS.tabs.toTrend);
+    if (!ctx.tablet) el('span', 'spd-tabhint', bar, S.page === 'trend' ? STRINGS.tabs.toWhere : STRINGS.tabs.toTrend);
     return bar;
   }
 
@@ -1127,22 +1127,22 @@
   // One list of bars (categories or merchants): name, this month and the
   // difference from the usual, then a bar with a tick at the usual.
   function barList(parent, list, none, anim) {
-    var box = el('div', 'sp-wlist', parent);
+    var box = el('div', 'spd-wlist', parent);
     if (!list.rows.length) {
-      el('div', 'sp-wnone', box, none);
+      el('div', 'spd-wnone', box, none);
       return box;
     }
     var tracks = [];
     for (var i = 0; i < list.rows.length; i++) {
       var row = list.rows[i];
-      var item = el('div', 'sp-wrow', box);
-      var line = el('div', 'sp-wline', item);
-      var right = el('span', 'sp-wright', line);
-      el('span', 'sp-wamt', right, cash(row.mtd));
+      var item = el('div', 'spd-wrow', box);
+      var line = el('div', 'spd-wline', item);
+      var right = el('span', 'spd-wright', line);
+      el('span', 'spd-wamt', right, cash(row.mtd));
       var d = diffOf(row);
-      el('span', 'sp-wdiff' + (d.tone ? ' ' + d.tone : ''), right, d.text);
-      el('div', 'sp-wlabel', line, row.label);
-      tracks.push(el('div', 'sp-wtrack', item));
+      el('span', 'spd-wdiff' + (d.tone ? ' ' + d.tone : ''), right, d.text);
+      el('div', 'spd-wlabel', line, row.label);
+      tracks.push(el('div', 'spd-wtrack', item));
     }
     // Drawn once every row is in place, so each track has its width.
     var rem = remPx();
@@ -1154,19 +1154,19 @@
       if (!w || !h) continue;
       var th = Math.max(4, Math.round(rem * 0.55));
       var ty = (h - th) / 2;
-      var svg = svgEl('svg', 'sp-wsvg', tr);
+      var svg = svgEl('svg', 'spd-wsvg', tr);
       svg.setAttribute('width', String(w));
       svg.setAttribute('height', String(h));
       svg.setAttribute('viewBox', '0 0 ' + w + ' ' + h);
       svg.setAttribute('aria-hidden', 'true');
-      var bg = svgEl('rect', 'sp-wbg', svg);
+      var bg = svgEl('rect', 'spd-wbg', svg);
       bg.setAttribute('x', '0');
       bg.setAttribute('y', px(ty));
       bg.setAttribute('width', px(w));
       bg.setAttribute('height', px(th));
       bg.setAttribute('rx', px(th / 2));
       if (r.bar > 0) {
-        var bar = svgEl('rect', 'sp-wbar', svg);
+        var bar = svgEl('rect', 'spd-wbar', svg);
         bar.setAttribute('x', '0');
         bar.setAttribute('y', px(ty));
         bar.setAttribute('width', px(Math.max(th, r.bar * w)));
@@ -1179,7 +1179,7 @@
       if (r.tick !== null) {
         var tw = Math.max(2, rem * 0.16);
         var x = Math.max(0, Math.min(w - tw, r.tick * w - tw / 2));
-        var tick = svgEl('rect', 'sp-wtick', svg);
+        var tick = svgEl('rect', 'spd-wtick', svg);
         tick.setAttribute('x', px(x));
         tick.setAttribute('y', '0');
         tick.setAttribute('width', px(tw));
@@ -1207,15 +1207,15 @@
     var h = box.clientHeight;
     var rem = remPx();
     if (!w || !h) return null;
-    var labs = el('div', 'sp-labs', box);
+    var labs = el('div', 'spd-labs', box);
     var gl = null;
     var gutter = 0;
     if (wk.goal !== null) {
-      gl = el('span', 'sp-lab is-goal', labs, fill(STRINGS.goalLabel, { n: cash(wk.goal) }));
+      gl = el('span', 'spd-lab is-goal', labs, fill(STRINGS.goalLabel, { n: cash(wk.goal) }));
       gutter = gl.offsetWidth + rem * 0.7;
       if (gutter > w * 0.34) { drop(gl); gl = null; gutter = 0; }
     }
-    var probe = el('span', 'sp-tick', labs, '0');
+    var probe = el('span', 'spd-tick', labs, '0');
     var lineH = probe.offsetHeight;
     drop(probe);
     var X1 = w - gutter;
@@ -1226,13 +1226,13 @@
     var slot = X1 / 7;
     var bw = Math.min(slot * 0.62, rem * 3.2);
     function y(f) { return base - f * plotH; }
-    var svg = svgEl('svg', 'sp-svg', null);
+    var svg = svgEl('svg', 'spd-svg', null);
     svg.setAttribute('width', String(w));
     svg.setAttribute('height', String(h));
     svg.setAttribute('viewBox', '0 0 ' + w + ' ' + h);
     svg.setAttribute('aria-hidden', 'true');
     box.insertBefore(svg, labs);
-    var bl = svgEl('line', 'sp-base', svg);
+    var bl = svgEl('line', 'spd-base', svg);
     bl.setAttribute('x1', '0');
     bl.setAttribute('x2', px(X1));
     bl.setAttribute('y1', px(base));
@@ -1241,22 +1241,22 @@
     for (var i = 0; i < 7; i++) {
       var d = wk.days[i];
       var cx = slot * i + slot / 2;
-      var name = el('span', 'sp-tick' + (d.bar === null ? ' is-none' : '') + (d.over ? ' is-over' : ''), labs, dayName(i));
+      var name = el('span', 'spd-tick' + (d.bar === null ? ' is-none' : '') + (d.over ? ' is-over' : ''), labs, dayName(i));
       name.style.left = px(Math.max(0, Math.min(w - name.offsetWidth, cx - name.offsetWidth / 2))) + 'px';
       name.style.top = px(base + rem * 0.3) + 'px';
       if (d.bar === null) continue;
-      var g = svgEl('g', 'sp-day', svg);
+      var g = svgEl('g', 'spd-day', svg);
       g.style.webkitTransformOrigin = '0px ' + px(base) + 'px';
       g.style.transformOrigin = '0px ' + px(base) + 'px';
       if (anim) g.style.animationDelay = g.style.webkitAnimationDelay = Math.round(500 + i * 60) + 'ms';
       if (d.bar <= 0) {
-        var dot = svgEl('circle', 'sp-zero', g);
+        var dot = svgEl('circle', 'spd-zero', g);
         dot.setAttribute('cx', px(cx));
         dot.setAttribute('cy', px(base - rem * 0.25));
         dot.setAttribute('r', px(Math.max(1.5, rem * 0.16)));
         continue;
       }
-      var grey = svgEl('rect', 'sp-bar', g);
+      var grey = svgEl('rect', 'spd-bar', g);
       grey.setAttribute('x', px(cx - bw / 2));
       grey.setAttribute('width', px(bw));
       grey.setAttribute('y', px(y(d.under)));
@@ -1264,20 +1264,20 @@
       grey.setAttribute('rx', px(d.over ? 0 : rr));
       if (d.over) {
         var gap = base - y(d.under) > 4 ? 1.5 : 0;
-        var red = svgEl('rect', 'sp-over', g);
+        var red = svgEl('rect', 'spd-over', g);
         red.setAttribute('x', px(cx - bw / 2));
         red.setAttribute('width', px(bw));
         red.setAttribute('y', px(y(d.bar)));
         red.setAttribute('height', px(Math.max(1, y(d.under) - y(d.bar) - gap)));
         red.setAttribute('rx', px(rr));
         // The average on each day over the goal, just above its bar.
-        var v = el('span', 'sp-lab is-val', labs, cash(d.avg));
+        var v = el('span', 'spd-lab is-val', labs, cash(d.avg));
         v.style.left = px(Math.max(0, Math.min(w - v.offsetWidth, cx - v.offsetWidth / 2))) + 'px';
         v.style.top = px(Math.max(0, y(d.bar) - v.offsetHeight - rem * 0.1)) + 'px';
       }
     }
     if (wk.goalAt !== null) {
-      var gp = svgEl('path', 'sp-goal', svg);
+      var gp = svgEl('path', 'spd-goal', svg);
       gp.setAttribute('d', 'M0,' + px(y(wk.goalAt)) + 'L' + px(X1) + ',' + px(y(wk.goalAt)));
       gp.style.webkitTransformOrigin = '0px 0px';
       gp.style.transformOrigin = '0px 0px';
@@ -1302,13 +1302,13 @@
 
   function whereLegend(parent) {
     var W = STRINGS.where;
-    var box = el('div', 'sp-legend is-where', parent);
-    var it = el('span', 'sp-leg is-bar', box);
-    el('span', 'sp-leg-dash', it);
-    el('span', 'sp-leg-text', it, W.legendBar);
-    it = el('span', 'sp-leg is-tick', box);
-    el('span', 'sp-leg-dash', it);
-    el('span', 'sp-leg-text', it, W.legendTick);
+    var box = el('div', 'spd-legend is-where', parent);
+    var it = el('span', 'spd-leg is-bar', box);
+    el('span', 'spd-leg-dash', it);
+    el('span', 'spd-leg-text', it, W.legendBar);
+    it = el('span', 'spd-leg is-tick', box);
+    el('span', 'spd-leg-dash', it);
+    el('span', 'spd-leg-text', it, W.legendTick);
     return box;
   }
 
@@ -1323,44 +1323,44 @@
     if (old) wh.empty = true;
     var anim = !wh.empty && !S.wAnimated && canMove();
     if (!wh.empty) S.wAnimated = true;
-    var page = el('div', 'sp-page sp-wpage' + (full ? ' is-full' : '') + (stale() ? ' is-stale' : '') + (anim ? ' sp-anim' : ''), root);
+    var page = el('div', 'spd-page spd-wpage' + (full ? ' is-full' : '') + (stale() ? ' is-stale' : '') + (anim ? ' spd-anim' : ''), root);
     pageTabs(page, ctx);
     if (wh.empty) {
       // No section yet (the budget app sends it from its own release on), or
       // one with nothing in it: a quiet dashed pane, like a "Soon" tile.
       var msg = old ? W.old : wh.has ? W.empty : W.wait;
-      var pane = el('div', 'sp-wwait' + (old ? ' is-old' : ''), page);
-      el('div', 'sp-pmsg-head', pane, msg.head);
-      el('div', 'sp-pmsg-line', pane, fill(msg.line, { month: monthText(wh.month) }));
+      var pane = el('div', 'spd-wwait' + (old ? ' is-old' : ''), page);
+      el('div', 'spd-pmsg-head', pane, msg.head);
+      el('div', 'spd-pmsg-line', pane, fill(msg.line, { month: monthText(wh.month) }));
       mark(pane, 'is-wait');
       return;
     }
-    var sec = el('div', 'sp-sec sp-wsec', page);
-    var secL = el('div', 'sp-sec-left', sec);
-    el('span', 'sp-sec-head', secL, W.section);
-    el('span', 'sp-sec-note', secL, STRINGS.sectionNote);
+    var sec = el('div', 'spd-sec spd-wsec', page);
+    var secL = el('div', 'spd-sec-left', sec);
+    el('span', 'spd-sec-head', secL, W.section);
+    el('span', 'spd-sec-note', secL, STRINGS.sectionNote);
     whereLegend(sec);
-    var cols = el('div', 'sp-wcols', page);
-    var left = el('div', 'sp-wcol', cols);
-    var right = el('div', 'sp-wcol is-right', cols);
-    el('div', 'sp-whead', left, W.categories);
+    var cols = el('div', 'spd-wcols', page);
+    var left = el('div', 'spd-wcol', cols);
+    var right = el('div', 'spd-wcol is-right', cols);
+    el('div', 'spd-whead', left, W.categories);
     barList(left, wh.categories, W.noCategories, anim);
-    el('div', 'sp-whead is-week', left, W.weekdays);
+    el('div', 'spd-whead is-week', left, W.weekdays);
     if (wh.weekdays.count) {
       var wl = weekLine(wh.weekdays);
-      el('div', 'sp-wweekline' + (wl.tone ? ' ' + wl.tone : ''), left, wl.text);
-      var week = el('div', 'sp-wweek', left);
+      el('div', 'spd-wweekline' + (wl.tone ? ' ' + wl.tone : ''), left, wl.text);
+      var week = el('div', 'spd-wweek', left);
       if (!drawWeek(week, wh.weekdays, anim)) drop(week);
     } else {
-      el('div', 'sp-wnone', left, W.noWeekdays);
+      el('div', 'spd-wnone', left, W.noWeekdays);
     }
-    el('div', 'sp-whead', right, W.merchants);
+    el('div', 'spd-whead', right, W.merchants);
     barList(right, wh.merchants, W.noMerchants, anim);
-    if (wh.merchants.rows.length > 1) el('div', 'sp-wnote', right, W.merchantNote);
+    if (wh.merchants.rows.length > 1) el('div', 'spd-wnote', right, W.merchantNote);
     if (anim) {
       S.wTimer = setTimeout(function () {
         S.wTimer = null;
-        page.className = page.className.replace(/ sp-anim\b/g, '');
+        page.className = page.className.replace(/ spd-anim\b/g, '');
       }, 1700);
     }
   }
@@ -1449,7 +1449,7 @@
   function broken(body) {
     try {
       body.innerHTML = '';
-      el('div', 'sp-msg-line', body, STRINGS.title);
+      el('div', 'spd-msg-line', body, STRINGS.title);
     } catch (e) { /* nothing more to do */ }
   }
 

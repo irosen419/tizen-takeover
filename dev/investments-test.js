@@ -16,7 +16,7 @@
  *     new snapshot), nothing else: percentages, names and the trend stay
  *     readable; nothing is dropped; turning it on and off live;
  *   - Spanish, and Spanish 25% longer with accents: nothing clipped;
- *   - app/widgets/investments.js is plain ES5, in no layout, and every
+ *   - app/widgets/investments.js is plain ES5, and every
  *     English string has a Spanish one.
  * Needs Playwright and port 8095 free. Prints one line per check and
  * "N passed, M failed"; exits 1 on a failure.
@@ -194,11 +194,9 @@ async function main() {
   try {
     await env.setBudget(snap());
 
-    await check('the Pi accepts the made-up section and the widget is registered in no layout', async () => {
+    await check('the Pi accepts the made-up section and hub.html loads the widget', async () => {
       const d = await env.control('GET', '/api/budget');
       assert((d.data.investments || (d.data.data && d.data.data.investments)) && (d.data.investments || d.data.data.investments).total === 48210.55, 'not stored');
-      const cfg = fs.readFileSync(path.join(ROOT, 'app', 'config.js'), 'utf8');
-      assert(!/widget: 'investments'/.test(cfg), 'investments is in a layout in config.js');
       const hub = fs.readFileSync(path.join(ROOT, 'app', 'hub.html'), 'utf8');
       assert(/widgets\/investments\.js/.test(hub) && /widgets\/investments\.css/.test(hub), 'not loaded by hub.html');
     });

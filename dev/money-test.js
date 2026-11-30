@@ -1308,7 +1308,7 @@ async function main() {
       });
     }
 
-    await check('the switcher: eleven pills, all whole; "Budget" switches and back', async () => {
+    await check('the switcher: one pill per saved layout, all whole; "Budget" switches and back', async () => {
       const page = await env.newPage({ storage: { 'homeHub.budget.seen.v1': '["a-1042"]' } });
       try {
         await H.focusTile(page, await page.evaluate(() => {
@@ -1331,7 +1331,8 @@ async function main() {
           }) };
         });
         const names = bar.items.map((i) => i.name);
-        assert(names.length === 11 && names.indexOf('AWWS money') >= 0 && names.indexOf('Budget') >= 0, 'pills: ' + names.join(', '));
+        const saved = await page.evaluate(() => window.HUB_CONFIG.layouts.filter((l) => l && l.name).length);
+        assert(names.length === saved && names.indexOf('AWWS money') >= 0 && names.indexOf('Budget') >= 0, 'pills: ' + names.join(', '));
         assert(!bar.over, 'the bar overflows');
         for (const it of bar.items) assert(it.l >= 0 && it.r <= bar.w && !it.cut, 'pill cut: ' + it.name);
         for (let i = 0; i < 9; i++) {

@@ -70,7 +70,7 @@
   --hairline: rgba(255, 255, 255, 0.7);
   --text: #151b24;            /* OKLCH 0.22 0.02 250 */
   --text-2: #3c4552;
-  --text-3: #5a6371;
+  --text-3: #505966;          /* 4.5:1 on the lightest day glass */
   --ok-must: #b8352f;         /* OKLCH 0.55 0.17 25 */
   --ok-optional: #9a6c00;
   --ok-passive: #2c8a48;
