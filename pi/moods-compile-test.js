@@ -641,6 +641,21 @@ check('general RenderPlans: the renderer accepts every one, bulbs resolved, null
 
 // ---------- preview ----------
 
+check('Menorah moods, Pi-drawn form: the shamash is drawn above the candles on every night', () => {
+  const cand = wall.menorah.candles;
+  const sh0 = Math.min.apply(null, wall.menorah.shamash);
+  ['menorah', 'menorah-glow', 'menorah-lighting', 'menorah-silver'].forEach((id) => [1, 8].forEach((n) => {
+    const plan = R.compileRender(mood(id), ctx0({ night: n }));
+    if (!plan) return; // effects form only
+    const has = (l, f) => l.ranges.some((rg) => f(rg[0]));
+    const shL = plan.layers.filter((l) => has(l, (b) => b === sh0));
+    const top = Math.max.apply(null, plan.layers.filter((l) => has(l, (b) => cand.indexOf(b) >= 0) && !has(l, (b) => b === sh0)).map((l) => l.level));
+    assert.ok(shL.length, id + ' night ' + n + ': no shamash layer');
+    shL.forEach((l) => assert.ok(l.level > top, id + ' night ' + n + ': shamash ' + l.level + ' not above candles ' + top));
+  }));
+  assert.ok(R.compileRender(mood('menorah'), ctx0({ night: 8 })), 'Menorah keeps its Pi-drawn form');
+});
+
 check('preview zones for every mood', () => {
   const zones = Object.keys(wall.zones);
   ALL.forEach((m) => {

@@ -441,6 +441,7 @@ function checkLayers(d, id, catalog, p) {
     ['color', 'base'].forEach((k) => { if (L[k] !== undefined) checkColour(L[k], what, p, true); });
     ['colors', 'flame', 'shamash'].forEach((k) => { if (L[k] !== undefined) (Array.isArray(L[k]) ? L[k] : [null]).forEach((c) => checkColour(c, what, p, true)); });
     if (L.palette !== undefined && !(catalog.palettes || {})[L.palette]) p(what + ' palette ' + L.palette + ' is not in palettes');
+    if (L.shamashLevel !== undefined && !(typeof L.shamashLevel === 'number' && L.shamashLevel >= 0 && L.shamashLevel <= 1)) p(what + ' shamashLevel must be 0 to 1');
   });
 }
 
