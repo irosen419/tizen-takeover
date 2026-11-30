@@ -436,6 +436,7 @@ systemctl --user daemon-reload && systemctl --user enable --now mood-sounds
 ```
 
   Undo: `systemctl --user disable --now mood-sounds && rm ~/.config/systemd/user/mood-sounds.service` (and `rm -r ~/.cache/home-hub/mood-sounds` for the files). Check it: `node pi/moods/sound-player.js --check`. It reads `HUB_TOKEN`, `HUB_PORT` and the `HUB_MAILBOX_` keys from `.env` and never touches the audio services.
+- Speaker switched off: the sound stops about a second later. The player watches `bluetoothctl` for the speaker's "Connected: no" line, waits a second, and confirms with `bluetoothctl info` that it is an audio device still disconnected (a phone or a link that flaps back does not stop it). PipeWire alone keeps the dead speaker as its output for ~10 s, so the old check (every 3 s) stays as a backup. Only the sound stops, never the lights or the mood. A loop starts again about 30 s after the speaker returns. After a code change: `systemctl --user restart mood-sounds`.
 - `./hub moods` says "With sound" and, when the player is not playing, why (not running, files not copied yet, speaker not connected). The log has `mood sounds:` lines (journalctl --user -u mood-sounds) with fixed words only.
 - API: `GET /api/moods/sound` (what to play), `POST /api/moods/sound {"on": true}`, `POST /api/moods/sound/report {"state": "playing"}` (the player). Mailbox: `moods.set {"id": "thunderstorm", "sound": true}`, `moods.sound {"on": false}`. Home Assistant: the mood command takes `"sound": true` beside an id.
 
