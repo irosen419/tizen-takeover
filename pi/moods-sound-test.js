@@ -312,6 +312,47 @@ async function main() {
     assert.strictEqual(playing(w, 'rain.ogg').length, 1);
   });
 
+  await check('speaker switched off while playing: the sound stops; a loop returns with the speaker, a song does not', async () => {
+    const w = world({ have: ['rain.ogg', 'thunder.ogg', 'carol.ogg'] });
+    w.answer = Object.assign(w.answer, { id: 'thunderstorm', since: 9, play: STORM, events: [] });
+    await w.tick();
+    assert.strictEqual(w.player.state(), 'playing');
+    w.clock += 3000;
+    await w.tick(); // a check with the speaker there
+    w.speaker = 'none';
+    w.clock += 1000;
+    await w.tick();
+    assert.strictEqual(w.player.state(), 'playing', 'checked only every few seconds');
+    w.clock += 2000;
+    await w.tick(); // first "no speaker": looked at again in a second
+    assert.strictEqual(w.player.state(), 'playing', 'one bad answer is not enough');
+    w.clock += 1000;
+    await w.tick();
+    assert.strictEqual(w.player.state(), 'nospeaker');
+    assert.strictEqual(w.live().length, 0, 'everything stopped');
+    assert.strictEqual(w.timers.length, 0, 'no thunder scheduled');
+    w.speaker = 'ok';
+    w.clock += 31000;
+    await w.tick();
+    assert.strictEqual(w.player.state(), 'playing');
+    assert.strictEqual(playing(w, 'rain.ogg').length, 1);
+    const w2 = world({ have: ['carol.ogg'] });
+    w2.answer = Object.assign(w2.answer, { id: 'carol', since: 3, play: SONG, events: [] });
+    await w2.tick();
+    w2.speaker = 'none';
+    w2.clock += 4000;
+    await w2.tick();
+    w2.clock += 1000;
+    await w2.tick();
+    assert.strictEqual(w2.player.state(), 'nospeaker');
+    assert.strictEqual(w2.live().length, 0);
+    w2.speaker = 'ok';
+    w2.clock += 5 * 60 * 1000;
+    await w2.tick();
+    assert.strictEqual(w2.player.state(), 'nospeaker', 'the song does not start over');
+    assert.strictEqual(w2.live().length, 0);
+  });
+
   console.log(passed + ' passed, ' + failed + ' failed');
   process.exit(failed ? 1 : 0);
 }
