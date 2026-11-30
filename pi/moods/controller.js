@@ -342,6 +342,7 @@ function createController(opts) {
   // plays the effects form. Nothing is started by itself.
   if (st.current && (!catalog || !C.moodById(catalog, st.current.id))) st.current = null;
   if (st.fx && (!fxData || !FX.byId(fxData, st.fx.id))) st.fx = null;
+  if (st.fx && st.fx.colors && !FX.colorSetOf(fxData, st.fx.colors)) st.fx.colors = '';
   if (st.current) st.fx = null;
   if (st.current) st.current.path = 'wled-effects';
   if (st.current && st.current.sound) {
@@ -1157,7 +1158,7 @@ function createController(opts) {
         plan: {
           wled: bodies.map((b) => ({ method: 'POST', path: '/json/state', body: b })), reads, resolved,
           budget: comp ? comp.budget : null, checks, fx: { id: e.id, kind: e.kind, colors, bri: e.kind === 'effect' ? pct : null },
-          cap: e.kind === 'preset' ? { bri: W.presetCap(ctx) } : null
+          cap: e.kind === 'preset' ? { bri: W.peakCap(FX.presetPeak(e), ctx) } : null
         }
       };
     }
@@ -1186,24 +1187,34 @@ function createController(opts) {
     let approx = [];
     let budget = comp ? comp.budget : null;
     if (e.kind === 'preset' && result === 'ok') {
-      // A saved preset brings its own brightness: kept when it is inside the power
-      // budget (the forest wash's estimate, as for the Warm amber preset), else capped.
-      const cap = W.presetCap(ctx);
+      // A saved preset brings its own brightness a moment after the board answers.
+      // Wait for it, then keep that brightness when inside the power budget (its
+      // swatch's brightest colour lit on every bulb is the estimate), else cap it.
+      // A cap the board will not take turns the wall off rather than leave it uncapped.
+      const peak = FX.presetPeak(e);
+      const cap = W.peakCap(peak, ctx);
+      await presetLanded(psNo);
+      alive();
       const want = Number.isInteger(x.bri) ? Math.min(W.masterOf(x.bri), cap) : null;
+      const r0 = await wled('GET', '/json/state');
+      alive();
+      const got = r0.ok && isByte(r0.json.bri) ? r0.json.bri : null;
       let send = want;
-      if (send === null) {
-        const r = await wled('GET', '/json/state');
-        alive();
-        const got = r.ok && isByte(r.json.bri) ? r.json.bri : null;
-        send = got !== null && got <= cap ? null : cap;
-        master = got !== null ? Math.min(got, cap) : cap;
-      } else master = send;
+      if (send === null) send = got !== null && got <= cap ? null : cap;
+      master = send !== null ? send : got;
       if (send !== null) {
-        const r = await wled('POST', '/json/state', { bri: send });
+        const body = { bri: send };
+        if (checksOf([body]).length) throw err(500, 'the brightness did not pass the safety checks', { checks: checksOf([body]) });
+        const r = await wled('POST', '/json/state', body);
         alive();
-        if (!r.ok) result = 'partial';
+        if (!r.ok) {
+          await wled('POST', '/json/state', { on: false });
+          alive();
+          result = 'partial';
+          master = null;
+        }
       }
-      budget = { ma: Math.round(W.presetMa(master, ctx)), scale: 1 };
+      budget = { ma: Math.round(W.peakMa(peak, master === null ? 0 : master, ctx)), scale: 1 };
     }
     // A mood's lamp and bars look is kept, for Mood off to clear.
     const look = own ? own.look : (st.current && st.current.look) || '';

@@ -132,10 +132,15 @@ function colorSetOf(d, id) {
 // brightest r+g+b they can draw (the power estimate).
 function pickColors(d, e, colorsId) {
   if (e.via === 'own') return { set: null, col: [], peak: e.peak };
-  const set = colorSetOf(d, colorsId || e.colors);
+  const set = colorSetOf(d, colorsId) || colorSetOf(d, e.colors);
   const col = set.col.map((h) => h.toLowerCase());
   const peak = Math.max.apply(null, col.map((h) => { const r = C.hexToRgb(h); return r[0] + r[1] + r[2]; }));
   return { set, col, peak };
 }
 
-module.exports = { load, validate, byId, colorSetOf, pickColors, nameKey, FILE, LIMITS };
+// The brightest r+g+b a saved preset's swatch draws: the estimate its brightness cap uses.
+function presetPeak(e) {
+  return Math.max.apply(null, e.swatch.map((h) => { const r = C.hexToRgb(h); return r[0] + r[1] + r[2]; }));
+}
+
+module.exports = { presetPeak, load, validate, byId, colorSetOf, pickColors, nameKey, FILE, LIMITS };

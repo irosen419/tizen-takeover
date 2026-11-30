@@ -387,6 +387,21 @@ function presetCap(ctx) {
   return clamp(Math.floor(255 * (pw.budgetMa - pw.baseMa) / full), 1, 255);
 }
 
+// Highest master brightness at which a saved preset of the board whose
+// brightest colour is r+g+b = peak stays inside the budget (all lit bulbs at
+// that colour: an upper bound; the board's own limiter is the last stop).
+function peakCap(peak, ctx) {
+  const pw = ctx.wall.power;
+  const n = Number.isInteger(ctx.wall.lastLit) ? ctx.wall.lastLit + 1 : STOP_MAX;
+  const full = n * (peak / 255) * ledMaOf(ctx) / 3;
+  if (full <= 0) return 255;
+  return clamp(Math.floor(255 * (pw.budgetMa - pw.baseMa) / full), 1, 255);
+}
+function peakMa(peak, bri, ctx) {
+  const n = Number.isInteger(ctx.wall.lastLit) ? ctx.wall.lastLit + 1 : STOP_MAX;
+  return ctx.wall.power.baseMa + n * (peak / 255) * ledMaOf(ctx) / 3 * bri / 255;
+}
+
 // mA for a body, or for the state a list of bodies leaves (later keys win).
 // A body that selects a preset is estimated as the forest wash at its bri
 // (or ctx.presetBri, or 255 when not known).
@@ -720,6 +735,6 @@ module.exports = {
   compileWled, compileEffect, checkState, budgetMa, restoreBodies, eventBodies,
   // shared with render.js and preview.js, and for tests
   pickDesign, sideColours, blendedSide, sidesOk, isPerSide, designCol1, designCol2, vaseColour,
-  nightOf, briPctOf, masterOf, resolveFx, resolvePal, presetMa, presetCap, segMa, blend, hex, mix,
+  nightOf, briPctOf, masterOf, resolveFx, resolvePal, presetMa, presetCap, peakCap, peakMa, segMa, blend, hex, mix,
   TOP_KEYS, SEG_KEYS, TRANSITION, VASE_ZONES, MAX_ID,
 };

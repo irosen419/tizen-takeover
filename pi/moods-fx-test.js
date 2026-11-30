@@ -215,27 +215,68 @@ async function main() {
     await c.close();
   });
 
-  await check('fx: a saved preset is only selected by name; capped to the power budget; never written', async () => {
+  await check('fx: a saved preset is only selected by name; brightness capped to the power budget by its colors; never written', async () => {
     wall.reset();
     const c = mk(wall);
-    const cap = W.presetCap({ catalog: cat.catalog, wall: cat.wall });
+    const ctx = { catalog: cat.catalog, wall: cat.wall };
+    const capOf = (id) => W.peakCap(FX.presetPeak(FX.byId(fx, id)), ctx);
     await c.fx('lake-1', {});
     let ps = bodies(wall);
     assert.deepStrictEqual(ps[0], { on: true, ps: 5 }, 'by name on the board: Lake 1 is preset 5');
-    assert.strictEqual(ps.length, 1, 'its own brightness is inside the budget: kept');
+    assert.deepStrictEqual(ps[1], { bri: capOf('lake-1') }, 'its own brightness (90) is over the budget: capped');
     wall.reset();
     await c.fx('deep-sea-shimmer', {});
     ps = bodies(wall);
     assert.strictEqual(ps[0].ps, 4);
-    assert.ok(ps.length === 2 && ps[1].bri === cap, 'bri 200 is over the budget, capped to ' + cap + ': ' + JSON.stringify(ps));
+    assert.strictEqual(ps[1].bri, capOf('deep-sea-shimmer'));
     wall.reset();
-    await c.fx('lake-2', { bri: 80 });
+    await c.fx('lake-2', { bri: 5 + 75 });
     ps = bodies(wall);
-    assert.strictEqual(ps[ps.length - 1].bri, Math.min(Math.round(255 * 0.8), cap));
+    assert.strictEqual(ps[ps.length - 1].bri, Math.min(Math.round(255 * 0.8), capOf('lake-2')));
     assert.strictEqual(c.nowFlat().wall, 'fx:lake-2');
     assert.strictEqual(c.nowFlat().name, 'Lake 2');
+    const m = c.resource().now;
+    assert.ok(m.bri === 80 && c.debug().state.fx.master === ps[ps.length - 1].bri);
     wall.calls.forEach((x) => assert.ok(x.method === 'GET' || x.path === '/json/state', 'only reads and /json/state: ' + x.method + ' ' + x.path));
     await c.close();
+  });
+
+  await check('fx: a saved preset whose brightness cap the board refuses turns the wall off, partial', async () => {
+    wall.reset();
+    const c = mk(wall, undefined, { timeoutMs: 300 });
+    wall.mode('failAfter:1');
+    const r = await c.fx('lake-1', {});
+    assert.strictEqual(r.result, 'partial');
+    assert.ok(wall.calls.some((x) => x.method === 'POST' && x.body && x.body.on === false), 'the wall is turned off, not left uncapped');
+    wall.reset();
+    await c.close();
+  });
+
+  await check('fx: a restart with a color set that is gone does not break a brightness change', async () => {
+    wall.reset();
+    const dir = tmpDir();
+    const c = mk(wall, dir);
+    await c.fx('ripple-peak', { colors: 'forest' });
+    await c.close();
+    const f = path.join(dir, ctl.STATE_FILE);
+    const raw = JSON.parse(fs.readFileSync(f, 'utf8'));
+    raw.fx.colors = 'removed-set';
+    fs.writeFileSync(f, JSON.stringify(raw));
+    const c2 = mk(wall, dir);
+    const r = await c2.bri(40, null, {});
+    assert.strictEqual(r.ok, true);
+    await c2.close();
+  });
+
+  await check('server: the Home Assistant command takes fx, colors, speed and strength and refuses bad mixes', () => {
+    const srv = require('./server');
+    const ok = (d) => srv.normalizeCommand({ type: 'mood', data: d }).data;
+    assert.deepStrictEqual(ok({ fx: 'candle' }), { fx: 'candle' });
+    assert.deepStrictEqual(ok({ fx: 'candle', colors: 'forest', bri: 40, speed: 10, strength: 20 }), { fx: 'candle', colors: 'forest', bri: 40, speed: 10, strength: 20 });
+    assert.deepStrictEqual(ok({ colors: 'forest' }), { colors: 'forest' });
+    assert.deepStrictEqual(ok({ speed: 0 }), { speed: 0 });
+    ['{"fx":"candle","id":"warm-glow"}', '{"fx":"Candle!"}', '{"colors":"forest","id":"warm-glow"}', '{"fx":"candle","night":3}', '{"speed":300}', '{"fx":"candle","dry":true}']
+      .forEach((j) => assert.throws(() => ok(JSON.parse(j)), /./, j));
   });
 
   await check('fx: a saved preset the board does not have is refused', async () => {
