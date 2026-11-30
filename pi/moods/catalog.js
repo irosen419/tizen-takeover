@@ -423,7 +423,8 @@ function checkWledDesign(d, id, catalog, p) {
       const s = w.menorah[r];
       if (!isObj(s) || !fxByKey(catalog, s.fx) || !Array.isArray(s.col)) { p(what + ' menorah ' + r); return; }
       s.col.forEach((c) => checkColour(c, what + ' menorah', p));
-      ['sx', 'ix', 'briMin'].forEach((k) => { if (s[k] !== undefined && !isByte(s[k])) p(what + ' menorah ' + r + ' ' + k); });
+      ['sx', 'ix', 'briMin', 'bri'].forEach((k) => { if (s[k] !== undefined && !isByte(s[k])) p(what + ' menorah ' + r + ' ' + k); });
+      if (r !== 'shamash' && s.bri !== undefined) p(what + ' menorah ' + r + ' bri (only the shamash takes one)');
       if (s.pal !== undefined && (!isByte(s.pal) || !palByNumber(catalog, s.pal))) p(what + ' menorah ' + r + ' pal ' + s.pal + ' is not in pals');
     });
   }

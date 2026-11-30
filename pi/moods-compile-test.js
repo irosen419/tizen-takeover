@@ -612,6 +612,28 @@ check('general RenderPlans: the renderer accepts every one, bulbs resolved, null
 
 // ---------- preview ----------
 
+check('Menorah moods: the shamash is the brightest bulb on every night and form, inside the budget', () => {
+  const ids = ['menorah', 'menorah-glow', 'menorah-lighting', 'menorah-silver'];
+  const cand = wall.menorah.candles;
+  const sh = wall.menorah.shamash.slice().sort((a, b) => a - b);
+  ids.forEach((id) => [1, 4, 8].forEach((n) => [100, 40].forEach((briPct) => {
+    const r = W.compileWled(mood(id), ctx0({ night: n, briPct }));
+    const segs = lit(r.bodies[0]);
+    const s = segs.filter((x) => x.start === sh[0] && x.stop === sh[sh.length - 1] + 1)[0];
+    assert.ok(s, id + ' night ' + n + ': no shamash segment');
+    const others = segs.filter((x) => x !== s);
+    others.forEach((x) => assert.ok(x.bri < s.bri, id + ' night ' + n + ': segment ' + x.id + ' at ' + x.bri + ' is not under the shamash ' + s.bri));
+    assert.ok(segs.filter((x) => x.stop - x.start === 1 && cand.indexOf(x.start) >= 0).length === n, id + ' night ' + n + ' candles');
+    assert.ok(r.budget.ma <= wall.power.budgetMa, id + ' night ' + n + ' at ' + r.budget.ma + ' mA');
+    const plan = R.compileRender(mood(id), ctx0({ night: n }));
+    if (plan) {
+      const px = JSON.stringify(plan.layers.filter((l) => l.ranges.some((rg) => rg[0] === sh[0])));
+      const top = Math.max.apply(null, plan.layers.filter((l) => l.ranges.some((rg) => cand.indexOf(rg[0]) >= 0) && !l.ranges.some((rg) => rg[0] === sh[0])).map((l) => l.level));
+      plan.layers.filter((l) => l.ranges.some((rg) => rg[0] === sh[0])).forEach((l) => assert.ok(l.level > top, id + ' Pi-drawn shamash ' + px));
+    }
+  })));
+});
+
 check('preview zones for every mood', () => {
   const zones = Object.keys(wall.zones);
   ALL.forEach((m) => {

@@ -611,7 +611,7 @@
         "fx": "candle",
         "menorah": {
           "flame": { "fx": "candle", "sx": 96, "ix": 160, "col": ["#ff9329", "#6e2000"] },
-          "shamash": { "fx": "candle", "sx": 96, "ix": 120, "col": ["#ffc45a", "#963c00"] },
+          "shamash": { "fx": "candle", "sx": 96, "ix": 120, "col": ["#ffc45a", "#963c00"], "bri": 255 },
           "base": { "fx": "solid", "col": ["#1d4fe0"], "briScale": 0.4, "briMin": 6 }
         }
       },
@@ -622,7 +622,8 @@
           "base": "#1d4fe0",
           "baseLevel": 0.4,
           "flame": ["#a83a00", "#ffb347"],
-          "shamash": ["#c45a00", "#ffd27a"]
+          "shamash": ["#c45a00", "#ffd27a"],
+          "shamashLevel": 1
         }
       ],
       "pv": { "base": "#1d4fe0", "anim": "flicker", "glint": "#ffb347", "sw": ["#1d4fe0", "#ffb347", "#1d4fe0"] },
@@ -639,7 +640,7 @@
         "fx": "solid",
         "menorah": {
           "flame": { "fx": "solid", "col": ["#ffa53c"] },
-          "shamash": { "fx": "solid", "col": ["#ffcf73"] },
+          "shamash": { "fx": "solid", "col": ["#ffcf73"], "bri": 255 },
           "base": { "fx": "solid", "col": ["#c85a00"], "briScale": 0.3, "briMin": 6 }
         }
       },
@@ -650,7 +651,8 @@
           "base": "#c85a00",
           "baseLevel": 0.3,
           "flame": ["#ffa53c", "#ffa53c"],
-          "shamash": ["#ffcf73", "#ffcf73"]
+          "shamash": ["#ffcf73", "#ffcf73"],
+          "shamashLevel": 1
         }
       ],
       "pv": { "base": "#c85a00", "anim": "still", "glint": "#ffa53c", "sw": ["#c85a00", "#ffa53c", "#c85a00"] },
@@ -667,7 +669,7 @@
         "fx": "twinklefox",
         "menorah": {
           "flame": { "fx": "candle", "sx": 80, "ix": 90, "col": ["#e6eeff", "#5a6e9a"] },
-          "shamash": { "fx": "solid", "col": ["#ffffff"] },
+          "shamash": { "fx": "solid", "col": ["#ffffff"], "bri": 255 },
           "base": { "fx": "twinklefox", "sx": 60, "ix": 120, "pal": 3, "col": ["#c0cce0", "#1440c8"], "briScale": 0.35, "briMin": 6 }
         }
       },
@@ -678,7 +680,8 @@
           "base": "#1440c8",
           "baseLevel": 0.35,
           "flame": ["#8a9ac0", "#e6eeff"],
-          "shamash": ["#ffffff", "#ffffff"]
+          "shamash": ["#ffffff", "#ffffff"],
+          "shamashLevel": 1
         }
       ],
       "pv": { "base": "#1440c8", "anim": "twinkle", "glint": "#e6eeff", "sw": ["#1440c8", "#e6eeff", "#c0cce0"] },
