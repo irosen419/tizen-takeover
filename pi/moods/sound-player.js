@@ -282,6 +282,7 @@ function createPlayer(o) {
   function speakerGone() {
     if (state !== 'playing') return false;
     stopAll();
+    goneOnce = false;
     setState('nospeaker');
     retryAt = lastLoop ? now() + SPEAKER_RECHECK_MS : 0;
     return true;
@@ -519,7 +520,8 @@ function speakerCheck() {
  * as its default output for around ten more seconds. On such a line, wait a
  * second (a link that flaps back must not stop the sound), then ask
  * `bluetoothctl info <address>`: only a device that is still not connected and
- * is an audio sink (a speaker, not a phone or a mouse) counts. Then onGone().
+ * is an audio sink (a speaker, not a phone or a mouse) counts, and only when
+ * it is the one PipeWire's default output names (wpctl inspect). Then onGone().
  * The slow wpctl check in the player stays as the safety net. Nothing here
  * reaches the audio services, and it logs fixed words only (never an address).
  * `d` can be passed in so tests can drive it: spawn, execFile, setTimeout, log.
@@ -536,6 +538,19 @@ function btWatcher(onGone, d) {
   let proc = null;
   let off = false;
   let said = false;
+  let wait = BT_RESPAWN_MS;
+  let lineBuffered = true; // stdbuf -oL keeps bluetoothctl from holding its lines back on a pipe
+
+  // Only the speaker PipeWire plays to counts: another Bluetooth speaker or
+  // headphones dropping must not stop the sound. wpctl not answering: unsure,
+  // so the slow check decides.
+  function isOutput(addr, cb) {
+    execFile('wpctl', ['inspect', '@DEFAULT_AUDIO_SINK@'], { timeout: 3000 }, (err, out) => {
+      if (err) { cb(false); return; }
+      const t = String(out || '').toUpperCase();
+      cb(t.indexOf(addr.toUpperCase()) >= 0 || t.indexOf(addr.toUpperCase().replace(/:/g, '_')) >= 0);
+    });
+  }
 
   function verify(addr) {
     later(() => {
@@ -543,23 +558,38 @@ function btWatcher(onGone, d) {
       execFile('bluetoothctl', ['info', addr], { timeout: 3000 }, (err, out) => {
         if (off || err) return; // unsure: the slow check will still catch it
         const t = String(out || '');
-        if (/Connected:\s*no/i.test(t) && /Audio Sink|0000110b-/i.test(t)) onGone();
+        if (/Connected:\s*no/i.test(t) && /Audio Sink|0000110b-/i.test(t)) {
+          isOutput(addr, (yes) => { if (yes && !off) onGone(); });
+        }
       });
     }, BT_GRACE_MS);
   }
 
   function start() {
-    if (off) return;
+    if (off || proc) return;
     let buf = '';
+    let p;
     try {
-      proc = spawn('bluetoothctl', [], { stdio: ['pipe', 'pipe', 'ignore'] });
+      p = lineBuffered ? spawn('stdbuf', ['-oL', 'bluetoothctl'], { stdio: ['pipe', 'pipe', 'ignore'] })
+        : spawn('bluetoothctl', [], { stdio: ['pipe', 'pipe', 'ignore'] });
     } catch (e) { return; }
-    proc.on('error', (e) => {
-      if (!said) { said = true; log('mood sounds: no bluetoothctl, the speaker is only watched slowly'); }
-      if (!(e && e.code === 'ENOENT')) later(start, BT_RESPAWN_MS);
-    });
-    if (proc.stdin) proc.stdin.on('error', () => { /* gone */ });
-    proc.stdout.on('data', (c) => {
+    proc = p;
+    let done = false;
+    const over = (e) => {
+      if (done) return;
+      done = true;
+      if (proc === p) proc = null;
+      if (e && e.code === 'ENOENT' && lineBuffered) { lineBuffered = false; later(start, 0); return; }
+      if (e && e.code === 'ENOENT') { if (!said) { said = true; log('mood sounds: no bluetoothctl, the speaker is only watched slowly'); } return; }
+      if (!said) { said = true; log('mood sounds: the Bluetooth watcher stopped, trying again'); }
+      later(start, wait);
+      wait = Math.min(wait * 2, 60000);
+    };
+    p.on('error', over);
+    p.on('exit', () => over(null));
+    if (p.stdin) p.stdin.on('error', () => { /* gone */ });
+    p.stdout.on('data', (c) => {
+      wait = BT_RESPAWN_MS;
       buf += String(c).replace(ANSI, '');
       if (buf.length > 20000) buf = buf.slice(-2000);
       const lines = buf.split(/\r?\n|\r/);
@@ -569,7 +599,6 @@ function btWatcher(onGone, d) {
         if (m) verify(m[1]);
       });
     });
-    proc.on('exit', () => { proc = null; if (!off) later(start, BT_RESPAWN_MS); });
   }
 
   start();

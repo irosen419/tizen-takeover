@@ -409,7 +409,7 @@ async function main() {
 
   await check('btWatcher: only a still-disconnected audio sink counts; a flap, a phone or a failed check do not', async () => {
     const EventEmitter = require('events');
-    const run = (infoOut, infoErr, line) => {
+    const run = (infoOut, infoErr, line, sinkOut) => {
       const proc = new EventEmitter();
       proc.stdout = new EventEmitter();
       proc.stdin = new EventEmitter();
@@ -418,15 +418,15 @@ async function main() {
       let gone = 0;
       const w = SP.btWatcher(() => { gone += 1; }, {
         spawn: () => proc,
-        execFile: (cmd, args, opt, cb) => { assert.strictEqual(args[0], 'info'); cb(infoErr, infoOut); },
+        execFile: (cmd, args, opt, cb) => { if (cmd === 'wpctl') { cb(null, sinkOut === undefined ? 'node.name = "bluez_output.AA_BB_CC_DD_EE_FF.1"' : sinkOut); return; } assert.strictEqual(args[0], 'info'); cb(infoErr, infoOut); },
         setTimeout: (fn, ms) => { later.push({ fn, ms }); },
         log: () => {}
       });
       proc.stdout.emit('data', Buffer.from(line));
       return { later, gone: () => gone, w, proc };
     };
-    const SINK = 'Device 6C:47:60:06:62:9A\n\tConnected: no\n\tUUID: Audio Sink  (0000110b-0000-1000-8000-00805f9b34fb)\n';
-    const LINE = '\x1b[0;93m[CHG]\x1b[0m Device 6C:47:60:06:62:9A Connected: no\r\n';
+    const SINK = 'Device AA:BB:CC:DD:EE:FF\n\tConnected: no\n\tUUID: Audio Sink  (0000110b-0000-1000-8000-00805f9b34fb)\n';
+    const LINE = '\x1b[0;93m[CHG]\x1b[0m Device AA:BB:CC:DD:EE:FF Connected: no\r\n';
     let r = run(SINK, null, LINE);
     assert.strictEqual(r.later.length, 1);
     assert.strictEqual(r.later[0].ms, 1000, 'a second of grace');
@@ -440,19 +440,24 @@ async function main() {
     r = run('Device X\n\tConnected: no\n\tUUID: Handsfree\n', null, LINE);
     r.later[0].fn();
     assert.strictEqual(r.gone(), 0, 'not an audio sink');
+    r = run(SINK, null, LINE, 'node.name = "alsa_output.hdmi"');
+    r.later[0].fn();
+    assert.strictEqual(r.gone(), 0, 'another output is the default: not this speaker');
     r = run('', new Error('x'), LINE);
     r.later[0].fn();
     assert.strictEqual(r.gone(), 0, 'unsure: left to the slow check');
-    r = run(SINK, null, '[CHG] Device 6C:47:60:06:62:9A Connected: yes\n[CHG] Device 6C:47:60:06:62:9A RSSI: -50\n');
+    r = run(SINK, null, '[CHG] Device AA:BB:CC:DD:EE:FF Connected: yes\n[CHG] Device AA:BB:CC:DD:EE:FF RSSI: -50\n');
     assert.strictEqual(r.later.length, 0, 'other lines are ignored');
     // a line split across two reads
-    r = run(SINK, null, '[CHG] Device 6C:47:60:06:62:9A Conn');
+    r = run(SINK, null, '[CHG] Device AA:BB:CC:DD:EE:FF Conn');
     assert.strictEqual(r.later.length, 0);
     r.proc.stdout.emit('data', Buffer.from('ected: no\n'));
     assert.strictEqual(r.later.length, 1);
     // respawn after it exits
     r = run(SINK, null, '');
+    r.proc.emit('error', Object.assign(new Error('x'), { code: 'EACCES' }));
     r.proc.emit('exit');
+    assert.strictEqual(r.later.length, 1, 'error and exit together respawn once');
     assert.strictEqual(r.later[0].ms, 5000);
   });
 
