@@ -42,6 +42,13 @@ function world(o) {
     have: new Set(x.have || []), bucket: new Set(x.bucket || []), fetched: [], procs: [], reports: [], logs: [], timers: [],
     speaker: x.speaker || 'ok', down: false
   };
+  w.play = (file, vol, loop) => {
+    const p = { file, vol, loop: !!loop, stopped: false, exit: null };
+    p.handle = { stop: () => { p.stopped = true; }, onExit: (fn) => { p.exit = fn; } };
+    p.end = () => p.exit && p.exit();
+    w.procs.push(p);
+    return p.handle;
+  };
   w.player = SP.createPlayer({
     ask: () => (w.down ? Promise.reject(new Error('down')) : Promise.resolve(JSON.parse(JSON.stringify(w.answer)))),
     report: (s) => { w.reports.push(s); return Promise.resolve(); },
@@ -50,13 +57,8 @@ function world(o) {
       have: (n) => w.have.has(n),
       fetch: (prefix, n) => { w.fetched.push(prefix + n); if (w.failNext) { w.failNext = false; return Promise.reject(new Error('timeout')); } if (w.bucket.has(n)) { w.have.add(n); return Promise.resolve('ok'); } return Promise.resolve('missing'); }
     },
-    play: (file, vol) => {
-      const p = { file, vol, stopped: false, exit: null };
-      p.handle = { stop: () => { p.stopped = true; }, onExit: (fn) => { p.exit = fn; } };
-      p.end = () => p.exit && p.exit();
-      w.procs.push(p);
-      return p.handle;
-    },
+    playLoop: x.gapless ? (file, vol) => w.play(file, vol, true) : undefined,
+    play: (file, vol, loop) => w.play(file, vol, loop),
     speaker: () => (w.speakerP ? w.speakerP : Promise.resolve(w.speaker)),
     now: () => w.clock,
     rng: () => 0.5,
@@ -216,6 +218,36 @@ async function main() {
     w2.clock += 31000;
     await w2.tick();
     assert.strictEqual(w2.player.state(), 'playing');
+  });
+
+  await check('crossfade: the loop is shorter by the fade and its end runs straight into its start', async () => {
+    const frames = 3000;
+    const pcm = Buffer.alloc(frames * 4);
+    for (let i = 0; i < frames; i++) { const v = Math.round(10000 * Math.sin(i / 20)); pcm.writeInt16LE(v, i * 4); pcm.writeInt16LE(-v, i * 4 + 2); }
+    const out = SP.crossfade(pcm, 600);
+    assert.strictEqual(out.length, (frames - 600) * 4);
+    assert.ok(out.subarray(600 * 4).equals(pcm.subarray(600 * 4, (frames - 600) * 4)), 'the middle is untouched');
+    const jump = Math.abs(out.readInt16LE(0) - out.readInt16LE(out.length - 4));
+    assert.ok(jump <= 600, 'seam ' + jump);
+    assert.strictEqual(SP.crossfade(Buffer.alloc(10), 600).length, 8, 'too short to fade');
+  });
+
+  await check('the loop uses playLoop (one process, never respawned) when the player has one; hits use play', async () => {
+    const w = world({ bucket: ['rain.ogg', 'thunder.ogg'], gapless: true });
+    w.answer = Object.assign(w.answer, { id: 'rainforest-storm', since: 5, play: STORM, events: ['thunder'], cues: { thunder: 4 } });
+    await w.tick();
+    const rain = playing(w, 'rain.ogg');
+    assert.strictEqual(rain.length, 1);
+    assert.strictEqual(rain[0].loop, true);
+    w.answer.cues.thunder = 5;
+    await w.tick();
+    assert.strictEqual(playing(w, 'thunder.ogg')[0].loop, false);
+    w.clock += 400000;
+    await w.tick();
+    assert.strictEqual(w.procs.filter((p) => p.file === '/cache/rain.ogg').length, 1, 'no second pass');
+    w.answer = Object.assign(w.answer, { id: '', since: 0, play: null, events: [] });
+    await w.tick();
+    assert.ok(w.procs.every((p) => p.stopped), 'a new mood stops the loop and the thunder');
   });
 
   await check('a loop that keeps stopping at once: failed after 3 tries, until the next mood', async () => {
