@@ -355,6 +355,17 @@ check('the shamash is the brightest bulb in every Menorah mood, every night and 
   });
 });
 
+check('a measured ledMa or a lowered budget dims the shamash too rather than going over', () => {
+  const low = JSON.parse(JSON.stringify(wall));
+  low.power.budgetMa = 380;
+  ['menorah', 'menorah-silver'].forEach((id) => {
+    [ctx0({ night: 8, ledMa: 254 }), Object.assign(ctx0({ night: 8 }), { wall: low })].forEach((c) => {
+      const r = W.compileWled(mood(id), c);
+      assert.ok(r.budget.ma <= c.wall.power.budgetMa, id + ': ' + r.budget.ma + ' mA over ' + c.wall.power.budgetMa);
+    });
+  });
+});
+
 check('nightFor: computed from the Hebrew calendar (no year table), dates given as numbers', () => {
   const nf = (y, m, d) => catalogLib.nightFor({ y, m, d }, catalog);
   assert.deepStrictEqual(catalog.hanukkah, {}, 'no year table: the dates are computed');

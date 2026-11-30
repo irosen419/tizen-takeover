@@ -443,6 +443,10 @@ function fitBudget(segs, ctx, Bref) {
       if (total() <= pw.budgetMa) break;
       scale *= 0.98;
     }
+    // Still over (a measured ledMa or a lowered budget leaves no room for a kept
+    // segment at its bri): the kept segments give way too, never the budget.
+    const kept = segs.filter((s) => s._keep);
+    while (total() > pw.budgetMa && kept.some((s) => s.bri > 1)) kept.forEach((s) => { if (s.bri > 1) s.bri -= 1; });
   }
   return { scale: Math.round(scale * 10000) / 10000, flash: Math.round(flashScale * 10000) / 10000 };
 }
