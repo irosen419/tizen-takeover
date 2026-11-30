@@ -1,0 +1,346 @@
+/*
+ * Tests for the wall effects (pi/moods/effects.json and effects.js, compileEffect in
+ * compile.js, the controller's fx command and its doors). Run: node pi/moods-fx-test.js
+ *
+ * Fakes only: dev/mock-wall.js is a pretend WLED on 127.0.0.1 that records every
+ * call. Nothing reaches a real wall, Home Assistant or Govee. No clock times and
+ * no time zones. Prints one line per check, then "N passed, M failed".
+ */
+'use strict';
+
+const assert = require('assert');
+const os = require('os');
+const fs = require('fs');
+const path = require('path');
+const mockWall = require('../dev/mock-wall');
+const ctl = require('./moods/controller');
+const FX = require('./moods/effects');
+const W = require('./moods/compile');
+const C = require('./moods/catalog');
+const hubctl = require('./hubctl');
+const mailbox = require('./mailbox');
+
+let passed = 0;
+let failed = 0;
+const dirs = [];
+const cat = C.load(null);
+const fx = FX.load().data;
+
+async function check(name, fn) {
+  try { await fn(); passed++; console.log('ok   ' + name); } catch (e) {
+    failed++;
+    console.log('FAIL ' + name + '\n     ' + (e && e.stack ? e.stack.split('\n').slice(0, 4).join('\n     ') : e));
+  }
+}
+
+function tmpDir(seed) {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-fx-'));
+  dirs.push(d);
+  if (seed) fs.writeFileSync(path.join(d, ctl.STATE_FILE), JSON.stringify(seed));
+  return d;
+}
+const mk = (w, dir, extra) => ctl.createController(Object.assign({ env: { WLED_URL: w.url }, dataDir: dir || tmpDir(), presetSettleMs: 0, presetPollMs: 5 }, extra || {}));
+const expectFail = async (p, status, words) => {
+  let got = null;
+  try { await p; } catch (e) { got = e; }
+  assert.ok(got, 'it should have been refused');
+  assert.strictEqual(got.status, status, 'status: ' + (got && got.message));
+  if (words) assert.ok(got.message.indexOf(words) >= 0, 'message: ' + got.message);
+};
+const bodies = (w) => w.posts();
+
+async function main() {
+  const wall = await mockWall.start();
+  const live = cat.wall.live;
+
+  await check('effects.json: 16 effects (8 for sound), 4 saved presets, checked data', () => {
+    assert.deepStrictEqual(FX.load().problems, []);
+    assert.strictEqual(fx.effects.length, 16);
+    assert.strictEqual(fx.effects.filter((e) => e.mic).length, 8);
+    assert.strictEqual(fx.effects.filter((e) => e.group === 'sound').length, 8);
+    assert.strictEqual(fx.presets.length, 4);
+    ['Ripple Peak', 'Gravimeter', 'Puddlepeak', 'Juggles', 'Midnoise', 'Noisemeter', 'Freqwave', 'Waterfall', 'Aurora', 'Pacifica', 'Colorwaves', 'Twinklefox', 'Candle', 'Fairytwinkle', 'Lighthouse', 'Breathe']
+      .forEach((n) => assert.ok(fx.effects.some((e) => e.fx === n), n));
+    assert.ok(fx.colorSets.some((c) => c.id === 'ember-ash' && c.col.length === 3), 'the reds, oranges and grays set');
+    assert.deepStrictEqual(fx.presets.map((p) => p.preset), ['Slow forest', 'Deep sea shimmer', 'Lake 1', 'Lake 2']);
+  });
+
+  await check('effects.json: a bad file is refused (dash, too long, unknown color set, sound without mic)', () => {
+    const bad = JSON.parse(JSON.stringify(fx));
+    bad.effects[0].name = 'Ripple - Peak';
+    bad.effects[1].descEs = 'x'.repeat(116);
+    bad.effects[2].colors = 'nope';
+    bad.effects[3].mic = false;
+    bad.effects[4].sx = 300;
+    const p = FX.validate(bad);
+    assert.ok(p.some((m) => /dash/.test(m)) && p.some((m) => /over 115/.test(m)) && p.some((m) => /not a color set/.test(m)) && p.some((m) => /not marked mic/.test(m)) && p.some((m) => /sx and ix/.test(m)), p.join(' | '));
+  });
+
+  await check('wall.json: selectPresets are not protected ones; checkState allows exactly those', () => {
+    assert.deepStrictEqual(live.selectPresets, [4, 5, 6]);
+    assert.deepStrictEqual(W.checkState({ on: true, ps: 5 }, cat.wall), []);
+    assert.ok(W.checkState({ on: true, ps: 7 }, cat.wall).length > 0);
+    assert.ok(W.checkState({ on: true, ps: 0 }, cat.wall).length > 0);
+  });
+
+  await check('compileEffect: live segments only, every other id deleted, inside the power budget, flash capped', () => {
+    const ctx = { catalog: cat.catalog, wall: cat.wall, briPct: 100 };
+    const e = FX.byId(fx, 'ripple-peak');
+    const c = FX.pickColors(fx, e, null);
+    const r = W.compileEffect({ fxId: 148, palId: null, col: c.col, peak: c.peak, sx: 128, ix: 128, flash: true }, ctx);
+    const b = r.bodies[0];
+    assert.deepStrictEqual(W.checkState(b, cat.wall), []);
+    assert.strictEqual(b.seg.length, 32);
+    live.segments.forEach((s) => { const g = b.seg[s.id]; assert.ok(g.start === s.start && g.stop === s.stop && g.fx === 148 && g.col.length === 3 && g.col[0].length === 3); });
+    for (let i = 3; i < 32; i++) assert.deepStrictEqual(b.seg[i], { id: i, stop: 0 });
+    assert.ok(r.budget.ma <= cat.wall.power.budgetMa + 1, 'ma ' + r.budget.ma);
+    assert.ok(r.budget.flash < 1, 'a flash effect is capped to the flash budget: ' + JSON.stringify(r.budget));
+    const g = FX.byId(fx, 'gravimeter');
+    const gc = FX.pickColors(fx, g, 'ember-ash');
+    const r2 = W.compileEffect({ fxId: 132, palId: 3, col: gc.col, peak: gc.peak, sx: 128, ix: 128, flash: false }, ctx);
+    assert.ok(r2.budget.scale < 1 && r2.budget.ma <= cat.wall.power.budgetMa + 1, 'a bright wall is scaled into the budget: ' + JSON.stringify(r2.budget));
+    assert.strictEqual(r2.bodies[0].seg[0].pal, 3);
+    Object.keys(b.seg[0]).forEach((k) => assert.ok(W.SEG_KEYS.indexOf(k) >= 0, 'key ' + k));
+    const dim = W.compileEffect({ fxId: 148, palId: null, col: c.col, peak: c.peak, sx: 128, ix: 128, flash: true }, Object.assign({}, ctx, { briPct: 50 })).bodies[0];
+    assert.strictEqual(dim.bri, 128);
+  });
+
+  await check('fx: names resolved on the board, a snapshot first, safe bodies, color and palette by name', async () => {
+    wall.reset();
+    const c = mk(wall);
+    const r = await c.fx('gravimeter', {});
+    assert.strictEqual(r.ok, true);
+    assert.strictEqual(r.result, 'ok');
+    const paths = wall.calls.map((x) => x.method + ' ' + x.path);
+    assert.ok(paths.indexOf('GET /json/state') >= 0 && paths.indexOf('GET /json/state') < paths.findIndex((x) => /^POST/.test(x)), 'snapshot before the first change');
+    assert.ok(paths.indexOf('GET /json/effects') >= 0 && paths.indexOf('GET /json/palettes') >= 0);
+    const ps = bodies(wall);
+    assert.strictEqual(ps.length, 1);
+    assert.deepStrictEqual(W.checkState(ps[0], cat.wall), []);
+    const names = await (await fetch(wall.url + '/json/effects')).json();
+    const pals = await (await fetch(wall.url + '/json/palettes')).json();
+    assert.strictEqual(names[ps[0].seg[0].fx], 'Gravimeter');
+    assert.strictEqual(pals[ps[0].seg[0].pal], '* Colors 1&2');
+    assert.strictEqual(ps[0].bri, 128);
+    assert.ok(r.budget.ma > 0 && r.budget.ma <= cat.wall.power.budgetMa + 1);
+    await c.close();
+  });
+
+  await check('fx: moves with the board (an effect number that changed is found by name)', async () => {
+    wall.reset();
+    wall.effects((n) => { const i = n.indexOf('Candle'); n[i] = 'FX moved'; n[170] = 'Candle'; return n; });
+    const c = mk(wall);
+    await c.fx('candle', {});
+    assert.strictEqual(bodies(wall)[0].seg[0].fx, 170);
+    wall.reset();
+    await c.close();
+  });
+
+  await check('fx: now shows it (wall fx:<id>, name), the TV still sees no mood, and a restart keeps it', async () => {
+    wall.reset();
+    const dir = tmpDir();
+    const c = mk(wall, dir);
+    await c.fx('ripple-peak', {});
+    const n = c.nowFlat();
+    assert.strictEqual(n.wall, 'fx:ripple-peak');
+    assert.strictEqual(n.fx, 'ripple-peak');
+    assert.strictEqual(n.name, 'Ripple Peak');
+    assert.strictEqual(n.id, 'off');
+    assert.strictEqual(n.on, false);
+    assert.strictEqual(c.resource().now.wall, 'fx:ripple-peak');
+    assert.strictEqual(c.status().fx.on, 'ripple-peak');
+    assert.strictEqual(c.status().fx.items.length, 20);
+    assert.strictEqual(c.status().fx.colorSets.length, 7);
+    await c.close();
+    const c2 = mk(wall, dir);
+    assert.strictEqual(c2.nowFlat().wall, 'fx:ripple-peak', 'kept across a restart');
+    await c2.close();
+  });
+
+  await check('fx: a color set, speed, strength and brightness change the effect on now and keep the rest', async () => {
+    wall.reset();
+    const c = mk(wall);
+    await c.fx('ripple-peak', { bri: 70 });
+    await c.fx(null, { colors: 'forest' });
+    let b = bodies(wall).slice(-1)[0];
+    assert.strictEqual(b.bri, Math.round(255 * 0.7));
+    assert.deepStrictEqual(b.seg[0].col[0], C.hexToRgb('#2f9e55'));
+    await c.fx(null, { speed: 200, strength: 60 });
+    b = bodies(wall).slice(-1)[0];
+    assert.ok(b.seg[0].sx === 200 && b.seg[0].ix === 60 && b.seg[0].col[0][1] === 0x9e);
+    await c.bri(30, null, {});
+    b = bodies(wall).slice(-1)[0];
+    assert.ok(b.bri === Math.round(255 * 0.3) && b.seg[0].sx === 200, 'a brightness is the effect\'s while no mood is on');
+    assert.strictEqual(c.nowFlat().wall, 'fx:ripple-peak');
+    await c.close();
+  });
+
+  await check('fx: refused with a plain reason, nothing sent', async () => {
+    wall.reset();
+    const c = mk(wall);
+    await expectFail(c.fx('no-such', {}), 400, 'no wall effect');
+    await expectFail(c.fx('pacifica', { colors: 'forest' }), 400, 'own colors');
+    await expectFail(c.fx('ripple-peak', { colors: 'nope' }), 400, 'color set');
+    await expectFail(c.fx('ripple-peak', { bri: 5 }), 400, '10 to 100');
+    await expectFail(c.fx('ripple-peak', { speed: 300 }), 400, '0 to 255');
+    await expectFail(c.fx('lake-1', { colors: 'forest' }), 400, 'only a brightness');
+    await expectFail(c.fx(null, { colors: 'forest' }), 409, 'no wall effect is on');
+    assert.strictEqual(wall.calls.length, 0);
+    await c.close();
+  });
+
+  await check('fx: the board lacks the effect or the preset, or has no microphone: refused, nothing changed', async () => {
+    wall.reset();
+    wall.effects((n) => n.map((x) => (x === 'Aurora' ? 'Something else' : x)));
+    const c = mk(wall);
+    await expectFail(c.fx('aurora', {}), 409, 'no effect called Aurora');
+    assert.strictEqual(wall.posts().length, 0);
+    assert.strictEqual((c.nowFlat().fx || ''), '');
+    await c.close();
+    wall.reset();
+    const noMic = mk(wall, tmpDir({ v: 1, probe: { at: 1, mic: false } }));
+    await expectFail(noMic.fx('gravimeter', {}), 409, 'no microphone');
+    await noMic.fx('candle', {});
+    assert.strictEqual(noMic.nowFlat().fx, 'candle', 'a calm effect needs none');
+    await noMic.close();
+  });
+
+  await check('fx: the board does not answer: 502, the wall unchanged, no effect remembered', async () => {
+    wall.reset();
+    wall.mode('down');
+    const c = mk(wall, undefined, { timeoutMs: 300 });
+    await expectFail(c.fx('candle', {}), 502);
+    assert.strictEqual((c.nowFlat().fx || ''), '');
+    wall.reset();
+    await c.close();
+  });
+
+  await check('fx: a saved preset is only selected by name; capped to the power budget; never written', async () => {
+    wall.reset();
+    const c = mk(wall);
+    const cap = W.presetCap({ catalog: cat.catalog, wall: cat.wall });
+    await c.fx('lake-1', {});
+    let ps = bodies(wall);
+    assert.deepStrictEqual(ps[0], { on: true, ps: 5 }, 'by name on the board: Lake 1 is preset 5');
+    assert.strictEqual(ps.length, 1, 'its own brightness is inside the budget: kept');
+    wall.reset();
+    await c.fx('deep-sea-shimmer', {});
+    ps = bodies(wall);
+    assert.strictEqual(ps[0].ps, 4);
+    assert.ok(ps.length === 2 && ps[1].bri === cap, 'bri 200 is over the budget, capped to ' + cap + ': ' + JSON.stringify(ps));
+    wall.reset();
+    await c.fx('lake-2', { bri: 80 });
+    ps = bodies(wall);
+    assert.strictEqual(ps[ps.length - 1].bri, Math.min(Math.round(255 * 0.8), cap));
+    assert.strictEqual(c.nowFlat().wall, 'fx:lake-2');
+    assert.strictEqual(c.nowFlat().name, 'Lake 2');
+    wall.calls.forEach((x) => assert.ok(x.method === 'GET' || x.path === '/json/state', 'only reads and /json/state: ' + x.method + ' ' + x.path));
+    await c.close();
+  });
+
+  await check('fx: a saved preset the board does not have is refused', async () => {
+    wall.reset();
+    const c = mk(wall);
+    const rename = fx.presets[2].preset;
+    // The pretend board has them all; ask for one by an id whose name is not on it.
+    const real = FX.byId;
+    assert.ok(rename === 'Lake 1');
+    const ctrl = ctl.createController({ env: { WLED_URL: wall.url }, dataDir: tmpDir(), presetSettleMs: 0, presetPollMs: 5,
+      request: (m, u, b, t) => ctl.request(m, u, b, t).then((r) => (/presets\.json$/.test(u) ? { status: 200, json: { 0: {}, 4: { n: 'Other' } } } : r)) });
+    await expectFail(ctrl.fx('lake-1', {}), 409, 'no saved preset called Lake 1');
+    assert.ok(real);
+    await c.close();
+    await ctrl.close();
+  });
+
+  await check('Mood off puts the wall back from the snapshot; a mood, Wall off or Wall sections end the effect', async () => {
+    wall.reset();
+    const c = mk(wall);
+    await c.fx('candle', {});
+    const o = await c.off({});
+    assert.strictEqual(o.result, 'ok');
+    assert.strictEqual((c.nowFlat().fx || ''), '');
+    assert.strictEqual(c.nowFlat().wall, '');
+    const last = bodies(wall).slice(-2);
+    assert.deepStrictEqual(last[0], { on: true, ps: 2 }, 'the snapshot was the live preset 2');
+    assert.strictEqual(wall.state().ps, 2);
+    await c.fx('candle', {});
+    await c.set('warm-glow', { pair: false });
+    assert.strictEqual((c.nowFlat().fx || ''), '');
+    assert.strictEqual(c.nowFlat().id, 'warm-glow');
+    await c.fx('candle', {});
+    await c.base('off', {});
+    assert.strictEqual(c.nowFlat().wall, 'off');
+    assert.strictEqual((c.nowFlat().fx || ''), '');
+    await c.fx('candle', {});
+    await c.base('sections', {});
+    assert.strictEqual(c.nowFlat().wall, 'sections');
+    await c.close();
+  });
+
+  await check('an effect after a mood takes no new snapshot, and Mood off still returns to the first one', async () => {
+    wall.reset();
+    const c = mk(wall);
+    await c.set('warm-glow', { pair: false });
+    const reads = wall.calls.filter((x) => x.method === 'GET' && x.path === '/json/state').length;
+    await c.fx('aurora', {});
+    assert.strictEqual(wall.calls.filter((x) => x.method === 'GET' && x.path === '/json/state').length, reads);
+    await c.off({});
+    assert.strictEqual(wall.state().ps, 2);
+    await c.close();
+  });
+
+  await check('dry run: sends nothing; plans the read, the bodies once names are known (a probe)', async () => {
+    wall.reset();
+    const c = mk(wall);
+    const r = await c.fx('candle', { dry: true });
+    assert.strictEqual(wall.calls.length, 0);
+    assert.ok(r.dry && r.plan.resolved === false && r.plan.reads.some((x) => x.path === '/json/effects'));
+    await c.probe({});
+    const n = wall.calls.length;
+    const r2 = await c.fx('candle', { dry: true });
+    assert.strictEqual(wall.calls.length, n, 'a dry run reads nothing either');
+    assert.strictEqual(r2.plan.resolved, true);
+    assert.strictEqual(r2.plan.wled.length, 1);
+    assert.deepStrictEqual(r2.plan.checks, []);
+    const p = await c.fx('lake-1', { dry: true });
+    assert.ok(p.plan.cap && p.plan.reads.some((x) => x.path === '/presets.json'));
+    assert.strictEqual((c.nowFlat().fx || ''), '');
+    await c.close();
+  });
+
+  await check('doors: HA command {fx}, {colors}, POST /moods/fx, and the lamp and bars are left alone', async () => {
+    wall.reset();
+    const changes = [];
+    const lights = { settings: () => ({ on: false, look: '' }), change: (x) => changes.push(x), lookById: () => null };
+    const c = mk(wall, undefined, { lights });
+    let a = await c.command({ fx: 'candle', bri: 60 });
+    assert.strictEqual(a.status, 200);
+    assert.strictEqual(a.body.fx.id, 'candle');
+    a = await c.command({ colors: 'ember-ash' });
+    assert.strictEqual(a.status, 200);
+    a = await c.command({ fx: 'candle', id: 'warm-glow' });
+    assert.strictEqual(a.status, 400);
+    a = await c.http('POST', '/moods/fx', { id: 'aurora', speed: 10 });
+    assert.strictEqual(a.status, 200);
+    assert.strictEqual(a.body.now.wall, 'fx:aurora');
+    a = await c.http('POST', '/moods/fx', { id: 'nope' });
+    assert.strictEqual(a.status, 400);
+    assert.deepStrictEqual(changes, [], 'no lamp and bars pairing');
+    assert.ok(c.effects().items.length === 20);
+    await c.close();
+  });
+
+  await check('hubctl and the mailbox: the fx lines, the command and its arguments', () => {
+    assert.strictEqual(typeof hubctl.moodsFxText, 'function');
+    assert.ok(mailbox.COMMANDS['moods.fx'], 'moods.fx');
+    assert.deepStrictEqual(Object.keys(mailbox.COMMANDS['moods.fx'].args).sort(), ['bri', 'colors', 'dry', 'id', 'speed', 'strength']);
+  });
+
+  await wall.close();
+  dirs.forEach((d) => { try { fs.rmSync(d, { recursive: true, force: true }); } catch (e) { /* gone */ } });
+  console.log(passed + ' passed, ' + failed + ' failed');
+  process.exit(failed ? 1 : 0);
+}
+
+main().catch((e) => { console.error(e); process.exit(1); });

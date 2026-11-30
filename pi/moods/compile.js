@@ -345,6 +345,8 @@ function paletteMax(name, catalog) {
 
 // The brightest a segment's bulbs can be, as r+g+b (0..765).
 function segMaxSum(seg, ctx) {
+  // A board effect (compileEffect) states its own peak: the brightest r+g+b it draws.
+  if (typeof seg._peak === 'number') return seg._peak;
   let m = 0;
   (Array.isArray(seg.col) ? seg.col : []).forEach((c) => {
     if (Array.isArray(c)) m = Math.max(m, (c[0] || 0) + (c[1] || 0) + (c[2] || 0));
@@ -419,7 +421,7 @@ function budgetMa(body, ctx) {
 // brightness Bref (255 for every mood a person can dim, so dimming only changes bri).
 function fitBudget(segs, ctx, Bref) {
   const pw = ctx.wall.power;
-  const flashOf = (s) => { const k = s._fx; const f = k && C.fxByKey(ctx.catalog, k); return !!(f && f.flash); };
+  const flashOf = (s) => { if (s._flash === true) return true; const k = s._fx; const f = k && C.fxByKey(ctx.catalog, k); return !!(f && f.flash); };
   const flash = segs.filter(flashOf);
   const flashMa = flash.reduce((t, s) => t + segMa(s, Bref, ctx), 0);
   let flashScale = 1;
@@ -540,6 +542,43 @@ function compileWled(mood, ctx) {
   return { bodies: [body], budget, approx: tags, uses };
 }
 
+// ---------- compileEffect: a board effect on the live segments ----------
+
+/*
+ * A WLED effect picked by name (pi/moods/effects.json), played on the wall's
+ * three live segments (guitar, drums, mic) like any other mood: the same
+ * power budget, flash cap and checkState. Pure.
+ *   pick = { fxId, palId (number or null), col: [hex, ...] (up to 3),
+ *            sx, ix, peak (brightest r+g+b the effect draws), flash }
+ *   ctx  = { wall, catalog, briPct, ledMa }
+ * Every segment id the live segments do not use is deleted (stop 0), so no
+ * mood's leftovers stay lit. -> { bodies, budget: { ma, scale, flash? } }
+ */
+function compileEffect(pick, ctx) {
+  needCtx(ctx);
+  const pct = clamp(Math.round(typeof ctx.briPct === 'number' && isFinite(ctx.briPct) ? ctx.briPct : 50), 1, 100);
+  const B = masterOf(pct);
+  const segs = ctx.wall.live.segments.map((s) => {
+    const o = { id: s.id, start: s.start, stop: s.stop, on: true, bri: 255, fx: pick.fxId, sx: pick.sx, ix: pick.ix, _peak: pick.peak };
+    if (Number.isInteger(pick.palId)) o.pal = pick.palId;
+    else o.pal = 0;
+    if (pick.col && pick.col.length) o.col = pick.col.slice(0, 3).map((h) => rgb(h));
+    if (pick.flash) o._flash = true;
+    return o;
+  });
+  const fit = fitBudget(segs, ctx, 255);
+  const byId = {};
+  segs.forEach((s) => { delete s._flash; delete s._fx; byId[s.id] = s; });
+  const body = { on: true, bri: B, transition: TRANSITION, seg: [] };
+  // The ma estimate needs _peak: keep it while counting, then drop it.
+  const ma = Math.round(budgetMa({ on: true, bri: B, seg: segs }, ctx));
+  segs.forEach((s) => { delete s._peak; });
+  for (let id = 0; id <= MAX_ID; id++) body.seg.push(byId[id] || { id, stop: 0 });
+  const budget = { ma, scale: fit.scale };
+  if (fit.flash < 1) budget.flash = fit.flash;
+  return { bodies: [body], budget, approx: [], uses: { fx: [], pal: [] } };
+}
+
 // ---------- checkState ----------
 
 function checkState(body, wall) {
@@ -553,7 +592,7 @@ function checkState(body, wall) {
   if (body.on !== undefined && typeof body.on !== 'boolean') p('on must be true or false');
   ['bri', 'transition', 'tt'].forEach((k) => { if (body[k] !== undefined && !isByte(body[k])) p(k + ' must be 0 to 255'); });
   if (body.ps !== undefined) {
-    if (!Number.isInteger(body.ps) || (live.protectedPresets || []).indexOf(body.ps) < 0) p('ps may only select one of the live presets');
+    if (!Number.isInteger(body.ps) || (live.protectedPresets || []).concat(live.selectPresets || []).indexOf(body.ps) < 0) p('ps may only select one of the live presets');
     if (body.seg !== undefined) p('ps may not be sent with seg');
   }
   if (body.seg !== undefined) {
@@ -678,7 +717,7 @@ function eventBodies(mood, name, ctx, rng) {
 }
 
 module.exports = {
-  compileWled, checkState, budgetMa, restoreBodies, eventBodies,
+  compileWled, compileEffect, checkState, budgetMa, restoreBodies, eventBodies,
   // shared with render.js and preview.js, and for tests
   pickDesign, sideColours, blendedSide, sidesOk, isPerSide, designCol1, designCol2, vaseColour,
   nightOf, briPctOf, masterOf, resolveFx, resolvePal, presetMa, presetCap, segMa, blend, hex, mix,

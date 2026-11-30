@@ -30,7 +30,10 @@ const dashB = ha.dashboardYaml(catalog, { stage: 'b' });
 const pkg = ha.packageYaml(catalog, {});
 const sh = ha.testScript(catalog);
 const yamls = { 'dashboard a': dashA, 'dashboard b': dashB, package: pkg };
-const all = Object.assign({ 'test script': sh }, yamls);
+const fxLoaded = require('../pi/moods/effects.js').load();
+const effects = fxLoaded.data;
+const dashFx = ha.effectsDashboardYaml(effects);
+const all = Object.assign({ 'test script': sh, 'effects dashboard': dashFx }, yamls);
 
 const exposed = catalog.moods.filter((m) => !m.hidden && m.ha && m.ha.expose === true);
 const hidden = catalog.moods.filter((m) => m.hidden || !m.ha || m.ha.expose !== true);
@@ -96,6 +99,32 @@ hidden.forEach((m) => {
 });
 check(sh.split('MOODS="')[1].split('"')[0].trim().split(/\s+/).length === exposed.length, 'test script: exactly the exposed moods');
 
+// The Wall effects dashboard: every effect and saved preset once, grouped, plus colors and brightness.
+check(fxLoaded.problems.length === 0 && effects.effects.length === 16 && effects.presets.length === 4, 'effects: 16 effects and 4 saved presets load');
+effects.effects.concat(effects.presets).forEach((x) => {
+  check(count(dashFx, 'data: {"fx":"' + x.id + '"}') === 1, 'effects dashboard: ' + x.id + ' once');
+  check(dashFx.indexOf('name: ' + JSON.stringify(x.name)) >= 0 && dashFx.indexOf('icon: ' + x.icon) >= 0, 'effects dashboard: name and icon of ' + x.id);
+});
+effects.colorSets.forEach((c) => check(count(dashFx, 'data: {"colors":"' + c.id + '"}') === (c.pick ? 1 : 0), 'effects dashboard: color set ' + c.id + (c.pick ? ' once' : ' left to its effect')));
+ha.BRIGHTNESS.forEach((b) => check(count(dashFx, 'data: {"bri":' + b + '}') === 1, 'effects dashboard: brightness ' + b));
+check(count(dashFx, 'data: {"id":"off"}') === 1 && count(dashFx, 'data: {"wall":"off"}') === 1, 'effects dashboard: Mood off and Wall off once');
+check(dashFx.indexOf('heading: "Reacts to sound"') < dashFx.indexOf('heading: "Calm"') && dashFx.indexOf('heading: "Calm"') < dashFx.indexOf('heading: "Saved on the board"'), 'effects dashboard: sound, calm, saved on the board');
+check(dashFx.indexOf('data: {"fx":"gravimeter"}') > dashFx.indexOf('heading: "Reacts to sound"') && dashFx.indexOf('data: {"fx":"gravimeter"}') < dashFx.indexOf('heading: "Calm"'), 'effects dashboard: a sound effect under its heading');
+check(dashFx.indexOf('data: {"fx":"candle"}') > dashFx.indexOf('heading: "Calm"') && dashFx.indexOf('data: {"fx":"lake-1"}') > dashFx.indexOf('heading: "Saved on the board"'), 'effects dashboard: calm and saved ones under theirs');
+check(count(dashFx, '- type: button') === 16 + 4 + 4 + 5 + 2, 'effects dashboard: 31 buttons');
+check((dashFx.match(/perform_action: \S+/g) || []).every((a) => a === 'perform_action: rest_command.hub_command'), 'effects dashboard: only rest_command.hub_command');
+check(dashFx.indexOf('!secret') < 0 && dashFx.indexOf('HUB_BASE') < 0 && /title: "Wall effects"/.test(dashFx) && /path: wall-effects/.test(dashFx), 'effects dashboard: no secret, its own title and path');
+check(/\('fx-' ~ value_json\.fx/.test(pkg), 'package: the sensor says fx-<id> while a wall effect plays');
+{
+  let prev = 0;
+  dashFx.split('\n').forEach((l, i) => {
+    if (!l.trim() || /^\s*#/.test(l)) return;
+    const ind = l.match(/^ */)[0].length;
+    check(ind % 2 === 0 && ind <= prev + 2 && !/\s$/.test(l) && l.indexOf('\t') < 0, 'effects dashboard line ' + (i + 1) + ': plain 2-space YAML');
+    prev = /^\s*- /.test(l) ? ind + 2 : ind;
+  });
+}
+
 // Ids unique and wall_mood_*.
 const ids = [];
 (pkg.match(/^\s+unique_id: (\S+)$/gm) || []).forEach((l) => ids.push(l.trim().split(' ')[1]));
@@ -108,7 +137,7 @@ ids.forEach((id) => check(/^wall_mood(_[a-z0-9_]+)?$/.test(id), 'id ' + id + ' i
 check(!/scene\.mood_|\bmood_[a-z]/.test(pkg.replace(/wall_mood_/g, '')), 'package: clear of the existing mood_* ids');
 check(/name: "Wall mood"/.test(pkg) && /unique_id: wall_mood_select/.test(pkg), 'package: select "Wall mood"');
 check(/resource: HUB_BASE\/api\/moods\/now/.test(pkg) && /scan_interval: 10\n/.test(pkg), 'package: sensor from /api/moods/now every 10 s');
-check(/json_attributes: \[name, bri, path, stale, sound\]/.test(pkg), 'package: sensor attributes');
+check(/json_attributes: \[name, bri, path, stale, sound, fx\]/.test(pkg), 'package: sensor attributes');
 check(/entity_id: "script\.wall_mood_\{\{ ids\[option\] \}\}"/.test(pkg), 'package: select_option runs the script');
 
 // Formatting: no tabs, 2-space indentation, children at most one level deeper.
@@ -168,7 +197,7 @@ check(r.status === 0, 'cli: all files');
 check(fs.readFileSync(path.join(tmp, 'all', 'moods-dashboard.yaml'), 'utf8') === dashA, 'cli: dashboard is stage a');
 check((fs.statSync(path.join(tmp, 'all', 'moods-test.sh')).mode & 0o111) !== 0, 'cli: test script executable');
 r = run(['--out', path.join(tmp, 'a'), '--stage', 'a']);
-check(r.status === 0 && fs.readdirSync(path.join(tmp, 'a')).sort().join() === 'moods-dashboard.yaml,moods-test.sh', 'cli: stage a files');
+check(r.status === 0 && fs.readdirSync(path.join(tmp, 'a')).sort().join() === 'effects-dashboard.yaml,moods-dashboard.yaml,moods-test.sh', 'cli: stage a files');
 r = run(['--out', path.join(tmp, 'b'), '--stage', 'b']);
 check(r.status === 0 && fs.readdirSync(path.join(tmp, 'b')).sort().join() === 'moods-dashboard-b.yaml,moods-package.yaml', 'cli: stage b files');
 check(run(['--stage', 'c', '--out', tmp]).status === 2 && run([]).status === 2, 'cli: refuses bad arguments');

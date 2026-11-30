@@ -9,6 +9,8 @@
  *                         deletes one); answers { success: true }
  *   GET  /json/effects    effect names (index = id), from pi/moods/moods.json's fx table
  *   GET  /json/palettes   palette names, the same way
+ *   GET  /presets.json    the saved presets: 1 Warm amber test, 2 Slow forest, 3 Wall sections, 4 Deep sea shimmer,
+ *                         5 Lake 1, 6 Lake 2 (presets 4 and 5 and 6 bring bri 200, 90, 90 with them)
  *   GET  /json/info       { ver, leds: { count, maxpwr, maxseg, pwr }, ... }
  *   GET  /json/cfg        { hw: { led: { maxpwr, ledma } }, light: { gc: { bri, col, val } }, if: { live: { en } } }
  *
@@ -42,12 +44,20 @@ const path = require('path');
 const fs = require('fs');
 
 const CATALOG = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'pi', 'moods', 'moods.json'), 'utf8'));
+const BOARD_FX = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'pi', 'moods', 'effects.json'), 'utf8')).effects;
+const PRESETS = { 0: {}, 1: { n: 'Warm amber test' }, 2: { n: 'Slow forest' }, 3: { n: 'Wall sections' }, 4: { n: 'Deep sea shimmer' }, 5: { n: 'Lake 1' }, 6: { n: 'Lake 2' } };
+const PRESET_BRI = { 4: 200, 5: 90, 6: 90 };
 const LIVE = [{ id: 0, start: 0, stop: 50 }, { id: 1, start: 50, stop: 112 }, { id: 2, start: 112, stop: 162 }];
 
 function names(table, count, prefix) {
   const out = [];
   for (let i = 0; i < count; i++) out.push(prefix + ' ' + i);
   Object.keys(table).forEach((k) => { out[table[k].id] = table[k].name; });
+  if (table === CATALOG.fx) {
+    // The wall effects the hub may play (pi/moods/effects.json) that the moods do not use.
+    let at = 150;
+    BOARD_FX.forEach((e) => { if (out.indexOf(e.fx) < 0) { while (!/^FX \d+$/.test(out[at])) at += 1; out[at] = e.fx; } });
+  }
   return out;
 }
 
@@ -86,6 +96,10 @@ function start(opts) {
       b = Object.assign({}, b);
       delete b.on;
       delete b.ps;
+    } else if (Number.isInteger(b.ps) && b.ps >= 4 && b.ps <= 6) {
+      state = liveState();
+      state.bri = PRESET_BRI[b.ps];
+      state.ps = b.ps;
     } else if (Number.isInteger(b.ps) && (b.ps >= 1 && b.ps <= 3)) {
       const keepBri = state.bri;
       state = liveState();
@@ -131,6 +145,7 @@ function start(opts) {
       if (req.method !== 'GET') return send(res, 405, { error: 'method' });
       if (p === '/json/state') return send(res, 200, state);
       if (p === '/json/effects') return send(res, 200, effects);
+      if (p === '/presets.json') return send(res, 200, PRESETS);
       if (p === '/json/palettes') return send(res, 200, palettes);
       if (p === '/json/info') return send(res, 200, { ver: '16.0.1', name: 'Pretend wall', leds: { count: 164, maxpwr: 1000, maxseg: 32, pwr: 420, fps: 42 }, live: false });
       if (p === '/json/cfg') {

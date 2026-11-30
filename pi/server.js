@@ -142,6 +142,7 @@
  *   GET  /api/moods/now  flat, for Home Assistant: { ok, id, name, wall, on, bri, path, stale, night, pair, since }
  *   GET  /api/moods/sound  for the mood sound player on the Pi host (moods/sound-player.js): what to play
  *   POST /api/moods/sound  { on, id? }: sound on or off for the mood on now; /api/moods/sound/report { state }
+ *   POST /api/moods/fx   a wall effect or a saved preset of the board (moods/effects.json): { id?, colors?, bri?, speed?, strength?, dry? }
  *   POST /api/moods/set|off|look|bri|night|event|probe|tune|wall   see pi/moods/controller.js;
  *                        POST /api/command { type: "mood" } is handled here, never sent to screens
  *   GET  /api/lights     music lights: settings, palettes, what the engine does (lights/store.js)
@@ -2041,6 +2042,7 @@ function start(options) {
     '/api/moods/sound': ['GET', 'POST'],
     '/api/moods/sound/report': ['POST'],
     '/api/moods/set': ['POST'],
+    '/api/moods/fx': ['POST'],
     '/api/moods/off': ['POST'],
     '/api/moods/look': ['POST'],
     '/api/moods/bri': ['POST'],

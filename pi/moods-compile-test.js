@@ -189,7 +189,8 @@ check('checkState rejects bad bodies', () => {
     const errs = edit(x[1]);
     assert.ok(errs.length && errs.some((e) => x[2].test(e)), x[0] + ': ' + JSON.stringify(errs));
   });
-  assert.ok(W.checkState({ ps: 5 }, wall).length, 'ps 5 is not a live preset');
+  assert.ok(W.checkState({ ps: 7 }, wall).length, 'ps 7 is not a live preset');
+  assert.deepStrictEqual(W.checkState({ ps: 5 }, wall), [], 'ps 5 is one the board may select (live.selectPresets)');
   assert.ok(W.checkState({ ps: 2, psave: 2 }, wall).length);
   assert.ok(W.checkState('x', wall).length);
   assert.deepStrictEqual(W.checkState({ on: true, ps: 2 }, wall), []);
