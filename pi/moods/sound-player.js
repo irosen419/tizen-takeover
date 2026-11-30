@@ -11,7 +11,10 @@
  * play (GET /api/moods/sound) and tells it what it does (POST
  * /api/moods/sound/report). It never touches the audio services.
  *
- *   loop   played again and again with pw-play while the mood is on
+ *   loop   played again and again while the mood is on, with no gap: one
+ *          long-running pw-play is fed raw sound whose end fades into its
+ *          start (ffmpeg decodes the file once per start). Without ffmpeg it
+ *          falls back to one pw-play per pass, with a short gap
  *   once   played one time (a song); the mood's lights stay on after it
  *   hits   short sounds over the loop: one for each of the mood's own events
  *          (Rainforest storm's thunder: the bulbs dim, the thunder follows),
@@ -63,6 +66,7 @@ const isObj = (o) => !!o && typeof o === 'object' && !Array.isArray(o);
  *   o.report(state)    -> Promise (POST /api/moods/sound/report)
  *   o.files            { have(name) -> bool, fetch(prefix, name) -> Promise<'ok' | 'missing'> , path(name) }
  *   o.play(file, vol)  -> { stop(), onExit(fn) }  (pw-play)
+ *   o.playLoop(file, vol) -> the same, for a gapless loop (default: o.play)
  *   o.speaker()        -> Promise<'ok' | 'none' | 'unknown'>
  *   o.now(), o.timers { setTimeout, clearTimeout }, o.rng(), o.log(line)
  * tick() does one round (the unit calls it once a second); stopAll() at exit.
@@ -111,7 +115,7 @@ function createPlayer(o) {
 
   function startLoop(snd, g) {
     const started = now();
-    const p = o.play(o.files.path(snd.loop.file), snd.loop.volume);
+    const p = (o.playLoop || o.play)(o.files.path(snd.loop.file), snd.loop.volume);
     loopProc = p;
     p.onExit(() => {
       if (g !== gen || loopProc !== p) return;
@@ -330,6 +334,103 @@ function fileStore(dir, s3) {
   };
 }
 
+const LOOP_RATE = 48000;
+const LOOP_FRAME = 4;          // 16-bit stereo
+const LOOP_FADE_S = 3;         // the end fades into the start over this long
+const LOOP_CHUNK = 64 * 1024;
+
+/*
+ * Makes raw 16-bit stereo sound loop with no seam: the first `fade` frames
+ * are blended with the last `fade` frames, and the last `fade` frames are
+ * dropped. The end of the result then runs straight into its start.
+ * Returns the input unchanged when it is too short to fade.
+ */
+function crossfade(pcm, fadeFrames) {
+  const frames = Math.floor(pcm.length / LOOP_FRAME);
+  const f = Math.min(fadeFrames, Math.floor(frames / 3));
+  if (f < 1) return pcm.subarray(0, frames * LOOP_FRAME);
+  const outFrames = frames - f;
+  const out = Buffer.alloc(outFrames * LOOP_FRAME);
+  pcm.copy(out, 0, 0, outFrames * LOOP_FRAME);
+  for (let i = 0; i < f; i++) {
+    const up = (i + 0.5) / f;       // the start comes in
+    const down = 1 - up;            // the tail goes out
+    for (let c = 0; c < 2; c++) {
+      const a = i * LOOP_FRAME + c * 2;
+      const b = (outFrames + i) * LOOP_FRAME + c * 2;
+      const v = Math.round(pcm.readInt16LE(a) * up + pcm.readInt16LE(b) * down);
+      out.writeInt16LE(Math.max(-32768, Math.min(32767, v)), a);
+    }
+  }
+  return out;
+}
+
+// ffmpeg turns the file into raw sound in memory (about 40 MB for 3.5 minutes).
+function decodePcm(file, onProc) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let proc;
+    try {
+      proc = childProcess.spawn('ffmpeg', ['-v', 'error', '-nostdin', '-i', file, '-f', 's16le', '-acodec', 'pcm_s16le', '-ar', String(LOOP_RATE), '-ac', '2', '-'], { stdio: ['ignore', 'pipe', 'ignore'] });
+    } catch (e) { reject(e); return; }
+    onProc(proc);
+    proc.stdout.on('data', (c) => chunks.push(c));
+    proc.on('error', reject);
+    proc.on('close', (code) => {
+      const buf = Buffer.concat(chunks);
+      if (code === 0 && buf.length >= LOOP_FRAME * LOOP_RATE) resolve(buf); else reject(new Error('decode failed'));
+    });
+  });
+}
+
+// A loop with no gap: one pw-play reads raw sound from a pipe and is fed the
+// same crossfaded loop for as long as it runs. Same handle as pwPlay's.
+function pwLoop(log, fallback) {
+  let said = false;
+  return function playLoop(file, volume) {
+    let exitFn = () => {};
+    let ended = false;
+    let stopped = false;
+    let dec = null;
+    let player = null;
+    let inner = null;      // the plain pw-play used when ffmpeg is not usable
+    const end = () => { if (!ended) { ended = true; exitFn(); } };
+    const useFallback = (why) => {
+      if (stopped || inner) return;
+      if (!said) { said = true; log('mood sounds: no gapless loop (' + why + '), using plain playback'); }
+      inner = fallback(file, volume);
+      inner.onExit(end);
+    };
+    decodePcm(file, (p) => { dec = p; }).then((pcm) => {
+      if (stopped) return;
+      const loop = crossfade(pcm, LOOP_FADE_S * LOOP_RATE);
+      try {
+        player = childProcess.spawn('pw-play', ['--raw', '--rate', String(LOOP_RATE), '--channels', '2', '--format', 's16', '--volume', String(volume), '-'], { stdio: ['pipe', 'ignore', 'ignore'] });
+      } catch (e) { useFallback('cannot start pw-play'); return; }
+      player.on('error', () => { if (!said) { said = true; log('mood sounds: cannot start pw-play'); } end(); });
+      player.on('exit', end);
+      player.stdin.on('error', () => { /* pw-play ended */ });
+      let at = 0;
+      const pump = () => {
+        while (!stopped && !ended) {
+          const chunk = loop.subarray(at, Math.min(loop.length, at + LOOP_CHUNK));
+          at = (at + chunk.length) % loop.length;
+          if (!player.stdin.write(chunk)) { player.stdin.once('drain', pump); return; }
+        }
+      };
+      pump();
+    }, (e) => useFallback(e && e.code === 'ENOENT' ? 'ffmpeg not installed' : 'could not decode'));
+    return {
+      stop: () => {
+        stopped = true;
+        [dec, player].forEach((p) => { if (p) { try { p.kill('SIGTERM'); } catch (e) { /* gone */ } } });
+        if (inner) inner.stop();
+      },
+      onExit: (fn) => { exitFn = fn; }
+    };
+  };
+}
+
 function pwPlay(log) {
   let said = false;
   return function play(file, volume) {
@@ -390,11 +491,13 @@ function main(argv) {
   }
   if (!env.HUB_TOKEN) { log('mood sounds: no HUB_TOKEN in pi/.env, stopped'); process.exit(1); }
   if (!s3) log('mood sounds: the mailbox is not set up (' + mailboxProblem + '), only files already in the cache play');
+  const play = pwPlay(log);
   const player = createPlayer({
     ask: () => hubCall(env, 'GET', '/api/moods/sound'),
     report: (state) => hubCall(env, 'POST', '/api/moods/sound/report', { state }),
     files: fileStore(dir, s3),
-    play: pwPlay(log),
+    play,
+    playLoop: pwLoop(log, play),
     speaker: speakerCheck,
     log
   });
@@ -405,6 +508,6 @@ function main(argv) {
   process.on('SIGINT', quit);
 }
 
-module.exports = { createPlayer, parseEnv, fileStore, filesOf, SAFE_NAME };
+module.exports = { createPlayer, crossfade, pwLoop, parseEnv, fileStore, filesOf, SAFE_NAME };
 
 if (require.main === module) main(process.argv.slice(2));
