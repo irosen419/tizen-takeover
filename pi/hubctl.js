@@ -70,7 +70,8 @@
  *   ./hub moods list | set <id> [--bri 60] [--night 3] [--no-pair] [--sound] [--dry-run] | off |
  *          sound on|off (the mood on now: its sound on the Pi's speaker) |
  *          bri <pct> [--id <id>] | night <1-8> | event thunder [n] | probe |
- *          tune <id> [--cycle 40] [--spans 2] [--gamma off] [--clear] | wall set <file|-> | wall reset
+ *          tune <id> [--cycle 40] [--spans 2] [--gamma off] [--clear] | wall set <file|-> | wall reset |
+ *          fx [<id>] [--colors <set>] [--bri 40] [--speed 128] [--strength 128] [--dry-run] (the board's own effects)
  *   ./hub lights [status]            music lights: on or off, palette, dials, what the engine does
  *   ./hub lights on|off              switch music lights on or off
  *   ./hub lights chill|groove|party  both dials at once (low/low, medium/medium, high/high)
@@ -1357,7 +1358,7 @@ async function ambienceCommand(args) {
 const MOODS_UPDATE = 'This server does not know Moods yet (it needs an update): run git pull, then restart the hub (hubup).';
 const MOODS_USE = 'Use one of: moods, moods list, moods set <id> [--bri 60] [--night 3] [--no-pair] [--sound] [--dry-run], moods sound on|off, moods off, moods walloff, moods sections, ' +
   'moods bri <10-100> [--id <id>], moods night <1-8>, moods event thunder [1-6], moods probe, moods tune <id> [--cycle 40] [--spans 2] [--gamma off] [--clear], ' +
-  'moods wall set <file.json|->, moods wall reset. Run ./hub help for examples.';
+  'moods wall set <file.json|->, moods wall reset, moods fx [<id>]. Run ./hub help for examples.';
 
 function moodsPath(p) {
   return p === 'pi-drawn' ? 'Pi-drawn' : 'effects form';
@@ -1379,7 +1380,8 @@ function moodsLine(s) {
   const n = s.now;
   const count = plain((s.moods || []).length, 'mood');
   let line;
-  if (n.id === 'off' && n.wall === 'off') line = 'Moods: none on, the wall turned off (' + count + ').';
+  if (n.fx) line = 'Wall effect: ' + (n.name || n.fx) + ' at ' + n.bri + '%' + (n.stale ? ' (changed somewhere else since)' : '') + ' (' + count + ').';
+  else if (n.id === 'off' && n.wall === 'off') line = 'Moods: none on, the wall turned off (' + count + ').';
   else if (n.id === 'off' && n.wall === 'sections') line = 'Moods: none on, the wall shows Wall sections (' + count + ').';
   else if (n.id === 'off') line = 'Moods: off, the wall as it was (' + count + ').';
   else {
@@ -1405,6 +1407,23 @@ function moodsListLines(list) {
   const out = [plain(list.length, 'mood') + ' (id, name, group, brightness, tags):'];
   list.forEach((m) => out.push('  ' + m.id + '  ' + m.name + '  (' + [m.group, m.bri + '%'].concat(m.tags || []).concat(m.night ? ['night 1-8'] : []).concat(m.sound ? ['sound'] : []).join(', ') + ')'));
   return out;
+}
+
+// The wall effects (./hub moods fx and the mailbox's moods.fx): every effect and saved preset.
+function moodsFxLines(fx) {
+  const items = (fx && fx.items) || [];
+  const out = [plain(items.length, 'wall effect') + ' (id, name, kind; a bar marks the ones that listen to sound):'];
+  items.forEach((e) => out.push('  ' + e.id + '  ' + e.name + '  (' + [e.kind === 'preset' ? 'saved on the board' : e.group].concat(e.mic ? ['sound'] : []).join(', ') + ')'));
+  out.push('Color sets: ' + ((fx && fx.colorSets) || []).filter((c) => c.pick).map((c) => c.id).join(', ') + ' (--colors <id>; the saved presets and Pacifica keep their own).');
+  if (fx && fx.on) out.push('On now: ' + fx.on + (fx.colors ? ' in ' + fx.colors : '') + '.');
+  return out;
+}
+
+function moodsFxText(r, name) {
+  if (r.dry) return moodsDryText(r);
+  const n = name || (r.fx && r.fx.name) || 'The effect';
+  if (r.result === 'partial') return n + ' is only partly on (the wall stopped answering part way). Run the command again.';
+  return n + ' is on the wall (the lamp and bars are left alone).';
 }
 
 function moodsDryText(r) {
@@ -1513,7 +1532,7 @@ function moodsNum(v, flag, min, max, whole, word) {
 
 async function moodsCommand(args) {
   const sub = args[0];
-  const a = parseArgs(args.slice(1), ['bri', 'night', 'id', 'cycle', 'spans', 'gamma']);
+  const a = parseArgs(args.slice(1), ['bri', 'night', 'id', 'cycle', 'spans', 'gamma', 'colors', 'speed', 'strength']);
   const status = async () => {
     const r = await call('GET', '/api/moods');
     return r && r.now ? r : null;
@@ -1597,6 +1616,23 @@ async function moodsCommand(args) {
     if (a.opts.gamma !== undefined) body.gamma = a.opts.gamma === 'off' ? 'off' : moodsNum(a.opts.gamma, 'gamma', 0.5, 5, false);
     if (Object.keys(body).length === 1) stop('Say what to tune: --cycle, --spans, --gamma, or --clear.');
     say(moodsTuneText(await call('POST', '/api/moods/tune', body)));
+    return;
+  }
+  if (sub === 'fx') {
+    const id = a.words[0];
+    const body = {};
+    if (a.opts.colors !== undefined) { if (typeof a.opts.colors !== 'string') stop('Say which color set: --colors forest (./hub moods fx lists them).'); body.colors = a.opts.colors; }
+    if (a.opts.bri !== undefined) body.bri = moodsNum(a.opts.bri, 'bri', 10, 100, true);
+    if (a.opts.speed !== undefined) body.speed = moodsNum(a.opts.speed, 'speed', 0, 255, true);
+    if (a.opts.strength !== undefined) body.strength = moodsNum(a.opts.strength, 'strength', 0, 255, true);
+    if (a.opts['dry-run']) body.dry = true;
+    if (id) body.id = id;
+    if (!id && !Object.keys(body).length) { moodsFxLines((await status() || {}).fx).forEach(say); return; }
+    const r = await call('POST', '/api/moods/fx', body);
+    const text = moodsFxText(r);
+    if (moodsDryFailed(r)) { say(text); stop(JSON.stringify(r.plan, null, 1)); }
+    done(text, r);
+    if (r.dry) say(JSON.stringify(r.plan, null, 1));
     return;
   }
   if (sub === 'wall') {
@@ -1969,6 +2005,7 @@ const HELP = [
   '  ./hub moods event thunder  a thunder cue (Rainforest storm); automatic thunder pauses 5 minutes',
   '  ./hub moods probe          read-only check of the wall: effects, palettes, power, segments',
   '  ./hub moods tune rainforest --cycle 65.5 --spans 1   the Pi-drawn drift (--gamma off, --clear)',
+  '  ./hub moods fx             the board\'s own wall effects; ./hub moods fx ripple-peak --colors forest --bri 40 (--speed, --strength, --dry-run)',
   '  ./hub moods wall set fix.json   a Pi-only fix of the wall map (./hub moods wall reset removes it)',
   '  ./hub lights               music lights: on or off, palette, dials, what the engine is doing',
   '  ./hub lights on            the lamp and light bars follow the Pi\'s music (off: ./hub lights off)',
@@ -2389,6 +2426,8 @@ module.exports = {
   moodsProbeLines: moodsProbeLines,
   moodsDryFailed: moodsDryFailed,
   moodsTuneText: moodsTuneText,
+  moodsFxLines: moodsFxLines,
+  moodsFxText: moodsFxText,
   moodsWallText: moodsWallText,
   moodsDryText: moodsDryText,
   lightsStatusLines: lightsStatusLines,

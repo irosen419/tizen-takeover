@@ -1081,6 +1081,23 @@ const COMMANDS = {
     }
   },
   // The sound of the mood on now on the Pi's speaker ({ on: true|false }); the wall stays as it is.
+  // The board's own wall effects and saved presets (pi/moods/effects.json), on the wall only.
+  // No arguments: the list. id plays one; colors, speed, strength or bri alone change the one on now.
+  'moods.fx': {
+    args: { id: [V.text(40), false], colors: [V.text(40), false], bri: [V.int(10, 100), false], speed: [V.int(0, 255), false], strength: [V.int(0, 255), false], dry: [V.bool(), false] },
+    run: async (a, ctx) => {
+      const body = {};
+      ['id', 'colors', 'bri', 'speed', 'strength', 'dry'].forEach((k) => { if (a[k] !== undefined) body[k] = a[k]; });
+      if (!Object.keys(body).length) {
+        const s = await ctx.call('GET', '/api/moods');
+        return { message: lines(hubctl.moodsFxLines(s.fx)), data: { fx: s.fx } };
+      }
+      const r = await ctx.call('POST', '/api/moods/fx', body);
+      const out = { message: hubctl.moodsFxText(r), data: r.dry ? { dry: true, plan: r.plan } : { result: r.result, now: r.now, budget: r.budget, fx: r.fx } };
+      if (r.result === 'partial' || (r.dry && r.ok === false)) out.ok = false;
+      return out;
+    }
+  },
   'moods.sound': {
     args: { on: [V.bool(), true] },
     run: async (a, ctx) => {

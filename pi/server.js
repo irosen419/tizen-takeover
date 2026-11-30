@@ -142,6 +142,7 @@
  *   GET  /api/moods/now  flat, for Home Assistant: { ok, id, name, wall, on, bri, path, stale, night, pair, since }
  *   GET  /api/moods/sound  for the mood sound player on the Pi host (moods/sound-player.js): what to play
  *   POST /api/moods/sound  { on, id? }: sound on or off for the mood on now; /api/moods/sound/report { state }
+ *   POST /api/moods/fx   a wall effect or a saved preset of the board (moods/effects.json): { id?, colors?, bri?, speed?, strength?, dry? }
  *   POST /api/moods/set|off|look|bri|night|event|probe|tune|wall   see pi/moods/controller.js;
  *                        POST /api/command { type: "mood" } is handled here, never sent to screens
  *   GET  /api/lights     music lights: settings, palettes, what the engine does (lights/store.js)
@@ -214,7 +215,7 @@ const prefs = require('./prefs');
 const screenreport = require('./screenreport');
 const moodsLib = require('./moods/controller');
 
-const SERVER_VERSION = '0.56.1';
+const SERVER_VERSION = '0.57.0';
 const PROTOCOL = 1;
 
 const DEFAULT_PORT = 8097;
@@ -649,7 +650,7 @@ function normalizeMood(data) {
     if (!Number.isInteger(data[k]) || data[k] < lo || data[k] > hi) throw bad('"' + k + '" must be a whole number from ' + lo + ' to ' + hi);
     out[k] = data[k];
   };
-  Object.keys(data).forEach((k) => { if (['id', 'bri', 'pair', 'night', 'event', 'n', 'halo', 'wall', 'sound'].indexOf(k) < 0) throw bad('"mood" does not take "' + k + '"'); });
+  Object.keys(data).forEach((k) => { if (['id', 'bri', 'pair', 'night', 'event', 'n', 'halo', 'wall', 'sound', 'fx', 'colors', 'speed', 'strength'].indexOf(k) < 0) throw bad('"mood" does not take "' + k + '"'); });
   // Per-painting halo picks were removed (2026-11-29); an old Home Assistant button gets a plain answer.
   if (data.halo !== undefined) throw bad('halo picks were removed; moods light the whole wall as they are');
   if (data.id !== undefined && data.id !== null) {
@@ -667,6 +668,16 @@ function normalizeMood(data) {
     if (Object.keys(data).some((k) => k !== 'wall' && data[k] !== undefined && data[k] !== null)) throw bad('"wall" goes alone ({ "wall": "off" })');
     return { wall: data.wall };
   }
+  // Wall effects: { fx: "<id>", colors?, bri?, speed?, strength? }, or { colors | speed | strength } for the one on now.
+  ['fx', 'colors'].forEach((k) => {
+    if (data[k] === undefined || data[k] === null) return;
+    if (typeof data[k] !== 'string' || !/^[a-z0-9][a-z0-9-]{0,39}$/.test(data[k])) throw bad('"' + k + '" must be an id, like ripple-peak');
+    out[k] = data[k];
+  });
+  int('speed', 0, 255);
+  int('strength', 0, 255);
+  if (out.fx !== undefined && (out.id !== undefined || out.event !== undefined || data.night !== undefined || data.pair !== undefined || data.sound !== undefined)) throw bad('"fx" goes with colors, bri, speed and strength only');
+  if (out.fx === undefined && out.id !== undefined && (out.colors !== undefined || out.speed !== undefined || out.strength !== undefined)) throw bad('colors, speed and strength go with "fx", or alone for the effect on now');
   int('bri', 10, 100);
   int('night', 1, 8);
   int('n', 1, 6);
@@ -680,9 +691,10 @@ function normalizeMood(data) {
     if (out.id === undefined || out.id === 'off') throw bad('"sound" goes with a mood id');
     out.sound = data.sound;
   }
-  if (out.id === undefined && out.event === undefined && out.bri === undefined && out.night === undefined) throw bad('"mood" needs an id, bri, night or event');
+  if (out.id === undefined && out.event === undefined && out.bri === undefined && out.night === undefined && out.fx === undefined && out.colors === undefined && out.speed === undefined && out.strength === undefined) throw bad('"mood" needs an id, fx, colors, bri, night or event');
   // { night } alone: the Menorah mood on now (Home Assistant's Night buttons).
   if (out.night !== undefined && out.id === undefined && Object.keys(out).length > 1) throw bad('without an id, "night" goes alone');
+  if (out.id === undefined && out.fx === undefined && (out.colors !== undefined || out.speed !== undefined || out.strength !== undefined) && (out.bri !== undefined || out.night !== undefined || out.event !== undefined)) throw bad('colors, speed and strength go with "fx", or alone');
   if (out.id === 'off' && (out.bri !== undefined || out.night !== undefined || out.pair !== undefined)) throw bad('"off" takes nothing else');
   if (out.n !== undefined && out.event === undefined) throw bad('"n" goes with an event');
   return out;
@@ -2041,6 +2053,7 @@ function start(options) {
     '/api/moods/sound': ['GET', 'POST'],
     '/api/moods/sound/report': ['POST'],
     '/api/moods/set': ['POST'],
+    '/api/moods/fx': ['POST'],
     '/api/moods/off': ['POST'],
     '/api/moods/look': ['POST'],
     '/api/moods/bri': ['POST'],

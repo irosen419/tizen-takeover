@@ -422,6 +422,16 @@ After changing `.env`, restart the hub (`hubrestart`).
 
 Never run a mood together with the Pi's `storm-lights` unit until someone has read what that unit sends. If Off ever misbehaves, picking preset 2 in WLED's own page puts the live look back.
 
+### Wall effects (the board's own effects)
+
+The list in `pi/moods/effects.json` (16 effects: 8 that listen to sound, 8 calm; 4 saved presets of the board; 7 color sets, 4 of them pickable). `./hub moods fx` lists them; `./hub moods fx ripple-peak --colors forest --bri 40` plays one (`--speed`, `--strength` 0-255, `--dry-run`); `./hub moods fx --colors candle` recolors the one on now. Home Assistant sends `{"fx": "<id>"}` (a `Wall effects` dashboard from `dev/moods-ha.js`), the mailbox `moods.fx`, `POST /api/moods/fx`.
+
+- Wall only: the three live segments play it; the lamp and bars are never paired. Every other segment id is deleted, so no mood's leftovers stay lit.
+- Names are looked up on the board each time (`/json/effects`, `/json/palettes`, `/presets.json`), so a firmware that moved a number still plays the right effect. A name the board lacks is refused (409), nothing sent. A "listens to sound" effect is refused when `./hub moods probe` found no microphone.
+- A saved preset of the board is only selected (`ps`, one of `wall.json` `live.selectPresets`), never written. Its own brightness is kept when inside the power budget, else capped to it.
+- Same safety as a mood: `checkState`, the flash cap, the 800 mA budget (the board's INA226 sensor is not wired, so the power is estimated), a snapshot before the first change and Mood off to put it back. Wall off, Wall sections and any mood end the effect.
+- `now.wall` is `fx:<id>` while one is on (`now.id` stays `off`, so older screens show no mood); `./hub moods` says `Wall effect: ...`. The HA sensor reads `fx-<id>`.
+
 ## Mood sounds (a mood's sound on the Pi's speaker)
 
 A mood with a sound (Thunderstorm and Rainforest storm for now: rain, with thunder over it) can be started two ways: lights only, or **with sound**. Home Assistant shows those moods as a split button (left: lights only, right: with sound); the TV and phone show a sound switch on the mood's card. `./hub moods set thunderstorm --sound` does the same; `./hub moods sound on|off` changes only the sound of the mood on now. Another mood, Mood off or Wall off stops the sound.

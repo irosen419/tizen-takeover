@@ -5,6 +5,12 @@
  * renderer and times the auto events. The server, ./hub moods and the
  * mailbox are thin doors onto http() below.
  *
+
+ * Wall effects (pi/moods/effects.json, effects.js): fx(id, { colors, bri, speed, strength, dry }) plays one
+ * of the board's own effects, or selects one of its saved presets (never
+ * writes one), on the wall's live segments only; names are looked up on the
+ * board. Same compile safety, flash cap, snapshot and Mood off as a mood; the
+ * lamp and bars are left alone. now.wall is "fx:<id>" while one is on.
  *   createController({ env, dataDir, log, now, request, engine, lights, wledSeen,
  *                      timers, rng, put, current, today, timeoutMs })
  *     -> { start (-> the resource, to hold without a push), close, refresh, status, nowFlat, list, set(id, opts), off(opts),
@@ -51,6 +57,7 @@ const R = require('./render');
 const P = require('./preview');
 const E = require('./engine');
 const SOUNDS = require('./sounds');
+const FX = require('./effects');
 const ambience = require('../ambience');
 
 const STATE_FILE = 'moods-state.json';
@@ -82,6 +89,9 @@ const ID_RE = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const EVENT_RE = /^[a-z][a-z0-9-]{0,31}$/;
 const PROBE_PATHS = ['/json/info', '/json/effects', '/json/palettes', '/json/cfg', '/json/state'];
 const RESULTS = ['ok', 'partial', 'failed'];
+// Wall effects (the board's own effects, pi/moods/effects.json): speed and
+// strength are WLED's own 0-255 knobs; a brightness change keeps both.
+const FX_KEYS = ['colors', 'bri', 'speed', 'strength', 'dry'];
 const TUNE_KEYS = ['cycleSeconds', 'spans', 'gamma'];
 // The mood sound player on the Pi host (pi/moods/sound-player.js) reports
 // what it does; no report for this long and it counts as not running.
@@ -186,7 +196,7 @@ function cleanResource(r) {
 /* ---------- the state file ---------- */
 
 function emptyState() {
-  return { v: 1, current: null, briByMood: {}, pair: true, tune: {}, snapshot: null, probe: null, last: null, offAt: 0, nightPicked: null, base: null, snapBase: null };
+  return { v: 1, current: null, briByMood: {}, pair: true, tune: {}, snapshot: null, probe: null, last: null, offAt: 0, nightPicked: null, base: null, snapBase: null, fx: null };
 }
 
 function cleanSnapshot(s) {
@@ -216,6 +226,14 @@ function loadState(file) {
     if (c.lightStop === 'candles' || c.lightStop === 'interrupted') st.current.lightStop = c.lightStop;
     if (typeof c.sound === 'string' && ID_RE.test(c.sound)) st.current.sound = c.sound;
     if (st.current.sound && Number(c.soundAt) > 0) st.current.soundAt = Number(c.soundAt);
+  }
+  const f = raw.fx;
+  if (!st.current && isObj(f) && typeof f.id === 'string' && ID_RE.test(f.id)) {
+    st.fx = {
+      id: f.id, at: Number(f.at) || 0, bri: Number.isInteger(f.bri) ? f.bri : null, master: isByte(f.master) ? f.master : null,
+      colors: typeof f.colors === 'string' && ID_RE.test(f.colors) ? f.colors : '', look: typeof f.look === 'string' ? f.look : '',
+      speed: isByte(f.speed) ? f.speed : null, strength: isByte(f.strength) ? f.strength : null, approx: Array.isArray(f.approx) ? f.approx.filter((x) => typeof x === 'string') : []
+    };
   }
   const np = raw.nightPicked;
   if (isObj(np) && Number.isInteger(np.n) && np.n >= 1 && np.n <= 8 && typeof np.date === 'string' && /^\d{4}-\d\d-\d\d$/.test(np.date) &&
@@ -302,6 +320,16 @@ function createController(opts) {
   }
   loadCatalog();
 
+  // The board's own effects and saved presets the hub may play (effects.json).
+  let fxData = null;
+  let fxProblem = '';
+  function loadEffects() {
+    const l = FX.load();
+    fxData = l.data;
+    fxProblem = l.data ? '' : 'effects';
+  }
+  loadEffects();
+
   // The sound a mood plays "with sound" (sounds.json), or null.
   let soundData = null;
   try { soundData = SOUNDS.load(); } catch (e) { soundData = null; }
@@ -313,6 +341,9 @@ function createController(opts) {
   // After a restart the renderer is gone (it was the hub's child): the wall
   // plays the effects form. Nothing is started by itself.
   if (st.current && (!catalog || !C.moodById(catalog, st.current.id))) st.current = null;
+  if (st.fx && (!fxData || !FX.byId(fxData, st.fx.id))) st.fx = null;
+  if (st.fx && st.fx.colors && !FX.colorSetOf(fxData, st.fx.colors)) st.fx.colors = '';
+  if (st.current) st.fx = null;
   if (st.current) st.current.path = 'wled-effects';
   if (st.current && st.current.sound) {
     const so = soundOf(C.moodById(catalog, st.current.id));
@@ -715,7 +746,7 @@ function createController(opts) {
   }
 
   function stale() {
-    const c = st.current;
+    const c = st.current || st.fx;
     if (!c) return false;
     const seen = wledSeen();
     if (!seen || !seen.reachable) return false;
@@ -726,6 +757,10 @@ function createController(opts) {
 
   function nowOf() {
     const c = st.current;
+    const f = st.fx;
+    // A wall effect: no mood is on (id stays "off", so a screen that does not know
+    // effects yet shows no mood); wall says "fx:<id>" and fx is the id alone.
+    if (!c && f) return { id: 'off', bri: f.bri, path: 'wled-effects', approx: f.approx.slice(), night: null, pair: st.pair, govee: '', stale: stale(), at: f.at, sound: '', wall: 'fx:' + f.id, fx: f.id };
     if (!c) return Object.assign(offNow(st.pair), { at: st.offAt || 0 }, st.base ? { wall: st.base } : {});
     return { id: c.id, bri: c.bri, path: c.path, approx: c.approx.slice(), night: c.night, pair: st.pair, govee: c.govee, stale: stale(), at: c.at, sound: c.sound || '' };
   }
@@ -885,6 +920,7 @@ function createController(opts) {
     if (light && result === 'partial') st.current.lightStop = 'candles';
     st.offAt = 0;
     st.base = null;
+    st.fx = null;
     // Menorah lighting cut short at the set: the shamash may be alone, no candles follow.
     st.last = { result, at: now(), why: result === 'partial' && light ? 'candles' : '' };
     const seen = wledSeen();
@@ -905,7 +941,7 @@ function createController(opts) {
   async function doOff(opt) {
     needWall();
     const dry = (opt && opt.dry === true) || cfg.dry;
-    const cur = st.current;
+    const cur = st.current || st.fx;
     if (!cur && !st.snapshot) {
       return dry ? { ok: true, dry: true, plan: { wled: [], govee: null, engine: null } } : { ok: true, result: 'ok', nothing: true, now: nowOf() };
     }
@@ -932,6 +968,7 @@ function createController(opts) {
       try { lights.change({ look: '' }); log('moods: lamp and bars preset cleared'); } catch (e) { log('moods: lamp and bars preset could not be cleared'); }
     }
     st.current = null;
+    st.fx = null;
     // Put back as it was: the wall look it held (Wall off, Wall sections) is on again.
     st.base = result === 'ok' ? st.snapBase : null;
     if (result === 'ok') { st.snapshot = null; st.snapBase = null; }
@@ -957,7 +994,7 @@ function createController(opts) {
     const bodies = word === 'off' ? [{ on: false }] : [{ on: true, ps }];
     const checks = checksOf(bodies);
     if (checks.length) throw err(500, 'the change did not pass the safety checks; nothing was sent', { checks });
-    const cur = st.current;
+    const cur = st.current || st.fx;
     const clearLook = !!(cur && cur.look && lights && lights.settings().look === cur.look);
     if (dry) {
       log('moods: dry run, nothing sent');
@@ -972,6 +1009,7 @@ function createController(opts) {
       try { lights.change({ look: '' }); log('moods: lamp and bars preset cleared'); } catch (e) { log('moods: lamp and bars preset could not be cleared'); }
     }
     st.current = null;
+    st.fx = null;
     st.snapshot = null;
     st.snapBase = null;
     st.base = word;
@@ -983,11 +1021,226 @@ function createController(opts) {
     return { ok: true, result: 'ok', wall: word, now: nowOf() };
   }
 
+
+  /* --- wall effects --- */
+
+  // What a screen or ./hub moods fx shows: every effect and saved preset, in the file's order.
+  function effectsList() {
+    if (!fxData) return { colorSets: [], items: [] };
+    const sets = fxData.colorSets.map((c) => ({ id: c.id, name: c.name, es: c.es, col: c.col.slice(), pick: c.pick }));
+    const rows = fxData.effects.map((e) => {
+      const set = e.via === 'own' ? null : FX.colorSetOf(fxData, e.colors);
+      return { id: e.id, kind: 'effect', group: e.group, name: e.name, es: e.es, desc: e.desc, descEs: e.descEs, via: e.via, colors: e.colors || '', swatch: set ? set.col.slice() : e.swatch.slice(), speed: e.sx, strength: e.ix, bri: e.bri, mic: e.mic === true };
+    }).concat(fxData.presets.map((e) => ({ id: e.id, kind: 'preset', group: 'saved', name: e.name, es: e.es, desc: e.desc, descEs: e.descEs, via: 'own', colors: '', swatch: e.swatch.slice(), speed: null, strength: null, bri: null, mic: false })));
+    return { colorSets: sets, items: rows };
+  }
+
+  function fxArgs(x) {
+    const o = x || {};
+    if (o.colors !== undefined && o.colors !== null && (typeof o.colors !== 'string' || !ID_RE.test(o.colors) || !FX.colorSetOf(fxData, o.colors))) throw bad('there is no color set with that id (./hub moods fx lists them)');
+    if (o.bri !== undefined && o.bri !== null) briArg(o.bri);
+    ['speed', 'strength'].forEach((k) => { if (o[k] !== undefined && o[k] !== null && !isByte(o[k])) throw bad('"' + k + '" must be a whole number from 0 to 255'); });
+    return o;
+  }
+
+  // The board's own list of names (effects, palettes) or saved presets, by name.
+  // Returns { ok, why, list }: list is an array of names (index = number) or,
+  // for presets, { number: name }.
+  async function boardNames(what) {
+    const p = what === 'presets' ? '/presets.json' : '/json/' + what;
+    const r = await wled('GET', p);
+    if (!r.ok) return { ok: false, why: r.why };
+    if (what === 'presets') {
+      const out = {};
+      if (isObj(r.json)) Object.keys(r.json).forEach((k) => { const v = r.json[k]; if (/^\d+$/.test(k) && isObj(v) && typeof v.n === 'string') out[k] = v.n; });
+      return { ok: true, list: out };
+    }
+    return { ok: true, list: Array.isArray(r.json) ? r.json.map((n) => (typeof n === 'string' ? n : '')) : [] };
+  }
+  const indexOfName = (list, name) => {
+    const k = FX.nameKey(name);
+    if (Array.isArray(list)) { for (let i = 0; i < list.length; i++) if (FX.nameKey(list[i]) === k) return i; return -1; }
+    const ks = Object.keys(list || {}).filter((n) => FX.nameKey(list[n]) === k);
+    return ks.length ? Number(ks[0]) : -1;
+  };
+
+  // Plays one of the board's own effects, or selects one of its saved presets
+  // (never writes one), on the wall only: the lamp and bars are left alone.
+  // id null = the effect on now (a new color set, speed or strength).
+  async function doFx(id, opt) {
+    needWall();
+    if (!fxData) throw err(503, 'the wall effects list could not be read on the Pi (pi/moods/effects.json)');
+    const x = fxArgs(opt);
+    const dry = x.dry === true || cfg.dry;
+    const own = st.fx;
+    if (id === undefined || id === null) {
+      if (!own) throw err(409, 'no wall effect is on; say which one (./hub moods fx lists them)');
+      id = own.id;
+    }
+    if (typeof id !== 'string' || !ID_RE.test(id)) throw bad('send an effect id, like ripple-peak (./hub moods fx)');
+    const e = FX.byId(fxData, id);
+    if (!e) throw bad('there is no wall effect with that id (./hub moods fx)');
+    const same = !!own && own.id === id;
+    if (e.kind === 'preset' && (x.colors || x.speed !== undefined || x.strength !== undefined)) throw bad('a saved preset on the board takes only a brightness');
+    if (e.via === 'own' && x.colors) throw bad('this effect keeps its own colors');
+    const pr = st.probe || {};
+    if (e.mic && pr.mic === false) throw err(409, 'this effect listens to sound and the board has no microphone on (./hub moods probe)');
+    // Not said: kept when the same effect is changed (a color, a speed, a brightness), else the file's own.
+    const colors = x.colors || (same && own.colors ? own.colors : e.colors || '');
+    const pct = Number.isInteger(x.bri) ? x.bri : (same && own.bri ? own.bri : e.bri || 40);
+    const speed = isByte(x.speed) ? x.speed : (same && isByte(own.speed) ? own.speed : e.sx);
+    const strength = isByte(x.strength) ? x.strength : (same && isByte(own.strength) ? own.strength : e.ix);
+    const ctx = ctxFor(null, { briPct: pct });
+    const bodies = [];
+    let pick = null;
+    let resolved = false;
+    let need = [];
+    let comp = null;
+    let capPs = null;
+    let fxId = null;
+    let palId = null;
+    let psNo = null;
+    // Names are looked up on the board when it is set; a dry run uses what the
+    // last probe read, else only says what it would read.
+    const dryFx = Array.isArray(pr.fx) ? pr.fx : null;
+    const dryPal = Array.isArray(pr.pal) ? pr.pal : null;
+    if (e.kind === 'effect') {
+      need = ['/json/effects'].concat(e.via === 'palette' ? ['/json/palettes'] : []);
+      pick = { sx: speed, ix: strength, flash: e.flash === true };
+      const c = FX.pickColors(fxData, e, colors);
+      pick.col = c.col;
+      pick.peak = c.peak;
+      if (dry) {
+        if (dryFx && (e.via !== 'palette' || dryPal)) {
+          fxId = indexOfName(dryFx, e.fx);
+          palId = e.via === 'palette' ? indexOfName(dryPal, fxData.palette) : null;
+          resolved = fxId >= 0;
+        }
+      } else {
+        alive();
+        const fl = await boardNames('effects');
+        alive();
+        if (!fl.ok) throw wallFailed(fl.why, 'Nothing changed.');
+        fxId = indexOfName(fl.list, e.fx);
+        if (fxId < 0) throw err(409, 'the board has no effect called ' + e.fx + ' (its firmware may name it differently)');
+        if (e.via === 'palette') {
+          const pl = await boardNames('palettes');
+          alive();
+          if (!pl.ok) throw wallFailed(pl.why, 'Nothing changed.');
+          palId = indexOfName(pl.list, fxData.palette);
+          if (palId < 0) throw err(409, 'the board has no palette called ' + fxData.palette);
+        }
+        resolved = true;
+      }
+      if (resolved) {
+        comp = W.compileEffect(Object.assign(pick, { fxId, palId: palId !== null && palId >= 0 ? palId : null }), ctx);
+        comp.bodies.forEach((b) => bodies.push(b));
+      }
+    } else {
+      need = ['/presets.json'];
+      if (!dry) {
+        alive();
+        const pl = await boardNames('presets');
+        alive();
+        if (!pl.ok) throw wallFailed(pl.why, 'Nothing changed.');
+        psNo = indexOfName(pl.list, e.preset);
+        if (psNo < 0) throw err(409, 'the board has no saved preset called ' + e.preset);
+        resolved = true;
+        bodies.push({ on: true, ps: psNo });
+      }
+    }
+    const checks = checksOf(bodies);
+    const reads = (st.snapshot ? [] : [{ method: 'GET', path: '/json/state' }]).concat(need.map((n) => ({ method: 'GET', path: n })));
+    if (dry) {
+      log('moods: dry run, nothing sent');
+      return {
+        ok: checks.length === 0, dry: true,
+        plan: {
+          wled: bodies.map((b) => ({ method: 'POST', path: '/json/state', body: b })), reads, resolved,
+          budget: comp ? comp.budget : null, checks, fx: { id: e.id, kind: e.kind, colors, bri: e.kind === 'effect' ? pct : null },
+          cap: e.kind === 'preset' ? { bri: W.peakCap(FX.presetPeak(e), ctx) } : null
+        }
+      };
+    }
+    if (checks.length) {
+      log('moods: an effect did not pass the safety checks, nothing sent');
+      throw err(500, 'the effect did not pass the safety checks; nothing was sent', { checks });
+    }
+
+    alive();
+    if (!st.snapshot) {
+      const r = await wled('GET', '/json/state');
+      alive();
+      if (!r.ok) throw wallFailed(r.why, 'Nothing changed.');
+      st.snapshot = cleanSnapshot(r.json);
+      st.snapBase = st.base;
+      log('moods: snapshot taken (' + plural((st.snapshot.seg || []).length, 'segment') + ')');
+      save();
+    }
+    await stopActive();
+    alive();
+    const sent = await sendAll(bodies);
+    alive();
+    if (sent.n === 0) throw wallFailed(sent.why, 'Nothing changed.');
+    let result = sent.n === bodies.length ? 'ok' : 'partial';
+    let master = e.kind === 'effect' ? masterOf(bodies) : null;
+    let approx = [];
+    let budget = comp ? comp.budget : null;
+    if (e.kind === 'preset' && result === 'ok') {
+      // A saved preset brings its own brightness a moment after the board answers.
+      // Wait for it, then keep that brightness when inside the power budget (its
+      // swatch's brightest colour lit on every bulb is the estimate), else cap it.
+      // A cap the board will not take turns the wall off rather than leave it uncapped.
+      const peak = FX.presetPeak(e);
+      const cap = W.peakCap(peak, ctx);
+      await presetLanded(psNo);
+      alive();
+      const want = Number.isInteger(x.bri) ? Math.min(W.masterOf(x.bri), cap) : null;
+      const r0 = await wled('GET', '/json/state');
+      alive();
+      const got = r0.ok && isByte(r0.json.bri) ? r0.json.bri : null;
+      let send = want;
+      if (send === null) send = got !== null && got <= cap ? null : cap;
+      master = send !== null ? send : got;
+      if (send !== null) {
+        const body = { bri: send };
+        if (checksOf([body]).length) throw err(500, 'the brightness did not pass the safety checks', { checks: checksOf([body]) });
+        const r = await wled('POST', '/json/state', body);
+        alive();
+        if (!r.ok) {
+          await wled('POST', '/json/state', { on: false });
+          alive();
+          result = 'partial';
+          master = null;
+        }
+      }
+      budget = { ma: Math.round(W.peakMa(peak, master === null ? 0 : master, ctx)), scale: 1 };
+    }
+    // A mood's lamp and bars look is kept, for Mood off to clear.
+    const look = own ? own.look : (st.current && st.current.look) || '';
+    st.current = null;
+    st.fx = {
+      id: e.id, at: now(), bri: e.kind === 'effect' ? pct : (Number.isInteger(x.bri) ? x.bri : null), master,
+      colors: e.kind === 'effect' && e.via !== 'own' ? colors : '', look, speed: e.kind === 'effect' ? speed : null, strength: e.kind === 'effect' ? strength : null, approx
+    };
+    st.offAt = 0;
+    st.base = null;
+    st.last = { result, at: now(), why: '' };
+    const seen = wledSeen();
+    seenAtSet = seen ? JSON.stringify(seen) : null;
+    save();
+    push();
+    log('moods: wall effect set (' + sent.n + ' of ' + plural(bodies.length, 'body') + ' sent' + (e.kind === 'preset' ? ', saved preset' : '') + ')');
+    return { ok: true, result, now: nowOf(), budget, fx: { id: e.id, name: e.name, kind: e.kind } };
+  }
+
   async function doBri(pct, id, opt) {
     needWall();
     briArg(pct, 'pct');
     const dry = (opt && opt.dry === true) || cfg.dry;
     const cur = st.current;
+    // A wall effect on and no mood: the brightness is the effect's.
+    if ((id === undefined || id === null) && !cur && st.fx) return doFx(st.fx.id, { bri: pct, dry });
     if (id === undefined || id === null) {
       // Nothing on: the start mood at this brightness (one click lights the wall).
       if (!cur && C.moodById(catalog, START_MOOD)) {
@@ -1315,6 +1568,7 @@ function createController(opts) {
       probe: pr ? { at: pr.at, effects: pr.fx ? pr.fx.length : null, palettes: pr.pal ? pr.pal.length : null, ledMa: pr.ledMa, maxPwr: pr.maxPwr, segments: pr.segments, realtime: pr.realtime, mic: pr.mic, gamma: pr.gamma === undefined ? null : pr.gamma, ver: pr.ver } : null,
       snapshot: !!st.snapshot, pair: st.pair, last: d.last,
       sound: { on: !!(st.current && st.current.sound), player: playerState() },
+      fx: Object.assign({ problem: fxProblem, on: st.fx ? st.fx.id : '', colors: st.fx ? st.fx.colors : '' }, effectsList()),
       director: { events: dirHandles.size, pausedFor: Math.max(0, Math.round((pausedUntil - now()) / 1000)) },
       tune: copy(st.tune)
     };
@@ -1324,8 +1578,9 @@ function createController(opts) {
   function nowFlat() {
     const n = nowOf();
     const cur = st.current ? C.moodById(catalog, st.current.id) : null;
-    const name = cur ? cur.name : st.base === 'sections' ? 'Wall sections' : st.base === 'off' ? 'Wall off' : 'Off';
-    return { ok: true, id: n.id, name, wall: st.base || '', on: !!st.current, bri: n.bri, path: n.path, stale: n.stale, night: n.night, pair: n.pair, since: n.at, sound: !!n.sound };
+    const fxe = !cur && st.fx ? FX.byId(fxData, st.fx.id) : null;
+    const name = cur ? cur.name : fxe ? fxe.name : st.base === 'sections' ? 'Wall sections' : st.base === 'off' ? 'Wall off' : 'Off';
+    return Object.assign({ ok: true, id: n.id, name, wall: n.wall || st.base || '', on: !!st.current, bri: n.bri, path: n.path, stale: n.stale, night: n.night, pair: n.pair, since: n.at, sound: !!n.sound }, n.fx ? { fx: n.fx } : {});
   }
 
   function list() {
@@ -1402,6 +1657,13 @@ function createController(opts) {
     return answer(() => {
       if (d.event !== undefined) return event(d.event, d.n, { outside: true });
       if (d.halo !== undefined) throw bad(HALO_GONE);
+      // A wall effect: { fx: "<id>", colors?, bri?, speed?, strength? }, or { colors | speed | strength }
+      // alone for the one on now (a brightness alone is the mood's or the effect's, below).
+      if (d.fx !== undefined) {
+        if (d.id !== undefined) throw bad('"fx" and "id" do not go together');
+        return fxSet(d.fx, fxOpt(d));
+      }
+      if (d.id === undefined && (d.colors !== undefined || d.speed !== undefined || d.strength !== undefined)) return fxSet(null, fxOpt(d));
       if (d.id === 'off') return off({});
       if (d.wall !== undefined) return base(d.wall, {});
       if (d.id !== undefined) {
@@ -1429,6 +1691,7 @@ function createController(opts) {
     if (sub === '/moods/set') return answer(() => set(b.id, opt(['bri', 'night', 'pair', 'sound', 'dry'])));
     if (sub === '/moods/sound') return answer(() => queue(() => doSound(b.on, b.id)), (r) => (r.dry ? 'dry run' : r.result));
     if (sub === '/moods/sound/report') return answer(() => playerReport(b), () => 'report');
+    if (sub === '/moods/fx') return answer(() => fxSet(b.id, opt(FX_KEYS)));
     if (sub === '/moods/off') return answer(() => off(opt(['dry'])));
     if (sub === '/moods/look') return answer(() => base(b.wall, opt(['dry'])));
     if (sub === '/moods/bri') return answer(() => bri(b.pct, b.id, opt(['dry'])));
@@ -1440,6 +1703,8 @@ function createController(opts) {
     return Promise.resolve({ status: 404, body: { ok: false, error: 'no such call' } });
   }
 
+  function fxSet(id, x) { return queue(() => doFx(id, x)); }
+  function fxOpt(d) { const x = {}; FX_KEYS.forEach((k) => { if (d[k] !== undefined) x[k] = d[k]; }); return x; }
   function set(id, x) { return queue(() => doSet(id, x)); }
   function off(x) { return queue(() => doOff(x)); }
   function base(word, x) { return queue(() => doBase(word, x)); }
@@ -1478,7 +1743,7 @@ function createController(opts) {
   }
 
   return {
-    start, close, refresh, status, nowFlat, list, soundNow, set, off, base, bri, night, event, probe, tune, wall, looks,
+    start, close, refresh, status, nowFlat, list, effects: effectsList, soundNow, set, fx: fxSet, off, base, bri, night, event, probe, tune, wall, looks,
     screenAllowed, screenSet, command, http: httpCall,
     resource: build, engine: () => engine,
     debug: () => ({ director: dirHandles.size, ups: upHandles.size, pausedUntil, snapshot: copy(st.snapshot), state: copy(st) })
