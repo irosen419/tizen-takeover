@@ -1121,15 +1121,20 @@
   function paintFit(refs, r) {
     if (!refs.fit) return;
     var sp = r.split;
-    var on = !!(sp && sp.items.length && sp.fits && sp.fitCap !== MATH().wholeDown(r.cap));
+    // Offered when the lines ask for more than this cap frees, or when a
+    // higher cap (by a dollar a day or more) would still free them.
+    var on = !!(sp && sp.items.length && sp.fits && sp.fitCap !== toCentsCap(r.cap) && (sp.over > 0 || sp.fitCap > MATH().wholeDown(r.cap)));
     if (refs.fitOn !== on) {
       refs.fitOn = on;
       setShown(refs.fit, on);
       if (on) refs.fit.classList.add('f');
       else { refs.fit.classList.remove('f'); refs.fit.classList.remove('is-focused'); }
     }
-    if (on) setText(refs.fitText, fill(refs.fitForm ? STRINGS.fitCapShort : STRINGS.fitCap, { n: cash(sp.fitCap) }));
+    // Hidden, it holds no amount (Guest mode would blur one nobody sees).
+    setText(refs.fitText, on ? fill(refs.fitForm ? STRINGS.fitCapShort : STRINGS.fitCap, { n: cash(sp.fitCap) }) : '');
   }
+
+  function toCentsCap(c) { return MATH().toCents(c); }
 
   // Tablet: the split's Save button says Saved when nothing moved, and is gone in Guest mode.
   function paintSplitSave(refs, r) {
@@ -1335,7 +1340,9 @@
   function drawDest(col, r, refs) {
     if (!r.ok || !r.destinations) return;
     var box = el('div', 'bl-dest', col);
-    var movable = !refs.short && r.split && r.split.items.length > 0;
+    // Movable only with all three lines sent: saving sends all three, so a
+    // line the budget app did not send is never written as $0.
+    var movable = !refs.short && r.split && r.split.items.length === MATH().MOVABLE.length;
     var touch = touchMode();
     var head = el('div', 'bl-dhead', box);
     el('div', 'bu-label', head, r.autopay && r.autopay.date ? fill(STRINGS.destHeadBy, { d: dateText(r.autopay.date) }) : STRINGS.destHead);
@@ -1982,7 +1989,7 @@
     var m = MATH();
     var r = result();
     var L = window.HUB_LIVE;
-    if (!m || !r || !r.ok || !r.split || !ctx || LAB.split.state === 'sending') return;
+    if (!m || !r || !r.ok || !r.split || r.split.items.length !== m.MOVABLE.length || !ctx || LAB.split.state === 'sending') return;
     LAB.hold = null;
     if (guestOn()) {
       try { ctx.toast(STRINGS.guestSplit, 3500); } catch (e) { /* no toast */ }

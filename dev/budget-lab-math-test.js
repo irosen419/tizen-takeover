@@ -462,6 +462,14 @@ check('split: Fit cap to my split frees at least the total; the body for the Pi 
   same([s.mode, s.cap], ['cap', 23]);
   const f = L.compute({ lab: lab(1334), merchants: MERCHANTS, today: TODAY, session: s });
   assert.ok(f.split.pool >= f.split.total && f.split.over === 0);
+  // With cuts: lines past R fit no cap, since the cuts only count up to what the cap spends.
+  const cut = run({ session: { mode: 'cap', cap: 40, keep: null, cuts: { Amazon: 400 }, split: { savings: 900, awws: 150, buffer: 350 } } });
+  assert.strictEqual(cut.split.fits, false, 'total 1400 > R 1334');
+  const s2 = { mode: 'cap', cap: 40, keep: null, cuts: { Amazon: 400 }, split: { savings: 800, awws: 150, buffer: 350 } };
+  const cut2 = run({ session: s2 });
+  assert.strictEqual(cut2.split.fits, true);
+  const f2 = L.compute({ lab: lab(1334), merchants: MERCHANTS, today: TODAY, session: L.fitCapToSplit(s2, cut2) });
+  assert.strictEqual(f2.split.over, 0, 'Fit cap with cuts frees the lines');
   const big = at40({ savings: 2000, awws: 0, buffer: 0 });
   same([big.split.fitCap, big.split.fits], [0, false]);
   same(L.splitBody(at40({ savings: 10, awws: 20, buffer: 30 })), { savings: 10, awws: 20, buffer: 30 });

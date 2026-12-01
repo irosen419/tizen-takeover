@@ -909,7 +909,7 @@ async function main() {
       const amounts = (await text(page, '#panel .bl-cut .bl-camount')).split(' | ');
       return labels.map((l, i) => l + ' · ' + amounts[i]);
     };
-    const destVals = (page) => page.evaluate(() => Array.prototype.map.call(document.querySelectorAll('#panel .bl-drow'), (n) =>
+    const destVals = (page) => page.evaluate(() => Array.prototype.map.call(document.querySelectorAll('#panel .bl-drow:not(.bl-unassigned), #panel .bl-split'), (n) =>
       n.querySelector('.bl-dname').textContent + ': ' + n.querySelector('.bl-dval').textContent));
     const fills = (page) => page.evaluate(() => Array.prototype.map.call(document.querySelectorAll('#panel .bl-fill, #panel .bl-dfill'), (n) => n.style.transform));
     // The sample: room 186.40 over 3 days of a 16 day month. p_i is
@@ -929,7 +929,9 @@ async function main() {
         assert(/PUT IT SOMEWHERE|Put it somewhere/.test(await labPanel(page)), 'no Put it somewhere');
         let dest = await destVals(page);
         assert(dest.join(' | ') === 'Card day: On track | Savings: $0 of $500 | AWWS: $0 of $150 | Buffer: $0 of $350', 'destinations: ' + dest.join(' | '));
-        assert(!(await has(page, '#panel .bl-dest.f, #panel .bl-dest .f')), 'Put it somewhere takes focus');
+        // Card day only reads; the movable lines take focus (dev/budget-lab-split-test.js).
+        assert(!(await has(page, '#panel .bl-dest.f, #panel .bl-dest .bl-drow.f')), 'card day takes focus');
+        assert(await has(page, '#panel .bl-dest .bl-split.f'), 'the lines take no focus');
         // The panel is longer than its box at this size: it scrolls to the focused row.
         await goTo(page, 'cut-0');
         const view = await page.evaluate(() => {
@@ -1069,10 +1071,11 @@ async function main() {
         // Cap $0: everything kept, the split filled in order and the rest is extra.
         await press(page, 'ArrowLeft', 110);
         d = await destVals(page);
-        assert(d.join(' | ') === 'Card day: Covered | Savings: $500 of $500 | AWWS: $150 of $150 | Buffer: $350 of $350', 'cap $0: ' + d.join(' | '));
-        assert(/\+\$334 more to savings/.test(await labPanel(page)), 'extra: ' + await labPanel(page));
+        assert(d.join(' | ') === 'Card day: Covered | Savings: $500 | AWWS: $150 | Buffer: $350', 'cap $0: ' + d.join(' | '));
+        assert(/Unassigned, stays in checking\s*\$334/.test(await labPanel(page)), 'unassigned: ' + await labPanel(page));
+        // Card day full; each line its share of the $1,334 freed.
         const f = await page.evaluate(() => Array.prototype.map.call(document.querySelectorAll('#panel .bl-dfill'), (n) => n.style.transform));
-        assert(f.join() === 'scaleX(1),scaleX(1),scaleX(1),scaleX(1)', 'fills: ' + f.join());
+        assert(f.join() === 'scaleX(1),scaleX(0.3748),scaleX(0.1124),scaleX(0.2624)', 'fills: ' + f.join());
         noErrors(page);
       } finally {
         await page.ctx.close();

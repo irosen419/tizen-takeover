@@ -644,7 +644,9 @@
     var fit = clamp(Math.floor(toCents(raw) + EPS), 0, capMax);
     return { plan: plan, view: { pool: pool, items: items, total: total,
       unassigned: toCents(Math.max(0, pool - total)), over: toCents(Math.max(0, total - pool)),
-      changed: changed, fitCap: fit, fits: raw >= -EPS } };
+      // Cuts only count up to what the cap spends (F = min(Fwant, c * D)), so
+      // K never passes R: lines that ask for more than R fit no cap at all.
+      changed: changed, fitCap: fit, fits: raw >= -EPS && total <= L.R + EPS } };
   }
 
   // The calculated cap and the owner's own cap side by side, cuts left out:
@@ -880,7 +882,8 @@
   }
 
   // The session's buckets for POST /budget/split: { savings, awws, buffer }
-  // in dollars, a bucket the snapshot does not send as 0.
+  // in dollars, a bucket the snapshot does not send as 0 (the widget only
+  // saves when all three are sent).
   function splitBody(result) {
     var a = splitAmounts(result);
     var out = {};

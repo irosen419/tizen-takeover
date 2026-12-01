@@ -392,9 +392,10 @@
    somewhere. The head carries what the cap frees; each line has small
    arrows around its bar, which is its share of that pool. The arrows are
    quiet until the row has focus; the keys are named once, under the head. */
-.bl-dhead { display: flex; align-items: baseline; margin-top: 0; }
-.bl-dhead > .bu-label { flex: 1 1 auto; min-width: 0; margin-top: 0; white-space: normal; overflow: visible; word-wrap: break-word; }
-.bl-dpool { flex: 0 0 auto; margin-left: 0.8rem; font-size: 1.6rem; line-height: 1.35; font-weight: 600; color: var(--bu-ok); white-space: nowrap; }
+/* The head stays one line; when the pool (and Save) don't fit beside it they wrap under it. */
+.bl-dhead { display: flex; flex-wrap: wrap; align-items: baseline; margin-top: 0; }
+.bl-dhead > .bu-label { flex: 0 0 auto; max-width: 100%; margin-top: 0; margin-right: 0.8rem; }
+.bl-dpool { flex: 0 0 auto; margin-left: auto; font-size: 1.6rem; line-height: 1.35; font-weight: 600; color: var(--bu-ok); white-space: nowrap; }
 .bl-dest > .bl-msub { margin-bottom: 0.2rem; }
 .bl-panel .bl-dest .bl-split { margin-left: -1.1rem; margin-right: -1.1rem; padding: 0.3rem 1.1rem 0.4rem; }
 .bl-split .bl-dval { color: var(--text); font-weight: 600; }

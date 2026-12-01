@@ -405,7 +405,7 @@ function edgeOn(p, id) {
             const b = body.getBoundingClientRect();
             const f = document.querySelector('#panel .is-focused');
             const fr = f.getBoundingClientRect();
-            const heads = Array.prototype.map.call(document.querySelectorAll('#panel .bl-msec > .bu-label, #panel .bl-dest > .bu-label, #panel .bl-chart-head'), (n) => {
+            const heads = Array.prototype.map.call(document.querySelectorAll('#panel .bl-msec > .bu-label, #panel .bl-dest > .bu-label, #panel .bl-dhead > .bu-label, #panel .bl-chart-head'), (n) => {
               const cs = getComputedStyle(n);
               return { t: n.textContent, lines: Math.round(n.offsetHeight / parseFloat(cs.lineHeight)), lh: parseFloat(cs.lineHeight) / parseFloat(cs.fontSize),
                 cut: n.scrollWidth > n.clientWidth + 1 || n.scrollHeight > n.clientHeight + 1 };
