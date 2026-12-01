@@ -106,8 +106,8 @@
   }
 
   // Stock: owned items, low first, then by name. Usual: everything, by name.
-  function stock(products, place) {
-    return products.filter(function (p) { return p.owned && (!place || p.location === place); })
+  function stock(products, place, q) {
+    return products.filter(function (p) { return p.owned && (!place || p.location === place) && matches(p, q); })
       .sort(function (a, b) { return (b.low ? 1 : 0) - (a.low ? 1 : 0) || byName(a, b); });
   }
   function usual(products, place, q) {
@@ -226,6 +226,38 @@
     return s;
   }
 
+  // Puts a list's rows in this order without emptying it first: rows that
+  // did not change stay the same nodes, so the page keeps its scroll place
+  // (an emptied list jumps a phone back to the top). A tapped button that
+  // was redrawn gets its focus back on the new row.
+  function syncList(ul, build) {
+    var had = document.activeElement, key = '', id = '';
+    if (had && had !== ul && ul.contains(had) && had.getAttribute) {
+      key = had.getAttribute('data-k') || '';
+      var r = had;
+      while (r && r.parentNode !== ul) r = r.parentNode;
+      id = r && r.getAttribute ? r.getAttribute('data-id') || '' : '';
+    }
+    // Rows are built only now, after the focus is noted (a redrawn row loses it).
+    var nodes = build(), stamp = {}, k;
+    for (k = 0; k < nodes.length; k++) nodes[k].__keep = stamp;
+    // Rows that leave go first, so the rest never move needlessly.
+    for (k = ul.childNodes.length - 1; k >= 0; k--) if (ul.childNodes[k].__keep !== stamp) ul.removeChild(ul.childNodes[k]);
+    for (var i = 0; i < nodes.length; i++) {
+      var cur = ul.childNodes[i] || null;
+      if (cur !== nodes[i]) ul.insertBefore(nodes[i], cur);
+    }
+    while (ul.childNodes.length > nodes.length) ul.removeChild(ul.lastChild);
+    if (key && id && document.activeElement !== had) {
+      for (var j = 0; j < nodes.length; j++) {
+        if (nodes[j].getAttribute('data-id') !== id) continue;
+        var b = nodes[j].querySelector('[data-k="' + key + '"]');
+        if (b && !b.disabled) { try { b.focus(); } catch (e) { /* stays */ } }
+        break;
+      }
+    }
+  }
+
   function el(tag, cls, text) {
     var n = document.createElement(tag);
     if (cls) n.className = cls;
@@ -314,6 +346,8 @@
     searchBox.appendChild(searchLabel);
     searchBox.appendChild(searchIn);
     searchIn.addEventListener('input', function () { query = searchIn.value; render(); });
+    // One row node per product, kept while nothing it shows changed.
+    var rowCache = {};
     view.appendChild(searchBox);
 
     // Place chips (wrap to a second row; no fixed widths).
@@ -484,6 +518,7 @@
       var open = el('button', 'px-open');
       open.type = 'button';
       open.setAttribute('aria-label', T('pantry.edit', 'Edit {name}', { name: p.name }));
+      open.setAttribute('data-k', 'open');
       open.appendChild(thumb(p));
       var text = el('span', 'px-text');
       if (p.brand) text.appendChild(el('span', 'px-brand', p.brand));
@@ -508,12 +543,14 @@
       step.setAttribute('aria-label', T('pantry.howMany', 'How many {name}', { name: p.name }));
       var minus = btn('px-step-btn', null, 'minus');
       minus.setAttribute('aria-label', T('pantry.less', 'One less'));
+      minus.setAttribute('data-k', 'minus');
       minus.disabled = !!p.pending || !p.owned || p.qty <= 0;
       minus.addEventListener('click', function () { send([{ op: 'adjust', id: p.id, by: -1 }]); });
       var qty = el('span', 'px-qty', p.owned ? amount(p.qty) : '0');
       qty.setAttribute('aria-live', 'polite');
       var plus = btn('px-step-btn', null, 'plus');
       plus.setAttribute('aria-label', T('pantry.more', 'One more'));
+      plus.setAttribute('data-k', 'plus');
       plus.disabled = !!p.pending;
       plus.addEventListener('click', function () { send([{ op: 'adjust', id: p.id, by: 1 }]); });
       step.appendChild(minus);
@@ -522,6 +559,7 @@
       ctl.appendChild(step);
       var cart = btn('px-cart' + (p.onList ? ' is-on' : ''), p.onList ? T('pantry.listOn', 'On list') : T('pantry.listAdd', 'Add to list'), p.onList ? 'check' : 'plus');
       cart.setAttribute('aria-pressed', p.onList ? 'true' : 'false');
+      cart.setAttribute('data-k', 'cart');
       cart.setAttribute('aria-label', p.onList ? T('pantry.cartOff', 'On list: {name}. Tap to take it off the grocery list', { name: p.name }) : T('pantry.cartOn', 'Add to list: {name}. Tap to put it on the grocery list', { name: p.name }));
       cart.disabled = !!p.pending;
       cart.addEventListener('click', function () { want(p.id, p.name, !p.onList); });
@@ -542,7 +580,7 @@
       segUsual.setAttribute('aria-pressed', tab === 'usual' ? 'true' : 'false');
       segStock.className = 'px-seg-btn' + (tab === 'stock' ? ' is-on' : '');
       segUsual.className = 'px-seg-btn' + (tab === 'usual' ? ' is-on' : '');
-      searchBox.style.display = tab === 'usual' ? '' : 'none';
+      searchLabel.textContent = tab === 'usual' ? T('pantry.search', 'Search usual items') : T('pantry.searchStock', 'Search what’s at home');
       paintChips();
       paintStores();
 
@@ -551,9 +589,17 @@
       banner.className = 'px-banner' + (msg ? ' is-on' : '');
       view.className = 'px' + (st === 'offline' ? ' is-offline' : '');
 
-      var shown = byStores(tab === 'usual' ? usual(all, place, query) : stock(all, place), stores);
-      list.innerHTML = '';
-      shown.forEach(function (p) { list.appendChild(row(p)); });
+      var shown = byStores(tab === 'usual' ? usual(all, place, query) : stock(all, place, query), stores);
+      var keep = {};
+      syncList(list, function () { return shown.map(function (p) {
+        // A row shows the product and whether its place shows ("All" chip).
+        var sig = JSON.stringify(p) + '|' + (place ? 1 : 0);
+        var c0 = rowCache[p.id];
+        if (!c0 || c0.sig !== sig) c0 = rowCache[p.id] = { sig: sig, li: row(p) };
+        keep[p.id] = 1;
+        return c0.li;
+      }); });
+      Object.keys(rowCache).forEach(function (k) { if (!keep[k]) delete rowCache[k]; });
       empty.innerHTML = '';
       if (!d) {
         empty.appendChild(el('p', 'px-empty-text', st === 'offline' ? '' : T('pantry.loading', 'Loading the pantry…')));
@@ -561,7 +607,7 @@
         empty.appendChild(icon('shelf', 'px-empty-ic'));
         if (stores.length) {
           empty.appendChild(el('p', 'px-empty-title', T('pantry.noneForStores', 'Nothing for these stores')));
-        } else if (tab === 'usual' && fold(query)) {
+        } else if (fold(query)) {
           empty.appendChild(el('p', 'px-empty-title', T('pantry.noMatch', 'Nothing matches')));
         } else {
           empty.appendChild(el('p', 'px-empty-title', place ? T('pantry.emptyPlace', 'Nothing here yet') : T('pantry.emptyTitle', 'Nothing in the pantry yet')));
@@ -896,6 +942,9 @@
         if (scrim.parentNode) scrim.parentNode.removeChild(scrim);
         if (box.parentNode) box.parentNode.removeChild(box);
         if (sheet && sheet.box === box) sheet = null;
+        // The row may have been redrawn while the sheet was open (a save):
+        // focus goes back to the same product's row, wherever it is now.
+        if (from && !document.body.contains(from)) from = rowCache[id] ? rowCache[id].li.querySelector('.px-open') : null;
         if (from && from.focus) { try { from.focus(); } catch (e) { /* gone */ } }
       }
       sheet = {
