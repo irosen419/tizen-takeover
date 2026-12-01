@@ -1331,7 +1331,7 @@
     var R = STRINGS.receipt;
     var row = el('div', 'bu-trow bu-payoff-row');
     el('span', 'bu-trow-label bu-cut', row, p.moves.length ? fill(R.payoffWith, { m: p.moves.join(' + ') }) : R.payoffNone);
-    el('span', 'bu-trow-value' + (p.left < 0 ? ' is-neg' : ''), row, cash(p.left));
+    el('span', 'bu-trow-value' + (Math.round(p.left) < 0 ? ' is-neg' : ''), row, cash(p.left));
     return row;
   }
 
