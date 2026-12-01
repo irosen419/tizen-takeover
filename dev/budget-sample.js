@@ -2,7 +2,7 @@
  * The made-up budget snapshot for the tests, the screenshots and the preview,
  * and the Spanish words for the budget tiles.
  *
- *   node dev/budget-sample.js [--covered|--short] [--negative] [--payday] [--receipt|--receipt-covered|--receipt-short] [--outlook|--outlook-ahead] | \
+ *   node dev/budget-sample.js [--covered|--short] [--negative] [--payday] [--receipt|--receipt-covered|--receipt-short] [--outlook|--outlook-ahead] [--full-payoff] | \
  *     HUB_TOKEN=preview-token-not-a-secret-000000 node pi/hubctl.js budget set -
  *
  * prints the sample (pi/fixtures/budget-sample.json) with sentAt one minute
@@ -37,7 +37,9 @@ const SECTIONS = require('../pi/budget').SECTIONS;
  * autopay, 'covered', or 'short' even with autopay, $312 more; every figure made up), outlook (true adds
  * cardDay.outlook, the "Next 3 months" page; 'ahead' starts it ahead of plan; needs receipt), trend (pace.days
  * becomes the Spending widget's month, spendingDays() below: Oct 16 to Nov 15), where (true adds the
- * trends section of whereSample() below, the Where it goes page; an object is used as the section) }.
+ * trends section of whereSample() below, the Where it goes page; an object is used as the section),
+ * fullPayoff (true adds cardDay.fullPayoff, the "Paying every card in full" rows on the Card day
+ * full screen: FULL_PAYOFF below) }.
  */
 function snapshot(opts) {
   opts = opts || {};
@@ -106,6 +108,7 @@ function snapshot(opts) {
   }
   if (opts.receipt) applyReceipt(s, opts.receipt === true ? 'autopay' : opts.receipt);
   if (opts.outlook && s.cardDay) applyOutlook(s, opts.outlook);
+  if (opts.fullPayoff && s.cardDay) s.cardDay.fullPayoff = JSON.parse(JSON.stringify(FULL_PAYOFF));
   if (opts.pace !== undefined) {
     // The pace streak: 'fresh' (no capped day logged yet, no streak),
     // 'over' (yesterday went over), or a number of days under in a row
@@ -136,6 +139,15 @@ function snapshot(opts) {
   for (const k of SECTIONS) if (s[k]) s[k].asOf = s.sentAt;
   return s;
 }
+
+// cardDay.fullPayoff: what checking is left with after paying every card in full,
+// with no money moves and then with each set of them (made up).
+const FULL_PAYOFF = [
+  { moves: [], left: 1677 },
+  { moves: ['Savings'], left: 1177 },
+  { moves: ['Savings', 'Mercury'], left: 982 },
+  { moves: ['Savings', 'Mercury', 'Brokerage'], left: -140 }
+];
 
 // pace 'month': spent per day, Oct 16 to Nov 15 (made up).
 const MONTH = [72.4, 48.1, 95.6, 61.2, 38.9, 84.3, 57.5, 66.8, 121.4, 45.2, 52.7, 78.3, 63.9, 41.6, 88.2,
@@ -408,6 +420,6 @@ if (require.main === module) {
   const s = snapshot({ sentAt: new Date(Date.now() - 60000).toISOString().replace(/\.\d+Z$/, 'Z'),
     short: args.indexOf('--short') >= 0, shortFirst: args.indexOf('--short-first') >= 0 || args.indexOf('--autopay') >= 0,
     autopay: args.indexOf('--autopay') >= 0, negative: args.indexOf('--negative') >= 0,
-    outlook: args.indexOf('--outlook-ahead') >= 0 ? 'ahead' : args.indexOf('--outlook') >= 0, receipt: args.indexOf('--receipt-covered') >= 0 ? 'covered' : args.indexOf('--receipt-short') >= 0 ? 'short' : args.indexOf('--receipt') >= 0 ? 'autopay' : false, payday: args.indexOf('--payday') >= 0 });
+    outlook: args.indexOf('--outlook-ahead') >= 0 ? 'ahead' : args.indexOf('--outlook') >= 0, receipt: args.indexOf('--receipt-covered') >= 0 ? 'covered' : args.indexOf('--receipt-short') >= 0 ? 'short' : args.indexOf('--receipt') >= 0 ? 'autopay' : false, payday: args.indexOf('--payday') >= 0, fullPayoff: args.indexOf('--full-payoff') >= 0 });
   process.stdout.write(JSON.stringify(s, null, 2) + '\n');
 }

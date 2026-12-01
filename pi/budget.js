@@ -50,6 +50,8 @@ const STEP_KINDS = ['pay', 'bill', 'reserve'];
 const PLAN_KINDS = ['first', 'autopay'];
 const BASES = ['first', 'autopay'];
 const MAX_PLAN = 6;
+const MAX_PAYOFF_ROWS = 8;
+const MAX_PAYOFF_MOVES = 3;
 // Card day's receipt (cardDay.receipt): the lines of the budget site's own sum.
 const RECEIPT_KEYS = ['checking', 'paychecks', 'billsBefore', 'cardsToday', 'cardCharges', 'billsAfter', 'buys'];
 const MAX_RECEIPT_ITEMS = 12;
@@ -212,6 +214,23 @@ function checkOutlook(o) {
   return out;
 }
 
+// cardDay.fullPayoff: 2 to 8 rows of { moves: [labels], left: signed dollars }.
+// The first row is the one with no money moves; every other row names 1 to 3.
+function checkFullPayoff(s) {
+  const rows = F.listOf(s, 'fullPayoff', MAX_PAYOFF_ROWS, '', true);
+  if (rows.length < 2) throw wrong('"fullPayoff" needs at least 2 rows');
+  return F.eachEntry(rows, 'payoff row', (e, where) => {
+    const moves = F.listOf(e, 'moves', MAX_PAYOFF_MOVES, where, true);
+    if (where === 'payoff row 1' ? moves.length : !moves.length) {
+      throw wrong(where === 'payoff row 1' ? 'the first row has no money moves' : '"moves" is empty', where);
+    }
+    return {
+      moves: moves.map((v, n) => F.textOf({ m: v }, 'm', 24, where + ', move ' + (n + 1), true, 'moves')),
+      left: amountOf(e, 'left', where, true, { signed: true })
+    };
+  });
+}
+
 const CHECK = {
   room: (s) => {
     const out = {};
@@ -275,6 +294,12 @@ const CHECK = {
     // rest of card day is still good.
     if (field(s, 'outlook') !== undefined) {
       try { out.outlook = checkOutlook(s.outlook); } catch (e) { /* dropped */ }
+    }
+    // Paying every card in full: what checking is left with, first with no
+    // money moves, then with each set of moves. A bad list is dropped on its
+    // own, like the outlook.
+    if (field(s, 'fullPayoff') !== undefined) {
+      try { out.fullPayoff = checkFullPayoff(s); } catch (e) { /* dropped */ }
     }
     return out;
   },
@@ -624,7 +649,7 @@ function sectionCounts(name, s) {
     return { daysLeft: s.daysLeft, throughDate: s.throughDate, state: s.roomPerDay < 0 ? 'negative' : s.roomPerDay < s.cap ? 'under' : 'at', refund: s.roomIfRefund !== undefined };
   }
   if (name === 'cardDay') {
-    return { date: s.date, daysAway: s.daysAway, covered: s.covered, byAutopay: s.byAutopay === true, payments: (s.plan || []).length, transfers: (s.transfers || []).length, paychecks: (s.paychecks || []).length, outlook: s.outlook ? s.outlook.months.length : 0 };
+    return { date: s.date, daysAway: s.daysAway, covered: s.covered, byAutopay: s.byAutopay === true, payments: (s.plan || []).length, transfers: (s.transfers || []).length, paychecks: (s.paychecks || []).length, outlook: s.outlook ? s.outlook.months.length : 0, fullPayoffRows: (s.fullPayoff || []).length };
   }
   if (name === 'goals') {
     const c = { goals: s.items.length };
@@ -681,7 +706,8 @@ function sectionLine(name, s) {
   }
   if (name === 'cardDay') {
     return c.date + ' (in ' + plural(c.daysAway, 'day') + '), ' + (c.covered ? 'covered' : c.byAutopay ? 'covered by autopay' : 'not covered') + ', ' +
-      (c.payments ? plural(c.payments, 'payment') + ', ' : '') + plural(c.transfers, 'transfer') + ', ' + plural(c.paychecks, 'paycheck');
+      (c.payments ? plural(c.payments, 'payment') + ', ' : '') + plural(c.transfers, 'transfer') + ', ' + plural(c.paychecks, 'paycheck') +
+      (c.fullPayoffRows ? ', ' + plural(c.fullPayoffRows, 'full payoff row') : '');
   }
   if (name === 'goals') {
     const parts = GOAL_STATES.filter((st) => c[st]).map((st) => c[st] + ' ' + st.replace('-', ' '));

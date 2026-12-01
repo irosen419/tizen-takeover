@@ -187,6 +187,63 @@ async function main() {
         { const pt = await panelText(page); assert(!/Next \d months/.test(pt), 'empty strip shown: ' + pt.slice(0, 120)); }
         while (await page.evaluate(() => window.HUB_TEST.open())) { await H.key(page, 'Escape'); await H.sleep(400); }
       });
+      const PAYOFF = () => H.budgetSample.snapshot({ fullPayoff: true }).cardDay.fullPayoff;
+      const tileText = () => page.evaluate(() => document.querySelector('.cell[data-widget="budget-card"] .tile-body').textContent);
+      const closeAll = async (pg) => { while (await pg.evaluate(() => window.HUB_TEST.open())) { await H.key(pg, 'Escape'); await H.sleep(400); } };
+      await check('full payoff: rows in order under the plan, coral below zero, the tile unchanged, OK does nothing', async () => {
+        await inject(page, snap('autopay'));
+        const before = await tileText();
+        await inject(page, snap('autopay', (x) => { x.cardDay.fullPayoff = PAYOFF(); }));
+        assert(await tileText() === before, 'tile changed');
+        await H.openPanel(page, 'budget-card');
+        const r = await page.evaluate(() => {
+          const sec = document.querySelector('#panel .bu-payoff');
+          if (!sec) return null;
+          const keys = Array.prototype.map.call(document.querySelectorAll('#panel .bu-psec'), (n) => n.getAttribute('data-key'));
+          return { head: sec.querySelector('.bu-label').textContent, keys: keys,
+            rows: Array.prototype.map.call(sec.querySelectorAll('.bu-payoff-row'), (n) => [n.querySelector('.bu-trow-label').textContent, n.querySelector('.bu-trow-value').textContent, n.querySelector('.bu-trow-value').className]) };
+        });
+        assert(r && r.head === 'Paying every card in full', JSON.stringify(r));
+        assert(r.keys.join() === 'plan,payoff,pay', 'order: ' + r.keys.join());
+        assert(JSON.stringify(r.rows.map((x) => x[0])) === JSON.stringify(['No money moves', 'With Savings', 'With Savings + Mercury', 'With Savings + Mercury + Brokerage']), JSON.stringify(r.rows));
+        assert(JSON.stringify(r.rows.map((x) => x[1])) === JSON.stringify(['$1,677', '$1,177', '$982', '\u2212$140']), JSON.stringify(r.rows));
+        assert(r.rows.map((x) => / is-neg/.test(x[2])).join() === 'false,false,false,true', JSON.stringify(r.rows));
+        const coral = await page.evaluate(() => { const v = document.querySelectorAll('#panel .bu-payoff-row .bu-trow-value'); return [getComputedStyle(v[0]).color, getComputedStyle(v[3]).color]; });
+        assert(coral[0] !== coral[1], 'negative not coloured: ' + coral.join());
+        const fits = await page.evaluate(() => Array.prototype.every.call(document.querySelectorAll('#panel .bu-payoff-row .bu-trow-value'), (v) => v.scrollWidth <= v.clientWidth + 1));
+        assert(fits, 'an amount is clipped');
+        for (let n = 0; n < 12 && await focusedKey(page) !== 'payoff'; n++) await H.key(page, 'ArrowDown');
+        assert(await focusedKey(page) === 'payoff', 'could not focus the payoff rows');
+        await H.key(page, 'Enter'); await H.sleep(400);
+        assert(await focusedKey(page) === 'payoff' && await page.evaluate(() => !!document.querySelector('#panel .bu-payoff')), 'OK changed the panel');
+        await H.key(page, 'ArrowDown'); await H.sleep(200);
+        assert(await focusedKey(page) === 'pay', 'Down from the payoff rows: ' + await focusedKey(page));
+        await H.key(page, 'ArrowUp'); await H.key(page, 'ArrowUp'); await H.sleep(200);
+        assert(await focusedKey(page) === 'plan', 'Up to the plan: ' + await focusedKey(page));
+        await closeAll(page);
+      });
+      await check('full payoff: Guest mode blurs its amounts and keeps the words', async () => {
+        await H.openPanel(page, 'budget-card');
+        await page.evaluate(() => window.HUB_GUEST.set(true)); await H.sleep(400);
+        const n = await page.evaluate(() => document.querySelectorAll('#panel .bu-payoff .guest-blur').length);
+        assert(n === 4, 'blurred ' + n);
+        const t = await readable(page, '#panel .bu-payoff');
+        assert(/No money moves/.test(t) && /With Savings \+ Mercury/.test(t) && !/\$\s?\d|1,677|982|140/.test(t), t);
+        await page.evaluate(() => window.HUB_GUEST.set(false)); await H.sleep(300);
+        await closeAll(page);
+      });
+      await check('full payoff: missing or with no good row, no section; bad rows are skipped', async () => {
+        await inject(page, snap('autopay'));
+        await H.openPanel(page, 'budget-card');
+        assert(await page.evaluate(() => !document.querySelector('#panel .bu-payoff')) && !/Paying every card/.test(await panelText(page)), 'shown without fullPayoff');
+        await closeAll(page);
+        const r = await page.evaluate(() => {
+          const t = window.HUB_BUDGET_TEST;
+          return t.payoffData ? [t.payoffData({}), t.payoffData({ fullPayoff: 'x' }), t.payoffData({ fullPayoff: [{ moves: 'Savings', left: 1 }, { moves: [], left: 'x' }] }),
+            t.payoffData({ fullPayoff: [{ moves: [], left: 5 }, { moves: [3], left: 2 }, null, { moves: ['A', 'B', 'C', 'D'], left: 1 }, { moves: ['Savings'], left: -2 }] })] : 'no hook';
+        });
+        assert(JSON.stringify(r) === JSON.stringify([null, null, null, [{ moves: [], left: 5 }, { moves: ['Savings'], left: -2 }]]), JSON.stringify(r));
+      });
       await check('no outlook in the snapshot: no tab strip', async () => {
         await inject(page, snap('autopay'));
         await H.openPanel(page, 'budget-card');
@@ -206,6 +263,22 @@ async function main() {
         await H.key(es, 'Enter');
         await H.sleep(500);
         assert(await es.evaluate(() => document.querySelector('#panel .panel-hint').textContent) === 'Atrás para volver al recibo', 'hint');
+        while (await es.evaluate(() => window.HUB_TEST.open())) { await H.key(es, 'Escape'); await H.sleep(400); }
+      });
+      await check('Spanish: the full payoff rows fit, amounts never clip', async () => {
+        // The budget app sends the move labels as the owner named them: here in Spanish.
+        await inject(es, snap('autopay', (x) => { x.cardDay.fullPayoff = [{ moves: [], left: 1677 }, { moves: ['Ahorros'], left: 1177 }, { moves: ['Ahorros', 'Mercury'], left: 982 }, { moves: ['Ahorros', 'Mercury', 'Inversiones'], left: -140 }]; }));
+        await H.openPanel(es, 'budget-card');
+        const r = await es.evaluate(() => {
+          const sec = document.querySelector('#panel .bu-payoff');
+          const labels = Array.prototype.map.call(sec.querySelectorAll('.bu-trow-label'), (n) => ({ t: n.textContent, cut: n.scrollWidth > n.clientWidth + 1 }));
+          const vals = Array.prototype.map.call(sec.querySelectorAll('.bu-trow-value'), (n) => n.scrollWidth <= n.clientWidth + 1);
+          return { head: sec.querySelector('.bu-label').textContent, labels: labels, vals: vals };
+        });
+        assert(r.head === 'Pagar todas las tarjetas completas', r.head);
+        assert(r.labels.map((l) => l.t).join('|') === 'Sin mover dinero|Con Ahorros|Con Ahorros + Mercury|Con Ahorros + Mercury + Inversiones', JSON.stringify(r.labels));
+        assert(!r.labels[2].cut, 'Con Ahorros + Mercury is cut');
+        assert(r.vals.every(Boolean), 'an amount is clipped');
       });
     } finally { await es.ctx.close(); }
   } finally { await env.stop(); }
