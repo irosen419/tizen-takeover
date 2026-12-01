@@ -1,12 +1,14 @@
 /*
  * Pictures of the Card day receipt prototype (tile, panel, level 2):
  *   node dev/budget-receipt-shots.js --out <folder> --scenes <list> [--snapshot <file.json>]
- *        [--kind autopay|covered|short] [--lang en|es] [--prefix <name>] [--scale 2]
+ *        [--kind autopay|covered|short] [--lang en|es] [--prefix <name>] [--scale 2] [--full-payoff]
  *
  * scenes (comma separated): tile, panel, bills, cards. Each writes
  * <prefix>-<scene>.png (prefix default "after"; a Spanish scene ends -es).
  *   tile    the Budget layout (the same one dev/budget-autopay-shots.js takes)
  *   panel   the Card day panel, OK on the tile
+ *   panel-end    the panel with focus on its last part (Next paycheck), so the plan column is scrolled to its end
+ *   panel-guest  panel-end with Guest mode on (no amounts)
  *   bills   level 2 on "Bills from Dec 1 until the Dec 2 paycheck"
  *   outlook      the "Next 3 months" page (Right on the receipt); the panel scene shows its tab strip
  *   outlook-guest the outlook page with Guest mode switched on while it is open (no amounts)
@@ -18,7 +20,8 @@
  * through the Pi's own validator (pi/budget.js) and reaches the TV the way a
  * live copy does. An older checkout ignores the receipt, which is how the
  * "before" pictures are taken: same snapshot file (--snapshot), same layout,
- * same clock.
+ * same clock. --full-payoff adds cardDay.fullPayoff ("Paying every card in
+ * full", dev/budget-sample.js); without it the same panel is the "before".
  * Needs Playwright and port 8095 free. Every figure is made up.
  */
 'use strict';
@@ -47,6 +50,7 @@ function snapshot() {
   const file = arg('--snapshot');
   const s = file ? JSON.parse(fs.readFileSync(file, 'utf8'))
     : H.budgetSample.snapshot({ sentAt: FRESH, payday: true, receipt: KIND, outlook: arg('--outlook-kind') || true });
+  if (args.indexOf('--full-payoff') >= 0) s.cardDay.fullPayoff = H.budgetSample.snapshot({ fullPayoff: true }).cardDay.fullPayoff;
   s.sentAt = FRESH;
   Object.keys(s).forEach((k) => { if (s[k] && typeof s[k] === 'object' && s[k].asOf) s[k].asOf = FRESH; });
   return s;
@@ -76,6 +80,14 @@ async function main() {
             if (scene === 'outlook-guest') await page.evaluate(() => window.HUB_GUEST.set(true));
             await H.sleep(500);
           }
+          if (scene === 'panel-end' || scene === 'panel-guest') {
+            for (let n = 0; n < 14; n++) {
+              if (await page.evaluate(() => { const f = document.querySelector('#panel .is-focused'); return !!f && f.getAttribute('data-key') === 'pay'; })) break;
+              await H.key(page, 'ArrowDown'); await H.sleep(120);
+            }
+            await H.sleep(500);
+          }
+          if (scene === 'panel-guest') { await page.evaluate(() => window.HUB_GUEST.set(true)); await H.sleep(500); }
           if (scene === 'bills' || scene === 'cards') {
             const want = scene === 'bills' ? 'rc-billsAfter' : 'rc-cardsToday';
             for (let n = 0; n < 10; n++) {
@@ -89,6 +101,7 @@ async function main() {
           await page.screenshot({ path: file });
           // Back out to the tile for the next scene.
           while (await page.evaluate(() => window.HUB_TEST.open())) { await H.key(page, 'Escape'); await H.sleep(500); }
+          if (scene === 'panel-guest') await page.evaluate(() => window.HUB_GUEST.set(false));
           await H.idle(page);
         }
         console.log(file);

@@ -127,6 +127,10 @@
       payOn: 'Pay on {d}',
       leaveFor: 'Leave for autopay',
       planNote: 'A plan to read, nothing here pays a card or moves money.',
+      // Paying every card in full, with and without money moves ({m}: "Savings + Mercury")
+      payoffHead: 'Paying every card in full',
+      payoffNone: 'No money moves',
+      payoffWith: 'With {m}',
       okHint: 'OK for details',
       backHint: 'Back to the receipt',
       nextPay: 'Next paycheck {d} · {n}',
@@ -812,6 +816,7 @@
     // The days away, from the date itself once the TV's day has moved on.
     var left = day - td;
     if (c.away === null || left !== c.away) c.away = Math.max(0, left);
+    c.payoff = payoffData(s);
     c.rc = receiptData(s, c);
     c.ol = c.rc ? outlookData(s) : null;
     c.tone = c.covered ? 'is-ok' : c.byAuto ? 'is-under' : 'is-neg';
@@ -821,6 +826,22 @@
     return c;
   }
 
+
+  // cardDay.fullPayoff: what checking is left with after paying every card in full, with no
+  // money moves and then with each set of them. Only well formed rows; null when none are.
+  function payoffData(s) {
+    var list = isArr(s.fullPayoff) ? s.fullPayoff : [];
+    var out = [];
+    for (var i = 0; i < list.length && out.length < 8; i++) {
+      var r = list[i];
+      if (!r || typeof r !== 'object' || !isArr(r.moves) || r.moves.length > 3 || num(r.left) === null) continue;
+      var moves = [];
+      for (var j = 0; j < r.moves.length; j++) if (str(r.moves[j])) moves.push(str(r.moves[j]));
+      if (moves.length !== r.moves.length) continue;
+      out.push({ moves: moves, left: r.left });
+    }
+    return out.length ? out : null;
+  }
 
   /* ---------- Card day receipt ---------- */
 
@@ -1253,6 +1274,13 @@
       }
       el('div', 'bu-pline is-quiet', pls, R.planNote);
     }
+    if (c.payoff) {
+      // Focusable only so a long panel scrolls to it; OK does nothing here.
+      var pos = el('div', 'bu-psec bu-payoff f' + (colB ? '' : ' is-after'), side);
+      pos.setAttribute('data-key', 'payoff');
+      el('div', 'bu-label', pos, R.payoffHead);
+      for (i = 0; i < c.payoff.length; i++) pos.appendChild(payoffRow(c.payoff[i]));
+    }
     var nxt = rcNextText(c, 'long');
     if (nxt) {
       var ps = el('div', 'bu-psec f', side);
@@ -1295,6 +1323,15 @@
     el('span', 'bu-trow-label bu-cut', row, p.label);
     var v = el('span', 'bu-trow-value', row, cash(p.amount));
     if (p.auto && !mode) el('span', 'bu-prow-auto', v, STRINGS.autoPay);
+    return row;
+  }
+
+  // One way to pay every card in full: "No money moves" or "With Savings + Mercury", and what checking is left with.
+  function payoffRow(p) {
+    var R = STRINGS.receipt;
+    var row = el('div', 'bu-trow bu-payoff-row');
+    el('span', 'bu-trow-label bu-cut', row, p.moves.length ? fill(R.payoffWith, { m: p.moves.join(' + ') }) : R.payoffNone);
+    el('span', 'bu-trow-value' + (Math.round(p.left) < 0 ? ' is-neg' : ''), row, cash(p.left));
     return row;
   }
 
@@ -1805,6 +1842,7 @@
     store: S,
     outlookCalc: outlookCalc,
     outlookData: outlookData,
+    payoffData: payoffData,
     refresh: function () { refreshAll(); updateBanner(); },
     seen: function () { return seenList().slice(); }
   };

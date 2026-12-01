@@ -596,4 +596,10 @@
 .bu-odot { display: inline-block; width: 0.7rem; height: 0.7rem; border-radius: 50%; vertical-align: middle; background: var(--bu-ok); }
 .bu-odot.is-neg { background: var(--bu-neg); }
 
+
+/* Card day full screen: "Paying every card in full", one row per set of money moves.
+   The label may cut (bu-cut); the amount never does. */
+.bu-payoff .bu-label { margin-bottom: 0.2rem; }
+.bu-payoff .bu-payoff-row:last-child { border-bottom: 0; }
+
 .css-end { top: 0; }

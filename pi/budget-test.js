@@ -188,6 +188,54 @@ async function main() {
     });
   });
 
+  await check('cardDay fullPayoff: rows in order, signed amounts, a bad list is dropped and card day kept', () => {
+    const ROWS = [
+      { moves: [], left: 1677 },
+      { moves: ['Savings'], left: 1177.004 },
+      { moves: ['Savings', 'Mercury'], left: 982 },
+      { moves: ['Savings', 'Mercury', 'Brokerage'], left: -140.5, note: 'dropped' }
+    ];
+    const c = (rows) => one('cardDay', Object.assign({}, CARD, { fullPayoff: rows })).clean;
+    const good = c(ROWS);
+    assert.deepStrictEqual(good.fullPayoff, [
+      { moves: [], left: 1677 },
+      { moves: ['Savings'], left: 1177 },
+      { moves: ['Savings', 'Mercury'], left: 982 },
+      { moves: ['Savings', 'Mercury', 'Brokerage'], left: -140.5 }
+    ]);
+    const long = c([{ moves: [], left: 1 }, { moves: ['Brokerage-and-emergency-fund-transfer'], left: 2 }]);
+    assert.strictEqual(Array.from(long.fullPayoff[1].moves[0]).length, 24);
+    assert.ok(/…$/.test(long.fullPayoff[1].moves[0]));
+    const nine = [{ moves: [], left: 1 }];
+    for (let n = 0; n < 8; n++) nine.push({ moves: ['M' + n], left: n });
+    const bads = [
+      'x', [], [{ moves: [], left: 1 }], nine,
+      [{ moves: ['Savings'], left: 1 }, { moves: ['Mercury'], left: 2 }],
+      [{ moves: [], left: 1 }, { moves: [], left: 2 }],
+      [{ moves: [], left: 1 }, { moves: ['A', 'B', 'C', 'D'], left: 2 }],
+      [{ moves: [], left: 1 }, { moves: ['Savings'] }],
+      [{ moves: [], left: 1 }, { moves: ['Savings'], left: 'lots' }],
+      [{ moves: [], left: 1 }, { moves: [5], left: 2 }],
+      [{ moves: [], left: 1 }, { moves: 'Savings', left: 2 }],
+      [{ moves: [], left: 1 }, 'row'],
+      [{ moves: [], left: 1 }, { moves: ['Savings'], left: -2000000 }]
+    ];
+    bads.forEach((b, n) => {
+      const r = one('cardDay', Object.assign({}, CARD, { fullPayoff: b }));
+      assert.ok(r.clean && !('fullPayoff' in r.clean), 'bad fullPayoff ' + n + ' is dropped');
+      assert.strictEqual(r.clean.date, '2026-11-19');
+    });
+    const neg = c([{ moves: [], left: -310.25 }, { moves: ['Savings'], left: -10 }]);
+    assert.strictEqual(neg.fullPayoff[0].left, -310.25);
+    assert.strictEqual(neg.fullPayoff[1].left, -10);
+    // ./hub budget show: a count only, never a label or an amount.
+    const m = budget.merge(null, budget.normalizeSnapshot(snap({ cardDay: Object.assign({ asOf: '2026-11-16T15:05:00Z' }, CARD, { fullPayoff: ROWS }) }), NOW), NOW);
+    const text = budget.summaryLines(m.data).join('\n') + JSON.stringify(budget.summaryData(m.data));
+    assert.ok(/covered, 0 transfers, 0 paychecks, 4 full payoff rows, as of/.test(text), text);
+    assert.strictEqual(budget.summaryData(m.data).sections.cardDay.fullPayoffRows, 4);
+    ['Savings', 'Mercury', '1677', '982', '140'].forEach((w) => assert.ok(text.indexOf(w) < 0, 'shows ' + w));
+  });
+
   await check('cardDay autopay days: byAutopay, autopayShortBy and the payment plan', () => {
     const short = Object.assign({}, CARD, { covered: false, shortBy: 954.2 });
     const plan = [
