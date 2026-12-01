@@ -1808,8 +1808,41 @@
       "ha": { "expose": true, "icon": "mdi:sleep" }
     },
     {
-      "id": "check",
+      "id": "sunrise",
       "n": 40,
+      "name": "Sunrise",
+      "es": "Amanecer",
+      "desc": "Very dim red that warms to gold over 15 minutes. The lamp and bars join at 11.",
+      "descEs": "Rojo muy tenue que se vuelve dorado en 15 minutos. La lámpara y las barras se suman a los 11.",
+      "group": "timelapse",
+      "sw": ["#ff1e00", "#ff6a14", "#ff9a3c", "#ffb46b"],
+      "bri": 100,
+      "wash": null,
+      "vases": { "design": "v-static", "c": ["#ffb46b", "#ffb46b", "#ffb46b", "#ffb46b"], "bri": 170, "sx": 128 },
+      "halos": { "bri": 200, "guitar": "h-vases", "drum": "h-vases", "mic": "h-vases" },
+      "wled": null,
+      "render": { "type": "wled-effects" },
+      "needs": { "mic": false, "sides": true, "candles": false, "song": null },
+      "param": null,
+      "sequence": {
+        "kind": "sunrise",
+        "minutes": 15,
+        "stepSeconds": 10,
+        "goveeAt": 11,
+        "colors": [[0, "#ff1e00"], [0.3, "#ff4a0a"], [0.55, "#ff7a1e"], [0.75, "#ff9a3c"], [1, "#ffb46b"]]
+      },
+      "govee": {
+        "look": {
+          "lamp": { "brightness": 60, "color": [255, 180, 107] },
+          "bars": { "brightness": 45, "color": [255, 180, 107] }
+        }
+      },
+      "sound": null,
+      "ha": { "expose": true, "icon": "mdi:weather-sunset-up" }
+    },
+    {
+      "id": "check",
+      "n": 41,
       "hidden": true,
       "name": "Wall check",
       "es": "Prueba de la pared",

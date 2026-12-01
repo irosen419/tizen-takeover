@@ -136,8 +136,10 @@ const byId = {};
 catalog.moods.forEach((m) => { byId[m.id] = m; });
 const fxId = (key) => catalog.fx[key].id;
 // The plan's moods; the still ones (Still light, 2026-11-29) are checked on their own below.
-const visible = catalog.moods.filter((m) => !m.hidden && !m.still);
+// The Time lapse moods (Sunrise) are checked in pi/moods-sunrise-test.js.
+const visible = catalog.moods.filter((m) => !m.hidden && !m.still && m.group !== 'timelapse');
 const still = catalog.moods.filter((m) => !m.hidden && m.still);
+const timelapse = catalog.moods.filter((m) => !m.hidden && m.group === 'timelapse');
 const lookIds = looksLib.BUILT_IN.map((l) => l.id);
 
 check('validate() finds nothing wrong (with the built-in look ids)', () => {
@@ -157,6 +159,8 @@ check('25 visible moods with exactly the ids of plan 2.3 plus the Menorah varian
   assert.deepStrictEqual(visible.map((m) => m.n), IDS.map((x, i) => i + 1));
   // The still moods come after them in numbering, but first in the Whole wall row (before Rainforest).
   assert.deepStrictEqual(still.map((m) => m.n), still.map((x, i) => 26 + i));
+  // Then the Time lapse moods.
+  assert.deepStrictEqual(timelapse.map((m) => [m.id, m.n]), [['sunrise', 40]]);
   const order = catalog.moods.map((m) => m.id);
   assert.ok(still.every((m) => order.indexOf(m.id) < order.indexOf('rainforest')), 'still moods before Rainforest');
   assert.strictEqual(new Set(catalog.moods.map((m) => m.id)).size, catalog.moods.length);

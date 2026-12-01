@@ -1365,7 +1365,7 @@ function moodsPath(p) {
 }
 
 function moodsGovee(g) {
-  return g === 'set' ? 'lamp and bars with the mood' : g === 'music' ? 'lamp and bars left alone (music lights on)'
+  return g === 'set' ? 'lamp and bars with the mood' : g === 'later' ? 'lamp and bars join part way' : g === 'music' ? 'lamp and bars left alone (music lights on)'
     : g === 'none' ? 'no lamp and bars look for this mood' : g === 'failed' ? 'lamp and bars could not be set' : 'lamp and bars left alone';
 }
 
@@ -1392,6 +1392,8 @@ function moodsLine(s) {
   if (s.engine && s.engine.kind !== 'none') line += ' Pi-drawn engine: ' + s.engine.kind + (s.engine.running ? ', running.' : ', idle.');
   if (s.state !== 'error' && s.problem === 'interrupted' && n.id !== 'off') line += ' Candle lighting was interrupted by a restart: set the mood again.';
   if (s.state !== 'error' && s.problem === 'candles' && n.id !== 'off') line += ' Not every candle reached the wall: set the mood again.';
+  if (s.sunrise) line += ' Sunrise frame ' + s.sunrise.frame + ' of ' + s.sunrise.of + ', full in about ' + Math.max(0, Math.ceil((s.sunrise.endsAt - Date.now()) / 60000)) + ' min.';
+  if (s.state !== 'error' && s.problem === 'sunrise' && n.id !== 'off') line += ' The sunrise stopped part way (a restart, or the wall stopped answering): set it again to start over.';
   if (s.state === 'error') line += s.problem === 'refused' ? ' Last change: the wall refused it.' : s.problem === 'reply' ? ' Last change: the wall gave an answer that could not be read.' : ' Last change: the wall did not answer.';
   if (s.dry) line += ' Dry run only (MOODS_DRY=1).';
   return line;
@@ -1437,6 +1439,11 @@ function moodsDryText(r) {
   else if (p.govee && p.govee.clear) bits.push('lamp and bars preset cleared');
   if (p.engine && p.engine.args) bits.push('Pi-drawn engine ' + p.engine.kind);
   else if (p.engine && p.engine.refused) bits.push('Pi-drawn engine refused (' + p.engine.refused + ')');
+  if (p.govee && p.govee.later && p.govee.later.length) bits.push('lamp and bars join at minute ' + p.govee.later[0].minute);
+  const q = p.sequence;
+  if (q && q.kind === 'sunrise') {
+    bits.push('then a frame every ' + Math.round(q.stepMs / 1000) + ' s for ' + q.minutes + ' min (' + q.frames.map((f) => 'min ' + f.minute + ': bri ' + f.bri + ' ' + f.color).join(', ') + '), at most about ' + q.maxMa + ' mA of ' + q.budgetMa);
+  }
   if (p.approx && p.approx.length) bits.push('approximate: ' + p.approx.join(', '));
   if (p.checks && p.checks.length) bits.push('FAILED CHECKS: ' + p.checks.join('; '));
   return 'Dry run, nothing sent: ' + bits.join(', ') + '.';
@@ -1448,6 +1455,7 @@ function moodsSetText(r, name) {
   const n = name || 'The mood';
   const now = r.now || {};
   const head = r.result === 'partial' ? n + ' is only partly on (the wall stopped answering part way).' : n + ' is on (' + moodsPath(now.path) + '; ' + moodsGovee(r.govee) + (now.sound ? '; with sound' : '') + ').';
+  if (r.sequence && r.sequence.kind === 'sunrise' && r.result !== 'partial') return n + ' has started: very dim now, full in ' + Math.round(r.sequence.steps * r.sequence.stepMs / 60000) + ' minutes (' + moodsGovee(r.govee) + '). Mood off or Wall off stops it.';
   return head + (r.message ? ' ' + r.message : '');
 }
 
