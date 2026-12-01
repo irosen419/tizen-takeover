@@ -110,8 +110,13 @@ function listFrom(reply) {
 // Resolves to the budget app's JSON answer; rejects with .status 400 for a
 // refusal the budget app explains, 502 when it is down or answers oddly.
 function send(op, opt) {
+  return call(requestFor(op), opt);
+}
+
+// One request to the budget app, r = { method, path, body } (budgetsplit.js
+// uses it too), with the same answers as send.
+function call(r, opt) {
   const o = opt || {};
-  const r = requestFor(op);
   let base;
   try { base = new URL(o.url || 'http://127.0.0.1:8000'); } catch (e) { return Promise.reject(bad('BUDGET_APP_URL is not an address', 500)); }
   const data = r.body ? JSON.stringify(r.body) : '';
@@ -157,4 +162,4 @@ function logText(op) {
     unmatch: 'screen said a planned buy\'s charge was not it' }[op.op];
 }
 
-module.exports = { OPS: OPS, MAX_LABEL: MAX_LABEL, MAX_MATCH: MAX_MATCH, MAX_AMOUNT: MAX_AMOUNT, checkOp: checkOp, requestFor: requestFor, listFrom: listFrom, send: send, logText: logText, isDate: isDate };
+module.exports = { OPS: OPS, MAX_LABEL: MAX_LABEL, MAX_MATCH: MAX_MATCH, MAX_AMOUNT: MAX_AMOUNT, checkOp: checkOp, requestFor: requestFor, call: call, listFrom: listFrom, send: send, logText: logText, isDate: isDate };

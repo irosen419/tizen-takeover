@@ -399,6 +399,85 @@ check('destinations: past the split is extra; a sent split wins, with fewer keys
   assert.strictEqual(sent.destinations.extra, 0);
 });
 
+/* ---------- the movable split ---------- */
+
+// R 1334 over 14 days: at $40 a day 774 is freed (cuts none).
+function at40(split) { return run({ session: { mode: 'cap', cap: 40, keep: null, cuts: {}, split: split } }); }
+
+check('split: the pool is what the cap frees, the saved amounts stand, unassigned and over', () => {
+  const r = at40();
+  assert.strictEqual(r.split.pool, 774);
+  same(r.split.items, [{ key: 'savings', amount: 500, saved: 500 }, { key: 'awws', amount: 150, saved: 150 }, { key: 'buffer', amount: 350, saved: 350 }]);
+  assert.strictEqual(r.split.total, 1000);
+  assert.strictEqual(r.split.unassigned, 0);
+  assert.strictEqual(r.split.over, 226);
+  assert.strictEqual(r.split.changed, false);
+  const z = run({ session: { mode: 'cap', cap: 0, keep: null, cuts: {} } });
+  assert.strictEqual(z.split.unassigned, 334);
+  assert.strictEqual(run({ lab: lab(-9.54) }).split.pool, 0, 'short: nothing to split');
+});
+
+check('split: lowering frees money as unassigned; raising takes unassigned, then the buckets below, never above', () => {
+  let r = at40();
+  let s = L.nudgeSplit(L.newSession(), r, 'savings', -1, 5);
+  same(s.split, { savings: 495, awws: 150, buffer: 350 });
+  // Buffer at 100: 274 unassigned at a $40 cap.
+  r = at40({ savings: 500, awws: 150, buffer: 100 });
+  assert.strictEqual(r.split.unassigned, 24);
+  s = L.setBucket(L.newSession(), r, 'awws', 200);
+  same(s.split, { savings: 500, awws: 200, buffer: 74 }, 'unassigned 24 first, then 26 from buffer');
+  s = L.setBucket(L.newSession(), r, 'buffer', 500);
+  same(s.split, { savings: 500, awws: 150, buffer: 124 }, 'the lowest bucket only takes unassigned');
+  s = L.setBucket(L.newSession(), r, 'savings', 5000);
+  same(s.split, { savings: 774, awws: 0, buffer: 0 }, 'never past the pool');
+  r = at40({ savings: 774, awws: 0, buffer: 0 });
+  same(L.nudgeSplit(L.newSession(), r, 'savings', 1, 5), L.newSession(), 'at the pool: no step');
+  assert.strictEqual(r.split.changed, true);
+});
+
+check('split: destinations follow the moved amounts; the total never passes the pool', () => {
+  const r = at40({ savings: 300, awws: 300, buffer: 100 });
+  same(r.destinations.buckets.map((b) => b.funded), [300, 300, 100]);
+  assert.strictEqual(r.destinations.extra, 74);
+  assert.strictEqual(r.split.unassigned, 74);
+  let s = { mode: 'cap', cap: 40, keep: null, cuts: {}, split: { savings: 300, awws: 300, buffer: 100 } };
+  for (let i = 0; i < 400; i++) s = L.nudgeSplit(s, L.compute(Object.assign({}, { lab: lab(1334), merchants: MERCHANTS, pace: pace(underDays(10)), today: TODAY, session: s })), ['savings', 'awws', 'buffer'][i % 3], 1, 25);
+  const end = L.compute({ lab: lab(1334), merchants: MERCHANTS, today: TODAY, session: s });
+  assert.ok(end.split.total <= end.split.pool, end.split.total + ' > ' + end.split.pool);
+});
+
+check('split: a finger on the line in $5 steps, the end is the pool', () => {
+  const r = at40({ savings: 0, awws: 0, buffer: 0 });
+  same(L.splitAt(L.newSession(), r, 'awws', 0.5).split, { savings: 0, awws: 385, buffer: 0 });
+  same(L.splitAt(L.newSession(), r, 'awws', 1).split, { savings: 0, awws: 774, buffer: 0 });
+  same(L.splitAt(L.newSession(), r, 'awws', -3).split, { savings: 0, awws: 0, buffer: 0 });
+});
+
+check('split: Fit cap to my split frees at least the total; the body for the Pi has all three', () => {
+  const r = at40();
+  // (1334 - 1000) / 14 = 23.85: $23 a day frees 1012.
+  assert.strictEqual(r.split.fitCap, 23);
+  assert.strictEqual(r.split.fits, true);
+  const s = L.fitCapToSplit(L.newSession(), r);
+  same([s.mode, s.cap], ['cap', 23]);
+  const f = L.compute({ lab: lab(1334), merchants: MERCHANTS, today: TODAY, session: s });
+  assert.ok(f.split.pool >= f.split.total && f.split.over === 0);
+  // With cuts: lines past R fit no cap, since the cuts only count up to what the cap spends.
+  const cut = run({ session: { mode: 'cap', cap: 40, keep: null, cuts: { Amazon: 400 }, split: { savings: 900, awws: 150, buffer: 350 } } });
+  assert.strictEqual(cut.split.fits, false, 'total 1400 > R 1334');
+  const s2 = { mode: 'cap', cap: 40, keep: null, cuts: { Amazon: 400 }, split: { savings: 800, awws: 150, buffer: 350 } };
+  const cut2 = run({ session: s2 });
+  assert.strictEqual(cut2.split.fits, true);
+  const f2 = L.compute({ lab: lab(1334), merchants: MERCHANTS, today: TODAY, session: L.fitCapToSplit(s2, cut2) });
+  assert.strictEqual(f2.split.over, 0, 'Fit cap with cuts frees the lines');
+  const big = at40({ savings: 2000, awws: 0, buffer: 0 });
+  same([big.split.fitCap, big.split.fits], [0, false]);
+  same(L.splitBody(at40({ savings: 10, awws: 20, buffer: 30 })), { savings: 10, awws: 20, buffer: 30 });
+  const two = run({ lab: lab(1334, { split: [{ key: 'savings', amount: 600 }, { key: 'extra', amount: 5 }] }) });
+  same(L.splitBody(two), { savings: 600, awws: 0, buffer: 0 });
+  same(two.split.items.map((i) => i.key), ['savings'], 'extra is not a movable line');
+});
+
 /* ---------- streak and yesterday ---------- */
 
 check('streak: a day with no cap is skipped, a day over breaks it', () => {

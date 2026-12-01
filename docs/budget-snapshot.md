@@ -190,7 +190,7 @@ The figures the Budget lab tile works its equations from (cap, what is kept on c
 | `monthDay` | whole number, 1 to 31 | required: the day of the month today, today included |
 | `autopayRoom` | dollars, may be negative | optional: the room to the autopay date, worked on the same morning basis as `room` (the autopay allowance less pending refunds plus `spentToday`). Sent whenever the budget app works it out; the TV uses it only when `room` is below zero |
 | `autopayDate` | date | optional: the day that plan is worked to (the earliest autopay day on or after card day) |
-| `split` | list, at most 4 | optional: `{ "key": "savings", "amount": 500 }`; `key` is `savings`, `awws`, `buffer` or `extra`, each at most once; `amount` is dollars. Where spare money on card day goes, in this order. Left out, the TV uses 500, 150 and 350 |
+| `split` | list, at most 4 | optional: `{ "key": "savings", "amount": 500 }`; `key` is `savings`, `awws`, `buffer` or `extra`, each at most once; `amount` is dollars. Where spare money on card day goes, in this order. Left out, the TV uses 500, 150 and 350. Budget lab moves Savings, AWWS and Buffer inside what the cap frees (raising one takes from what is unassigned, then from the lines below it; the total never passes the pool) and OK saves them: `POST /budget/split` `{ savings, awws, buffer }` to the hub server (`pi/budgetsplit.js`), which passes it to the budget app's `POST /api/lab/split` and stores the answer as `lab.split` at once. The log says `screen saved the Budget lab split`, never an amount |
 
 ### `merchants`: the top 5 merchants this month
 

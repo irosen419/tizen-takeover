@@ -388,6 +388,50 @@
 .bl-dfill.is-neg { background: var(--bu-neg); }
 .bl-panel .bl-dest .bl-dextra { color: var(--bu-ok); font-size: 1.6rem; }
 
+/* The movable lines (Savings, AWWS, Buffer): focusable rows inside Put it
+   somewhere. The head carries what the cap frees; each line has small
+   arrows around its bar, which is its share of that pool. The arrows are
+   quiet until the row has focus; the keys are named once, under the head. */
+/* The head stays one line; when the pool (and Save) don't fit beside it they wrap under it. */
+.bl-dhead { display: flex; flex-wrap: wrap; align-items: baseline; margin-top: 0; }
+.bl-dhead > .bu-label { flex: 0 0 auto; max-width: 100%; margin-top: 0; margin-right: 0.8rem; }
+.bl-dpool { flex: 0 0 auto; margin-left: auto; font-size: 1.6rem; line-height: 1.35; font-weight: 600; color: var(--bu-ok); white-space: nowrap; }
+.bl-dest > .bl-msub { margin-bottom: 0.2rem; }
+.bl-panel .bl-dest .bl-split { margin-left: -1.1rem; margin-right: -1.1rem; padding: 0.3rem 1.1rem 0.4rem; }
+.bl-split .bl-dval { color: var(--text); font-weight: 600; }
+.bl-split .bl-dval.is-even { color: var(--bu-under); }
+.bl-sline { display: flex; align-items: center; margin-top: 0.25rem; }
+.bl-strack { flex: 1 1 auto; margin: 0 0.6rem; overflow: visible; }
+.bl-strack .bl-dfill { border-radius: 0.25rem; }
+.bl-sarrow {
+  flex: 0 0 auto;
+  width: 0;
+  height: 0;
+  border-top: 0.8rem solid transparent;
+  border-bottom: 0.8rem solid transparent;
+  opacity: 0.2;
+}
+.bl-sarrow.is-left { border-right: 1.1rem solid var(--text); }
+.bl-sarrow.is-right { border-left: 1.1rem solid var(--text); }
+.bl-panel .is-focused .bl-sarrow { opacity: 1; }
+.bl-panel .is-focused .bl-sarrow.is-end { opacity: 0.2; }
+.bl-unassigned .bl-dname { color: var(--text-2); }
+.bl-unassigned .bl-dname.is-neg { color: var(--bu-neg); }
+.bl-unassigned .bl-dval { color: var(--bu-ok); font-weight: 600; }
+.bl-panel .bl-dest .bl-fit {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin: 0.4rem -1.1rem 0;
+  padding: 0.4rem 1.1rem;
+  background: rgba(255, 255, 255, 0.07);
+  font-size: 1.6rem;
+  line-height: 1.35;
+  color: var(--text);
+}
+.bl-fit-text { flex: 1 1 auto; min-width: 0; word-wrap: break-word; }
+.bl-fit .bl-keyhint { margin-left: 0.9rem; }
+
 /* Nothing scrolls past the last row, so the panel keeps no room under it; the
    short case has no rows to scroll with, so its chart is a little lower. */
 .bl-panel.is-full { padding-bottom: 0; }
@@ -641,6 +685,18 @@
 }
 .tablet .bl-save.is-done { background: rgba(255, 255, 255, 0.08); color: var(--text-2); font-weight: 500; cursor: default; }
 .tablet .bl-save.is-off { display: none; }
+/* The lines of the split drag like the cap: a knob on each bar, a wide
+   touch area, the arrows big enough for a finger, Save in the head. */
+.tablet .bl-split { touch-action: pan-y; }
+.tablet .bl-strack { height: 0.6rem; margin: 1.2rem 1.4rem; }
+.tablet .bl-strack:before { content: ''; position: absolute; left: -1rem; right: -1rem; top: -1.5rem; bottom: -1.5rem; }
+.tablet .bl-sknob { width: 2.2rem; height: 2.2rem; margin: -1.1rem 0 0 -1.1rem; }
+.tablet .bl-sarrow { opacity: 0.7; border-top-width: 1.3rem; border-bottom-width: 1.3rem; }
+.tablet .bl-sarrow.is-left { border-right-width: 1.8rem; }
+.tablet .bl-sarrow.is-right { border-left-width: 1.8rem; }
+.tablet .bl-sarrow.is-end { opacity: 0.2; }
+.tablet .bl-dhead { align-items: center; }
+
 /* The label wraps beside the button, so a long Spanish word never pushes it out. */
 .tablet .bl-herotop { align-items: center; }
 .tablet .bl-herotop .bl-label { min-width: 0; }
