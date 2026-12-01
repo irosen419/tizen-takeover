@@ -775,13 +775,42 @@ check('allocate: down gives to Unassigned; never over the pool, never below 0, w
   // A bucket stops at what the ones above it leave.
   same(amounts(L.allocate(rowsOf(500, 150, 350), 1000, 'awws', 900)), [500, 500, 0]);
   same(amounts(L.allocate(rowsOf(500, 150, 350), 1000, 'savings', 5000)), [1000, 0, 0]);
-  same(amounts(L.allocate(rowsOf(500.4, 150, 349.6), 1000, 'awws', 149.7)), [500, 150, 350]);
-  // Plans over the pool are fitted first, the lowest cut first; the sum never passes the pool.
-  const out = L.allocate(rowsOf(500, 150, 350), 300, 'savings', 295);
-  same(amounts(out), [295, 0, 0]);
-  same(amounts(L.allocate(rowsOf(500, 150, 350), 0, 'awws', 50)), [0, 0, 0]);
-  // An unknown key: just fitted.
-  same(amounts(L.allocate(rowsOf(100, 100, 100), 250, 'rent', 10)), [100, 100, 50]);
+  // Untouched buckets keep their cents; the moved one is whole dollars.
+  same(amounts(L.allocate(rowsOf(500.4, 150.5, 349.6), 1000, 'savings', 495)), [495, 150.5, 349.6]);
+  // Plans already over the pool: down changes only that bucket; up only by
+  // taking from the buckets under it, dollar for dollar (the total never grows).
+  same(amounts(L.allocate(rowsOf(500, 150, 350), 300, 'savings', 495)), [495, 150, 350]);
+  same(amounts(L.allocate(rowsOf(500, 150, 350), 300, 'buffer', 345)), [500, 150, 345]);
+  same(amounts(L.allocate(rowsOf(100, 150, 350), 300, 'savings', 105)), [105, 150, 345]);
+  same(amounts(L.allocate(rowsOf(350, 150, 100), 300, 'awws', 155)), [350, 150, 100], 'the buckets above already pass the pool: no room up');
+  same(amounts(L.allocate(rowsOf(100, 50, 350), 300, 'awws', 100)), [100, 100, 300]);
+  same(amounts(L.allocate(rowsOf(500, 150, 350), 0, 'awws', 50)), [500, 50, 350]);
+  // An unknown key: unchanged.
+  same(amounts(L.allocate(rowsOf(100, 100, 100), 250, 'rent', 10)), [100, 100, 100]);
+});
+
+check('nudgeSplit with plans over the pool (R 3000, 10 days, cap $270: $300 freed, plans 500/150/350): one Left touches only that bucket', () => {
+  const L10 = { room: 3000, spentToday: 0, daysLeft: 10, cardDate: '2026-11-27', monthDay: 17, split: SPLIT3 };
+  let s = { mode: 'cap', cap: 270, cuts: {} };
+  let r = L.compute({ lab: L10, today: TODAY, session: s });
+  same([r.split.pool, r.split.over], [300, 700]);
+  s = L.nudgeSplit(s, r, 'savings', -1);
+  r = L.compute({ lab: L10, today: TODAY, session: s });
+  same(L.splitBody(r), { savings: 495, awws: 150, buffer: 350 });
+  assert.strictEqual(r.split.over, 695);
+  // Right on buffer: nothing under it and nothing unassigned: no move.
+  same(L.nudgeSplit(s, r, 'buffer', 1).split, s.split);
+  // Right on AWWS: savings above it already takes the whole pool: no move.
+  same(L.nudgeSplit(s, r, 'awws', 1).split, s.split);
+  // Right on savings: it alone already passes the pool: no move either.
+  same(L.nudgeSplit(s, r, 'savings', 1).split, s.split);
+  // Cents of an untouched bucket go as they are.
+  const C = Object.assign({}, L10, { split: [{ key: 'savings', amount: 500 }, { key: 'awws', amount: 150.5 }, { key: 'buffer', amount: 350.25 }] });
+  s = { mode: 'cap', cap: 150, cuts: {} };
+  r = L.compute({ lab: C, today: TODAY, session: s });
+  s = L.nudgeSplit(s, r, 'savings', 1);
+  r = L.compute({ lab: C, today: TODAY, session: s });
+  same(L.splitBody(r), { savings: 505, awws: 150.5, buffer: 350.25 });
 });
 
 check('split view: the pool is what the cap keeps; Unassigned, over, each bucket\'s room', () => {

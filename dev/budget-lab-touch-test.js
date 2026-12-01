@@ -404,6 +404,43 @@ async function main() {
         assert.ok(/already fits/.test(await page.evaluate(() => document.querySelector('#panel .bl-fit-why').textContent)));
         assert.strictEqual(app.seen.length, 2, 'Fit cap never saves');
       });
+      await check('TV split: OK while the cap is still saving is ignored, never stuck; OK works again after the answer', async () => {
+        // Hold the cap's save for a moment.
+        await page.route('**/budget/goal', async (route) => { await H.sleep(1500); await route.continue(); });
+        const n = app.seen.length;
+        await focusKey(page, 'split-savings');
+        await H.key(page, 'ArrowLeft');
+        const first = (await split(page)).session;
+        await H.key(page, 'Enter');                 // the cap is on its way
+        await H.key(page, 'ArrowLeft');
+        await H.key(page, 'Enter');                 // ignored: a save is on its way
+        await H.until(() => app.seen.length === n + 1, 6000, 'the first split was not sent');
+        assert.deepStrictEqual(app.seen[n].body, first);
+        await H.until(() => page.evaluate(() => /Saved: your cap/.test((document.getElementById('toast') || {}).textContent || '')), 4000, 'no toast');
+        await H.sleep(800);
+        assert.strictEqual(app.seen.length, n + 1, 'the ignored OK sent something');
+        // Still a change on screen (the second Left): OK now saves it.
+        const second = (await split(page)).session;
+        assert.ok(second && second.savings === first.savings - 5, JSON.stringify(second));
+        await H.key(page, 'Enter');
+        await H.until(() => app.seen.length === n + 2, 6000, 'OK was stuck after the first save');
+        assert.deepStrictEqual(app.seen[n + 1].body, second);
+        await H.until(() => split(page).then((x) => !x.changed), 4000, 'the second split did not come back');
+        // A cap-only save on its way (no split change), then a split change and OK: never stuck.
+        await focusKey(page, 'cap');
+        await H.key(page, 'ArrowRight');
+        await H.key(page, 'Enter');
+        await focusKey(page, 'split-savings');
+        await H.key(page, 'ArrowLeft');
+        await H.key(page, 'Enter');                 // ignored: the cap is on its way
+        await H.until(() => page.evaluate(() => /Your cap saved/.test((document.getElementById('toast') || {}).textContent || '')), 6000, 'the cap was not saved');
+        assert.strictEqual(app.seen.length, n + 2);
+        const third = (await split(page)).session;
+        await H.key(page, 'Enter');
+        await H.until(() => app.seen.length === n + 3, 6000, 'OK was stuck after a cap-only save');
+        assert.deepStrictEqual(app.seen[n + 2].body, third);
+        await page.unroute('**/budget/goal');
+      });
       await check('TV split: closing the lab drops a split that was not saved', async () => {
         await focusKey(page, 'split-buffer');
         await H.key(page, 'ArrowLeft');

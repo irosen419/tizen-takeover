@@ -2171,15 +2171,19 @@
     LAB.hold = null;
     // Guest mode is read only: saveGoal says so, and nothing shared is touched.
     if (guestOn()) { saveGoal(ctx); return; }
-    if (LAB.splitSending) return;
+    // A save already on its way: this OK is ignored (as the cap's always
+    // was); OK works again once it is answered.
+    if (LAB.splitSending || LAB.goal.state === 'sending') return;
     if (readPref(snapshot().lab)) writePref(null);
     var v = Math.max(1, Math.min(1000, m.wholeDown(r.cap)));
     var body = m.splitBody(r);
     if (!body) { saveGoal(ctx, v); return; }
     // The cap first, then the split, each on its own: a split that fails
     // never takes the cap's save with it. One toast says how both went.
-    LAB.splitSending = true;
+    // splitSending is set only here, where the split is surely posted (and
+    // cleared by its answer), so no early return can leave it stuck.
     saveGoal(ctx, v, function (goalErr) {
+      LAB.splitSending = true;
       postSplit(body, function (splitErr) {
         LAB.splitSending = false;
         var text = !goalErr && !splitErr ? fill(STRINGS.splitSaved, { n: cash(v) }) : !goalErr ? STRINGS.splitFailed : !splitErr ? STRINGS.splitOnlySaved : STRINGS.goalFailed;

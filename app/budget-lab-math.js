@@ -687,48 +687,55 @@
     return { source: split.source, items: items };
   }
 
-  // Whole dollar plans that fit the pool: a plan over what is left is cut
-  // to it, the lowest buckets first (the order money fills them).
-  function fitPlans(rows, pool) {
-    var out = [];
-    var left = Math.max(0, Math.floor(pool + EPS));
+  // How far one bucket may go up: no higher than the pool less the buckets
+  // above it, and no more than Unassigned plus the buckets under it can give
+  // (so the plans together never grow past the pool). Never below its plan.
+  function topOf(rows, pool, at) {
+    var higher = 0;
+    var lower = 0;
+    var total = 0;
     for (var i = 0; i < rows.length; i++) {
-      var a = Math.max(0, Math.round(isNum(rows[i].amount) ? rows[i].amount : 0));
-      if (a > left) a = left;
-      left -= a;
-      out.push({ key: rows[i].key, amount: a });
+      if (i < at) higher += rows[i].amount;
+      if (i > at) lower += rows[i].amount;
+      total += rows[i].amount;
     }
-    return out;
+    var cur = rows[at].amount;
+    var free = Math.max(0, toCents(pool - total));
+    return Math.max(cur, Math.floor(toCents(Math.min(pool - higher, cur + free + lower)) + EPS));
   }
 
-  // One bucket set to value inside the pool (rows: [{ key, amount }] in
-  // bucket order, pool: whole dollars). The plans are first fitted to the
-  // pool; the bucket then goes from 0 up to what the buckets above it leave.
-  // Up takes from Unassigned (pool minus the plans) first, then from the
-  // buckets under it; down gives the difference to Unassigned. Never over
-  // the pool, never below 0, whole dollars. Returns a new list.
+  // One bucket set to value (rows: [{ key, amount }] in bucket order, pool:
+  // whole dollars). Only what the move needs changes: the other buckets
+  // keep their plans to the cent, even when the plans already need more
+  // than the pool. Down: that bucket only (the difference is Unassigned's,
+  // or less over the pool). Up, to at most topOf: from Unassigned first,
+  // then from the buckets under it (the last first), never more than the
+  // step needs. The moved bucket is whole dollars, never below 0. Returns a
+  // new list.
   function allocate(rows, pool, key, value) {
     var P = Math.max(0, Math.floor(pool + EPS));
-    var out = fitPlans(rows, P);
+    var out = [];
     var at = -1;
-    var higher = 0;
-    var sum = 0;
-    for (var i = 0; i < out.length; i++) {
-      if (out[i].key === key) at = i;
-      if (at < 0) higher += out[i].amount;
-      sum += out[i].amount;
+    for (var i = 0; i < rows.length; i++) {
+      out.push({ key: rows[i].key, amount: Math.max(0, isNum(rows[i].amount) ? toCents(rows[i].amount) : 0) });
+      if (rows[i].key === key) at = i;
     }
     if (at < 0 || !isNum(value)) return out;
-    var v = clamp(Math.round(value), 0, P - higher);
-    var delta = v - out[at].amount;
+    var cur = out[at].amount;
+    var v = Math.max(0, Math.round(value));
+    if (v < cur) { out[at].amount = v; return out; }
+    v = Math.min(v, topOf(out, P, at));
+    if (v <= cur) return out;
+    var total = 0;
+    for (i = 0; i < out.length; i++) total += out[i].amount;
+    var delta = toCents(v - cur);
+    var rest = toCents(delta - Math.min(Math.max(0, toCents(P - total)), delta));
     out[at].amount = v;
-    if (delta <= 0) return out;
-    var rest = delta - Math.min(P - sum, delta);
     for (var n = 1; rest > 0 && n < out.length - at; n++) {
       var j = TAKE_LAST_FIRST ? out.length - n : at + n;
       var t = Math.min(out[j].amount, rest);
-      out[j].amount -= t;
-      rest -= t;
+      out[j].amount = toCents(out[j].amount - t);
+      rest = toCents(rest - t);
     }
     return out;
   }
@@ -738,8 +745,8 @@
   //               keeps, less an 'extra' entry's fixed plan), 0 when short
   //   rows        [{ key, plan, snap, movable, value, max }]: plan is the
   //               session's (or the snapshot's) amount, snap the snapshot's,
-  //               value its whole dollar figure fitted to the pool and max
-  //               the most it can be (the pool less the buckets above)
+  //               value the same plan and max the most it can go up to
+  //               (topOf); mpool the pool for the movable buckets
   //   total       the plans together; unassigned the pool less total
   //               (whole, 0 or more); over what the plans need past the pool
   //   changed     the session's plans differ from the snapshot's
@@ -767,18 +774,16 @@
       if (toCents(p.amount) !== snap) changed = true;
     }
     var mpool = Math.max(0, Math.floor(pool - fixed + EPS));
-    var fitted = fitPlans(mov, mpool);
-    var above = 0;
     for (i = 0, n = 0; i < rows.length; i++) {
       if (!rows[i].movable) continue;
-      rows[i].value = fitted[n].amount;
-      rows[i].max = mpool - above;
-      above += fitted[n].amount;
+      rows[i].value = rows[i].plan;
+      rows[i].max = topOf(mov, mpool, n);
       n++;
     }
     total = toCents(total);
     var res = {
       pool: pool,
+      mpool: mpool,
       rows: rows,
       total: total,
       unassigned: Math.max(0, Math.floor(toCents(pool - total) + EPS)),
@@ -786,11 +791,10 @@
       changed: changed,
       fit: null
     };
-    var S = 0;
-    for (i = 0; i < rows.length; i++) S += Math.round(rows[i].plan);
+    var S = total;
     var R = w.R;
     var c = (R + w.F - S) / w.D;
-    if (K >= 0 && pool === S) res.fit = { ok: false, reason: 'fits' };
+    if (K >= 0 && pool === wholeDown(S)) res.fit = { ok: false, reason: 'fits' };
     else if (S > R + EPS) res.fit = { ok: false, reason: 'tooBig', need: wholeUp(S - R) };
     else if (c > w.capMax + EPS) res.fit = { ok: false, reason: 'tooSmall' };
     else res.fit = { ok: true, cap: Math.max(0, c), total: S };
@@ -913,7 +917,6 @@
     var sp = result.split;
     var rows = [];
     var row = null;
-    var mpool = 0;
     for (var i = 0; i < sp.rows.length; i++) {
       var r = sp.rows[i];
       if (!r.movable) continue;
@@ -921,11 +924,9 @@
       if (r.key === key) row = r;
     }
     if (!row) return s;
-    // The pool for the movable buckets: the first one's max.
-    for (i = 0; i < sp.rows.length; i++) if (sp.rows[i].movable) { mpool = sp.rows[i].max; break; }
-    var v = step(row.value, dir, size || KEEP_TICK, 0, row.max);
-    if (v === row.value) return s;
-    var out = allocate(rows, mpool, key, v);
+    var v = step(row.plan, dir, size || KEEP_TICK, 0, Math.max(row.plan, row.max));
+    if (v === row.plan) return s;
+    var out = allocate(rows, sp.mpool, key, v);
     s.split = {};
     for (i = 0; i < out.length; i++) s.split[out[i].key] = out[i].amount;
     return s;
@@ -941,12 +942,13 @@
   }
 
   // What OK sends to POST /budget/split, or null when nothing changed:
-  // { savings, awws, buffer }, whole dollars, 0 for a bucket not in the split.
+  // { savings, awws, buffer }: each plan as it stands (an untouched bucket
+  // keeps its cents), 0 for a bucket not in the split.
   function splitBody(result) {
     if (!result || !result.ok || !result.split || !result.split.changed) return null;
     var out = { savings: 0, awws: 0, buffer: 0 };
     var rows = result.split.rows;
-    for (var i = 0; i < rows.length; i++) if (rows[i].movable) out[rows[i].key] = Math.round(rows[i].plan);
+    for (var i = 0; i < rows.length; i++) if (rows[i].movable) out[rows[i].key] = toCents(rows[i].plan);
     return out;
   }
 
