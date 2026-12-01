@@ -353,8 +353,8 @@
 .bl-msec > .bl-mnote { padding-left: 0; padding-right: 0; margin-top: 0.4rem; }
 .bl-mnote.is-neg { color: var(--bu-neg); }
 
-/* Put it somewhere: not focusable. Name and figure on one line, the bar
-   under them. */
+/* Put it somewhere: name and figure on one line, the bar under them. Card
+   day is fixed; the split's buckets are focusable rows (below). */
 .bl-dest { padding: 0.6rem 1.4rem 0.2rem; }
 .bl-dest > .bu-label:first-child { margin-top: 0; }
 .bl-drow { padding: 0.15rem 0 0.1rem; }
@@ -386,7 +386,26 @@
   transform: scaleX(0);
 }
 .bl-dfill.is-neg { background: var(--bu-neg); }
-.bl-panel .bl-dest .bl-dextra { color: var(--bu-ok); font-size: 1.6rem; }
+.bl-panel .bl-dest .bl-dextra { color: var(--text-2); font-size: 1.6rem; }
+.bl-panel .bl-dest .bl-dextra.is-ok { color: var(--bu-ok); }
+.bl-panel .bl-dest .bl-dextra.is-neg { color: var(--bu-neg); }
+
+/* A bucket the owner moves: a focusable row (the same thick edge as every
+   row) that lines up with the fixed rows, small drawn arrows by its figure. */
+.bl-panel .bl-dest .bl-dmove { margin: 0.1rem -1.4rem; padding: 0.2rem 1.1rem 0.3rem; }
+.bl-drow-top .bl-dstep { -webkit-flex: 0 0 auto; flex: 0 0 auto; display: -webkit-flex; display: flex; -webkit-align-items: center; align-items: center; align-self: center; }
+.bl-drow-top .bl-dstep + .bl-dval { margin-left: 0.6rem; }
+.bl-drow-top .bl-dval + .bl-dstep { margin-left: 0.6rem; }
+.bl-arrow.is-small { border-top-width: 0.75rem; border-bottom-width: 0.75rem; margin: 0; }
+.bl-arrow.is-small.is-left { border-right-width: 1.05rem; }
+.bl-arrow.is-small.is-right { border-left-width: 1.05rem; }
+.bl-panel .bl-dest .bl-dkeys { margin-top: 0.3rem; }
+.bl-panel .bl-dest .bl-fit { margin: 0.4rem -1.4rem 0.2rem; padding: 0.35rem 1.1rem 0.4rem; }
+.bl-fit-top { display: -webkit-flex; display: flex; -webkit-align-items: baseline; align-items: baseline; }
+.bl-fit-text { -webkit-flex: 1 1 auto; flex: 1 1 auto; min-width: 0; font-size: 1.6rem; line-height: 1.35; font-weight: 600; color: var(--text); word-wrap: break-word; }
+.bl-fit-top .bl-keyhint { margin-left: 0.8rem; }
+.bl-fit-why { font-size: 1.5rem; line-height: 1.4; color: var(--text-3); word-wrap: break-word; }
+.bl-fit.is-off .bl-fit-text { font-weight: 500; color: var(--text-3); }
 
 /* Nothing scrolls past the last row, so the panel keeps no room under it; the
    short case has no rows to scroll with, so its chart is a little lower. */
@@ -644,5 +663,9 @@
 /* The label wraps beside the button, so a long Spanish word never pushes it out. */
 .tablet .bl-herotop { align-items: center; }
 .tablet .bl-herotop .bl-label { min-width: 0; }
+/* A bucket's arrows: a finger-sized tap area around each small triangle. */
+.tablet .bl-drow-top .bl-dstep { min-width: 4.4rem; min-height: 4.4rem; margin: -1.2rem 0; -webkit-justify-content: center; justify-content: center; }
+.tablet .bl-drow-top .bl-dstep + .bl-dval, .tablet .bl-drow-top .bl-dval + .bl-dstep { margin-left: 0.2rem; }
+.tablet .bl-arrow.is-small { opacity: 0.85; }
 
 .css-end { top: 0; }

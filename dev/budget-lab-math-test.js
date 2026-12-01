@@ -8,7 +8,8 @@
  * cap from the last cycle, new data while the tab is open and a pinned Daily
  * room cap. Then the cuts' limits, the destinations, the streak and
  * yesterday, each suggested move, the key steps, the runway line, the
- * runway chart's days and fixed y range, and broken data. The figures are made up (this repository is public). Only what ships
+ * runway chart's days and fixed y range, the split's buckets inside the freed
+ * pool (allocate, nudgeSplit, fit cap to my split), and broken data. The figures are made up (this repository is public). Only what ships
  * with Node is used. Prints one line per check, then "N passed, M failed".
  */
 'use strict';
@@ -749,6 +750,113 @@ check('week: the last 7 days against your cap and that day\'s logged cap, each j
   const r = run({ pace: pace, today: '2026-11-17' });
   assert.strictEqual(r.week.length, 7);
   assert.strictEqual(r.streak.count, 2);
+});
+
+/* ---------- the split: buckets inside the freed pool ---------- */
+
+const SPLIT3 = [{ key: 'savings', amount: 500 }, { key: 'awws', amount: 150 }, { key: 'buffer', amount: 350 }];
+function rowsOf(a, b, c) { return [{ key: 'savings', amount: a }, { key: 'awws', amount: b }, { key: 'buffer', amount: c }]; }
+function amounts(list) { return list.map((x) => x.amount); }
+
+check('allocate: up takes from Unassigned first, then from the buckets under it (the last first)', () => {
+  // Pool 1100, plans 1000: 100 unassigned. Savings +150: 100 from Unassigned, 50 from buffer.
+  same(amounts(L.allocate(rowsOf(500, 150, 350), 1100, 'savings', 650)), [650, 150, 300]);
+  // Only Unassigned needed.
+  same(amounts(L.allocate(rowsOf(500, 150, 350), 1100, 'awws', 200)), [500, 200, 350]);
+  // More than buffer has: buffer to 0, then AWWS.
+  same(amounts(L.allocate(rowsOf(500, 150, 350), 1000, 'savings', 900)), [900, 100, 0]);
+  // The last bucket has nothing under it: only Unassigned.
+  same(amounts(L.allocate(rowsOf(500, 150, 350), 1100, 'buffer', 2000)), [500, 150, 450]);
+});
+
+check('allocate: down gives to Unassigned; never over the pool, never below 0, whole dollars', () => {
+  same(amounts(L.allocate(rowsOf(500, 150, 350), 1000, 'awws', 100)), [500, 100, 350]);
+  same(amounts(L.allocate(rowsOf(500, 150, 350), 1000, 'awws', -40)), [500, 0, 350]);
+  // A bucket stops at what the ones above it leave.
+  same(amounts(L.allocate(rowsOf(500, 150, 350), 1000, 'awws', 900)), [500, 500, 0]);
+  same(amounts(L.allocate(rowsOf(500, 150, 350), 1000, 'savings', 5000)), [1000, 0, 0]);
+  same(amounts(L.allocate(rowsOf(500.4, 150, 349.6), 1000, 'awws', 149.7)), [500, 150, 350]);
+  // Plans over the pool are fitted first, the lowest cut first; the sum never passes the pool.
+  const out = L.allocate(rowsOf(500, 150, 350), 300, 'savings', 295);
+  same(amounts(out), [295, 0, 0]);
+  same(amounts(L.allocate(rowsOf(500, 150, 350), 0, 'awws', 50)), [0, 0, 0]);
+  // An unknown key: just fitted.
+  same(amounts(L.allocate(rowsOf(100, 100, 100), 250, 'rent', 10)), [100, 100, 50]);
+});
+
+check('split view: the pool is what the cap keeps; Unassigned, over, each bucket\'s room', () => {
+  // R 3000 over 10 days: at $150 a day the cap keeps 1500.
+  const L10 = { room: 3000, spentToday: 0, daysLeft: 10, cardDate: '2026-11-27', monthDay: 17, split: SPLIT3 };
+  let r = L.compute({ lab: L10, today: TODAY, session: { mode: 'cap', cap: 150, cuts: {} } });
+  assert.strictEqual(r.split.pool, 1500);
+  same([r.split.total, r.split.unassigned, r.split.over, r.split.changed], [1000, 500, 0, false]);
+  same(r.split.rows.map((x) => [x.key, x.value, x.max]), [['savings', 500, 1500], ['awws', 150, 1000], ['buffer', 350, 850]]);
+  // At $250 a day it keeps 500: the plans need 500 more; savings shows 500 of 500, the rest nothing.
+  r = L.compute({ lab: L10, today: TODAY, session: { mode: 'cap', cap: 250, cuts: {} } });
+  same([r.split.pool, r.split.unassigned, r.split.over], [500, 0, 500]);
+  same(r.destinations.buckets.map((b) => [b.funded, b.planned]), [[500, 500], [0, 150], [0, 350]]);
+  // Short at the cap: no pool.
+  r = L.compute({ lab: L10, today: TODAY, session: { mode: 'cap', cap: 320, cuts: {} } });
+  same([r.split.pool, r.split.over], [0, 1000]);
+});
+
+check('nudgeSplit: $5 steps inside the pool, the plan becomes the shown amount, OK\'s body', () => {
+  const L10 = { room: 3000, spentToday: 0, daysLeft: 10, cardDate: '2026-11-27', monthDay: 17, split: SPLIT3 };
+  let s = { mode: 'cap', cap: 150, cuts: {} };
+  let r = L.compute({ lab: L10, today: TODAY, session: s });
+  assert.strictEqual(L.splitBody(r), null, 'nothing changed: no POST');
+  s = L.nudgeSplit(s, r, 'awws', 1);
+  same(s.split, { savings: 500, awws: 155, buffer: 350 });
+  r = L.compute({ lab: L10, today: TODAY, session: s });
+  same(r.destinations.buckets.map((b) => [b.funded, b.planned]), [[500, 500], [155, 155], [350, 350]]);
+  same([r.split.unassigned, r.split.changed], [495, true]);
+  same(L.splitBody(r), { savings: 500, awws: 155, buffer: 350 });
+  // A held key: $100 a step; savings to the top of the pool takes Unassigned, then buffer, then AWWS.
+  for (let i = 0; i < 12; i++) { s = L.nudgeSplit(s, r, 'savings', 1, 100); r = L.compute({ lab: L10, today: TODAY, session: s }); }
+  same(s.split, { savings: 1500, awws: 0, buffer: 0 });
+  same([r.split.unassigned, r.split.over], [0, 0]);
+  // At an end a press changes nothing (the same plans).
+  const same0 = L.nudgeSplit(s, r, 'buffer', -1);
+  same(same0.split, s.split);
+  // Down frees to Unassigned.
+  s = L.nudgeSplit(s, r, 'savings', -1, 5);
+  r = L.compute({ lab: L10, today: TODAY, session: s });
+  same([s.split.savings, r.split.unassigned], [1495, 5]);
+  // Back to the snapshot's plans: no POST.
+  r = L.compute({ lab: L10, today: TODAY, session: { mode: 'cap', cap: 150, cuts: {}, split: { savings: 500, awws: 150, buffer: 350 } } });
+  assert.strictEqual(L.splitBody(r), null);
+  // A bucket not in the split goes as 0.
+  r = L.compute({ lab: Object.assign({}, L10, { split: [{ key: 'savings', amount: 100 }] }), today: TODAY, session: { mode: 'cap', cap: 150, cuts: {}, split: { savings: 120 } } });
+  same(L.splitBody(r), { savings: 120, awws: 0, buffer: 0 });
+  // The split survives new data (normalizeSession) and a copy.
+  same(L.normalizeSession(s, r).split, s.split);
+});
+
+check('fit cap to my split: the cap at which the pool equals the plans, or why not', () => {
+  const L10 = { room: 3000, spentToday: 0, daysLeft: 10, cardDate: '2026-11-27', monthDay: 17, split: SPLIT3 };
+  let r = L.compute({ lab: L10, today: TODAY, session: { mode: 'cap', cap: 250, cuts: {} } });
+  same(r.split.fit, { ok: true, cap: 200, total: 1000 });
+  let s = L.fitCap({ mode: 'keep', keep: 10, cap: null, cuts: {} }, r);
+  same([s.mode, s.cap], ['cap', 200]);
+  r = L.compute({ lab: L10, today: TODAY, session: s });
+  same([r.split.pool, r.split.unassigned, r.split.over, r.split.fit.reason], [1000, 0, 0, 'fits']);
+  same(L.fitCap(s, r), s);
+  // With cuts: they come out of the cap, so the fitted cap is higher by the cuts per day.
+  const M1 = { month: '2026-11', combined: 500, items: [{ label: 'Shop', mtd: 340, count: 4 }] };
+  r = L.compute({ lab: L10, merchants: M1, today: TODAY, session: { mode: 'cap', cap: 250, cuts: { Shop: 100 } } });
+  assert.ok(r.split.fit.ok);
+  assert.strictEqual(L.toCents(r.split.fit.cap), 210);
+  r = L.compute({ lab: L10, merchants: M1, today: TODAY, session: L.fitCap({ mode: 'cap', cap: 250, cuts: { Shop: 100 } }, r) });
+  assert.strictEqual(r.split.pool, 1000);
+  // More than even $0 a day frees.
+  r = L.compute({ lab: Object.assign({}, L10, { room: 800 }), today: TODAY, session: L.newSession() });
+  same(r.split.fit, { ok: false, reason: 'tooBig', need: 200 });
+  same(L.fitCap(L.newSession(), r), L.newSession());
+  // Plans of $0 with nothing freed already fit; with $500 freed the cap rises to free none.
+  r = L.compute({ lab: L10, today: TODAY, session: { mode: 'cap', cap: 300, cuts: {}, split: { savings: 0, awws: 0, buffer: 0 } } });
+  same(r.split.fit, { ok: false, reason: 'fits' });
+  r = L.compute({ lab: L10, today: TODAY, session: { mode: 'cap', cap: 250, cuts: {}, split: { savings: 0, awws: 0, buffer: 0 } } });
+  same(r.split.fit, { ok: true, cap: 300, total: 0 });
 });
 
 check('broken data never throws', () => {

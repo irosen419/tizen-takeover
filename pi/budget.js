@@ -353,15 +353,7 @@ const CHECK = {
     F.put(out, 'autopayRoom', amountOf(s, 'autopayRoom', '', false, { signed: true }));
     F.put(out, 'autopayDate', F.dateOf(s, 'autopayDate', '', false));
     const split = F.listOf(s, 'split', MAX_SPLIT, '');
-    if (split !== undefined) {
-      const seen = Object.create(null);
-      out.split = F.eachEntry(split, 'split entry', (e, where) => {
-        const key = F.choiceOf(e, 'key', SPLIT_KEYS, where);
-        if (seen[key]) throw wrong('the key "' + key + '" is used twice', where);
-        seen[key] = true;
-        return { key: key, amount: amountOf(e, 'amount', where, true) };
-      });
-    }
+    if (split !== undefined) out.split = checkSplit(split);
     return out;
   },
 
@@ -535,6 +527,18 @@ const CHECK = {
     return out;
   }
 };
+
+// lab.split: where spare money on card day goes, each key once. Also
+// checks the budget app's answer to POST /budget/split (server.js).
+function checkSplit(split) {
+  const seen = Object.create(null);
+  return F.eachEntry(split, 'split entry', (e, where) => {
+    const key = F.choiceOf(e, 'key', SPLIT_KEYS, where);
+    if (seen[key]) throw wrong('the key "' + key + '" is used twice', where);
+    seen[key] = true;
+    return { key: key, amount: amountOf(e, 'amount', where, true) };
+  });
+}
 
 // Checks one section. Returns its clean copy, with asOf first, or throws a
 // section problem. A list section may be sent as the list itself.
@@ -806,6 +810,7 @@ module.exports = {
   PLANNED_STATES: PLANNED_STATES,
   MAX_PLANNED: MAX_PLANNED,
   checkSection: checkSection,
+  checkSplit: checkSplit,
   normalizeSnapshot: normalizeSnapshot,
   merge: merge,
   emptyData: emptyData,

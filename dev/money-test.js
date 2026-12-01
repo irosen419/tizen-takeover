@@ -929,7 +929,9 @@ async function main() {
         assert(/PUT IT SOMEWHERE|Put it somewhere/.test(await labPanel(page)), 'no Put it somewhere');
         let dest = await destVals(page);
         assert(dest.join(' | ') === 'Card day: On track | Savings: $0 of $500 | AWWS: $0 of $150 | Buffer: $0 of $350', 'destinations: ' + dest.join(' | '));
-        assert(!(await has(page, '#panel .bl-dest.f, #panel .bl-dest .f')), 'Put it somewhere takes focus');
+        // Card day stays fixed; the split's buckets and Fit cap take focus (the split moves).
+        assert(!(await has(page, '#panel .bl-dest.f, #panel .bl-dest .bl-drow.f:not(.bl-dmove)')), 'card day takes focus');
+        assert((await page.evaluate(() => document.querySelectorAll('#panel .bl-dest .bl-dmove.f').length)) === 3, 'the buckets are not focusable');
         // The panel is longer than its box at this size: it scrolls to the focused row.
         await goTo(page, 'cut-0');
         const view = await page.evaluate(() => {
@@ -1070,7 +1072,7 @@ async function main() {
         await press(page, 'ArrowLeft', 110);
         d = await destVals(page);
         assert(d.join(' | ') === 'Card day: Covered | Savings: $500 of $500 | AWWS: $150 of $150 | Buffer: $350 of $350', 'cap $0: ' + d.join(' | '));
-        assert(/\+\$334 more to savings/.test(await labPanel(page)), 'extra: ' + await labPanel(page));
+        assert(/Unassigned: \$334/.test(await labPanel(page)), 'unassigned: ' + await labPanel(page));
         const f = await page.evaluate(() => Array.prototype.map.call(document.querySelectorAll('#panel .bl-dfill'), (n) => n.style.transform));
         assert(f.join() === 'scaleX(1),scaleX(1),scaleX(1),scaleX(1)', 'fills: ' + f.join());
         noErrors(page);

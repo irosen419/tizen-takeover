@@ -35,6 +35,9 @@
  *   POST /budget/planned Budget lab's planned buys: { op: add|edit|remove, id, label, amount, date },
  *                        passed on to the budget app (budgetplanned.js), which keeps them; its whole
  *                        list goes into the budget's planned section at once. Never logs a label or amount
+ *   POST /budget/split   Budget lab's split of spare money on card day: { savings, awws, buffer }
+ *                        (dollars, 0-1,000,000), passed on to the budget app (budgetsplit.js), which
+ *                        keeps it; its split replaces the budget's lab.split at once. Never logs an amount
  *   POST /guest/pin      the Guest mode PIN from the TV's Clock page (guestpin.js; a screen route:
  *                        home addresses, or only HUB_TV_IPS when set, a listed Origin, OPTIONS answered):
  *                        { action: 'status' | 'check' | 'set', pin }.
@@ -210,6 +213,7 @@ const guestpin = require('./guestpin');
 const photos = require('./photos');
 const budgetgoal = require('./budgetgoal');
 const budgetplanned = require('./budgetplanned');
+const budgetsplit = require('./budgetsplit');
 const spanish = require('./spanish');
 const prefs = require('./prefs');
 const screenreport = require('./screenreport');
@@ -1568,6 +1572,36 @@ function start(options) {
     });
   }
 
+  // POST /budget/split (a screen): the owner's split of spare money on card
+  // day, kept by the budget app. Its answer (the new split) replaces lab.split
+  // in the budget resource at once, the rest of lab as it was, so every
+  // screen shows it before the next snapshot. Resolves to the reply.
+  function changeSplit(body) {
+    let op;
+    try { op = budgetsplit.checkOp(body); } catch (e) { return Promise.reject(e); }
+    const o = isObj(opt.budgetApp) ? opt.budgetApp : {};
+    return budgetsplit.send(op, { url: o.url, token: o.token, request: o.request }).then((reply) => {
+      const cur = state.resources.budget.data;
+      let split;
+      let lab = null;
+      try {
+        split = budgetsplit.splitFrom(reply);
+        if (cur && cur.sentAt && isObj(cur.lab)) {
+          // The whole lab is checked again with the new split in it; its asOf stays.
+          lab = budget.checkSection('lab', Object.assign({}, cur.lab, { split: split }), cur.lab.asOf);
+          split = lab.split;
+        } else {
+          if (split.length > 4) throw new Error('too long');
+          split = budget.checkSplit(split);
+        }
+      } catch (e) {
+        throw Object.assign(new Error('the budget app made the change but sent a split the hub could not read'), { status: 502 });
+      }
+      if (lab) changeResource('budget', Object.assign({}, cur, { lab: lab }));
+      return { ok: true, split: split || [], rev: state.rev };
+    });
+  }
+
   // POST /prefs (a screen): one shared widget preference (prefs.js).
   function setPref(body) {
     const r = prefs.apply(state.resources.prefs.data, body, new Date().toISOString());
@@ -2746,7 +2780,7 @@ function start(options) {
       return res.end();
     }
     if (route === '/spotify/callback' && req.method === 'GET') return spotifyCallback(res, query);
-    const want = route === '/todo/ops' || route === '/translate' || route === '/linktests' || route === '/tvremote/run' || route === '/tv/launch' || route === '/echo/run' || route === '/awws/resync' || route === '/budget/goal' || route === '/budget/planned' || route === '/prefs' || route === '/shows/watched' || route === '/shows/unwatch' || route === '/shows/upto' || route === '/shows/caughtup' || route === '/guest/pin' || route === '/lights/look' || route === '/screen/report' || route.indexOf('/ambience/') === 0 ? 'POST' : 'GET';
+    const want = route === '/todo/ops' || route === '/translate' || route === '/linktests' || route === '/tvremote/run' || route === '/tv/launch' || route === '/echo/run' || route === '/awws/resync' || route === '/budget/goal' || route === '/budget/planned' || route === '/budget/split' || route === '/prefs' || route === '/shows/watched' || route === '/shows/unwatch' || route === '/shows/upto' || route === '/shows/caughtup' || route === '/guest/pin' || route === '/lights/look' || route === '/screen/report' || route.indexOf('/ambience/') === 0 ? 'POST' : 'GET';
     if (req.method !== want) {
       return sendJson(res, 405, { ok: false, error: 'use ' + want + ' for ' + route }, Object.assign({ Allow: want }, cors));
     }
@@ -2864,6 +2898,19 @@ function start(options) {
         }, (e) => {
           // Only the status or the error code: never the budget app's own text.
           if (e && e.status === 502) log('planned buy: ' + (e.logText || e.message));
+          fail(res, e, cors);
+        });
+      });
+    }
+    if (route === '/budget/split') {
+      // Budget lab's split, passed on to the budget app. Never logs an amount.
+      return readBody(req, res, (body) => {
+        changeSplit(body).then((r) => {
+          sendJson(res, 200, r, cors);
+          log(budgetsplit.logText());
+        }, (e) => {
+          // Only the status or the error code: never the budget app's own text.
+          if (e && e.status === 502) log('card day split: ' + (e.logText || e.message));
           fail(res, e, cors);
         });
       });
@@ -3018,7 +3065,7 @@ function start(options) {
   }
 
   const SCREEN_ROUTES = {
-    '/live/state': 1, '/live/events': 1, '/live/poll': 1, '/todo/ops': 1, '/translate': 1, '/linktests': 1, '/tvremote/run': 1, '/tv/launch': 1, '/awws/resync': 1, '/budget/goal': 1, '/budget/planned': 1, '/prefs': 1, '/shows/watched': 1, '/shows/unwatch': 1, '/shows/upto': 1, '/shows/caughtup': 1, '/shows/episodes': 1, '/spotify/callback': 1,
+    '/live/state': 1, '/live/events': 1, '/live/poll': 1, '/todo/ops': 1, '/translate': 1, '/linktests': 1, '/tvremote/run': 1, '/tv/launch': 1, '/awws/resync': 1, '/budget/goal': 1, '/budget/planned': 1, '/budget/split': 1, '/prefs': 1, '/shows/watched': 1, '/shows/unwatch': 1, '/shows/upto': 1, '/shows/caughtup': 1, '/shows/episodes': 1, '/spotify/callback': 1,
     '/ambience/scene': 1, '/ambience/light': 1, '/ambience/mood': 1,
     '/echo/run': 1, '/guest/pin': 1, '/lights/look': 1, '/screen/report': 1
   };
@@ -3219,7 +3266,7 @@ if (require.main === module) {
   const hub = start({
     token: env.HUB_TOKEN || '',
     readToken: env.HUB_READ_TOKEN || '',
-    // Planned buys from Budget lab go to the budget app on this Pi (budgetplanned.js).
+    // Planned buys and the split from Budget lab go to the budget app on this Pi (budgetplanned.js, budgetsplit.js).
     budgetApp: { url: env.BUDGET_APP_URL || '', token: env.BUDGET_APP_TOKEN || env.HUB_TOKEN || '' },
     port: env.HUB_PORT || DEFAULT_PORT,
     tvIps: env.HUB_TV_IPS || '',

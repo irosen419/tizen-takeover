@@ -192,6 +192,8 @@ The figures the Budget lab tile works its equations from (cap, what is kept on c
 | `autopayDate` | date | optional: the day that plan is worked to (the earliest autopay day on or after card day) |
 | `split` | list, at most 4 | optional: `{ "key": "savings", "amount": 500 }`; `key` is `savings`, `awws`, `buffer` or `extra`, each at most once; `amount` is dollars. Where spare money on card day goes, in this order. Left out, the TV uses 500, 150 and 350 |
 
+**The split from the TV.** In Budget lab's Put it somewhere the owner moves each bucket (savings, AWWS, buffer) inside what the cap on the slider frees, and OK saves it together with the cap. The TV posts `POST /budget/split` to the hub server (`pi/budgetsplit.js`): `{ "savings": 500, "awws": 150, "buffer": 350 }`, each dollars from 0 to 1,000,000, all three. The hub server passes it on to the budget app (`BUDGET_APP_URL`, the same Bearer as planned buys): `POST /api/lab/split` with the same JSON. The budget app keeps it, sets Card day's Savings and AWWS money moves from it, and answers with the new split in this field's shape, as `{ "split": [ { "key": "savings", "amount": 500 }, ... ] }` (also taken: `{ "lab": { "split": [...] } }` or the list itself); the hub puts it into `lab.split` at once, the rest of `lab` as it was, and the budget app then sends a fresh snapshot too. A refusal (400) reaches the TV with the budget app's reason; a budget app that does not answer, or a split the hub cannot read, is a 502 and one log line. The log never carries an amount: `screen changed the card day split`. If the cap saves and the split does not, the cap stays saved and the TV says so. Guest mode: read only, nothing is sent.
+
 ### `merchants`: the top 5 merchants this month
 
 | Field | Type | Notes |

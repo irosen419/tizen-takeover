@@ -12,6 +12,10 @@
  *   HUB_BUDGET_LAB_MATH.nudgeCap / capAt / nudgeKeep / nudgeCut / toggleMode
  *                                            a key press on a slider or pill,
  *                                            as a new session
+ *   HUB_BUDGET_LAB_MATH.nudgeSplit / fitCap  a key press on a bucket of Put it
+ *                                            somewhere, Fit cap to my split
+ *   HUB_BUDGET_LAB_MATH.allocate / splitBody the buckets inside the freed
+ *                                            pool; what OK posts to /budget/split
  *   HUB_BUDGET_LAB_MATH.normalizeSession     a session after new data:
  *                                            cuts clamped, gone merchants
  *                                            dropped, the cap kept in range
@@ -43,7 +47,8 @@
  * compute({ lab, merchants, pace, room, cardDay, session, pref, today }):
  *   lab, merchants, pace, room, cardDay  the snapshot's sections (any absent)
  *   session   { mode: 'cap' | 'keep', cap: null (calculated) | dollars,
- *               keep: dollars | null, cuts: { label: dollars } }
+ *               keep: dollars | null, cuts: { label: dollars },
+ *               split (left out: the snapshot's) { savings, awws, buffer } }
  *   pref      the saved cap as stored, { v: 1, cardDate, keep, at }, or null;
  *             with none, the daily goal in force (pace.goals) stands in as
  *             the saved cap: result.saved.fromGoal is true then
@@ -66,6 +71,12 @@
     { key: 'buffer', amount: 350 }
   ];
   var SPLIT_KEYS = ['savings', 'awws', 'buffer', 'extra'];
+  // The buckets the owner moves in Put it somewhere (POST /budget/split
+  // takes these three); an 'extra' entry, if one is sent, stays as sent.
+  var MOVABLE = ['savings', 'awws', 'buffer'];
+  // A bucket moved up takes from Unassigned first, then from the buckets
+  // under it, the last one first (true) or the next one first (false).
+  var TAKE_LAST_FIRST = true;
   var CAP_TICK = 1;            // $ a step on the cap and the cuts, at rest
   var KEEP_TICK = 5;           // $ a step on the keep goal, at rest
   var DRAG_TICK = 5;           // $ a step while a finger drags a wide cap slider (tablet)
@@ -212,6 +223,15 @@
       for (var k in s.cuts) {
         if (Object.prototype.hasOwnProperty.call(s.cuts, k) && isNum(s.cuts[k]) && s.cuts[k] > 0) out.cuts[k] = s.cuts[k];
       }
+    }
+    if (s.split && typeof s.split === 'object') {
+      var sp = {};
+      var any = false;
+      for (var j = 0; j < MOVABLE.length; j++) {
+        var v = s.split[MOVABLE[j]];
+        if (isNum(v) && v >= 0) { sp[MOVABLE[j]] = v; any = true; }
+      }
+      if (any) out.split = sp;
     }
     return out;
   }
@@ -589,7 +609,9 @@
     res.monthly = { calculated: toCents(Mc0), saved: Ms === null ? null : toCents(Ms), session: toCents(Mc) };
     res.gapBase = saved ? 'saved' : 'calculated';
     res.gap = toCents((saved ? Ms : Mc) - Mc0);
-    res.destinations = destinations(K, L.split, c * D - R);
+    var plan = planOf(L.split, session.split);
+    res.destinations = destinations(K, plan, c * D - R);
+    res.split = splitView(L.split, plan, K, { R: R, D: D, F: Fwant, capMax: capMax });
     res.roomCap = roomCapNote(input.room, res.c0);
     // The 1st itself when the plan runs to the autopay days: how short paying
     // every card in full on card day is at the session cap (whole dollars,
@@ -649,6 +671,130 @@
       buckets.push({ key: s.key, planned: toCents(s.amount), funded: toCents(funded) });
     }
     return { short: cardShort, card: card, buckets: buckets, extra: toCents(left), splitSource: split.source };
+  }
+
+  /* ---------- the split (Put it somewhere's buckets) ---------- */
+
+  // The split with the session's amounts in place of the snapshot's.
+  function planOf(split, mine) {
+    if (!mine) return split;
+    var items = [];
+    for (var i = 0; i < split.items.length; i++) {
+      var s = split.items[i];
+      var v = MOVABLE.indexOf(s.key) >= 0 && isNum(mine[s.key]) ? mine[s.key] : s.amount;
+      items.push({ key: s.key, amount: v });
+    }
+    return { source: split.source, items: items };
+  }
+
+  // Whole dollar plans that fit the pool: a plan over what is left is cut
+  // to it, the lowest buckets first (the order money fills them).
+  function fitPlans(rows, pool) {
+    var out = [];
+    var left = Math.max(0, Math.floor(pool + EPS));
+    for (var i = 0; i < rows.length; i++) {
+      var a = Math.max(0, Math.round(isNum(rows[i].amount) ? rows[i].amount : 0));
+      if (a > left) a = left;
+      left -= a;
+      out.push({ key: rows[i].key, amount: a });
+    }
+    return out;
+  }
+
+  // One bucket set to value inside the pool (rows: [{ key, amount }] in
+  // bucket order, pool: whole dollars). The plans are first fitted to the
+  // pool; the bucket then goes from 0 up to what the buckets above it leave.
+  // Up takes from Unassigned (pool minus the plans) first, then from the
+  // buckets under it; down gives the difference to Unassigned. Never over
+  // the pool, never below 0, whole dollars. Returns a new list.
+  function allocate(rows, pool, key, value) {
+    var P = Math.max(0, Math.floor(pool + EPS));
+    var out = fitPlans(rows, P);
+    var at = -1;
+    var higher = 0;
+    var sum = 0;
+    for (var i = 0; i < out.length; i++) {
+      if (out[i].key === key) at = i;
+      if (at < 0) higher += out[i].amount;
+      sum += out[i].amount;
+    }
+    if (at < 0 || !isNum(value)) return out;
+    var v = clamp(Math.round(value), 0, P - higher);
+    var delta = v - out[at].amount;
+    out[at].amount = v;
+    if (delta <= 0) return out;
+    var rest = delta - Math.min(P - sum, delta);
+    for (var n = 1; rest > 0 && n < out.length - at; n++) {
+      var j = TAKE_LAST_FIRST ? out.length - n : at + n;
+      var t = Math.min(out[j].amount, rest);
+      out[j].amount -= t;
+      rest -= t;
+    }
+    return out;
+  }
+
+  // What Put it somewhere's buckets show and how far each may move:
+  //   pool        whole dollars the cap frees for the buckets (what it
+  //               keeps, less an 'extra' entry's fixed plan), 0 when short
+  //   rows        [{ key, plan, snap, movable, value, max }]: plan is the
+  //               session's (or the snapshot's) amount, snap the snapshot's,
+  //               value its whole dollar figure fitted to the pool and max
+  //               the most it can be (the pool less the buckets above)
+  //   total       the plans together; unassigned the pool less total
+  //               (whole, 0 or more); over what the plans need past the pool
+  //   changed     the session's plans differ from the snapshot's
+  //   fit         Fit cap to my split: { ok, cap } with the cap that makes
+  //               the pool equal the plans, else { ok: false, reason }:
+  //               'fits' (it already does), 'tooBig' (more than $0 a day
+  //               frees; need is how much more), 'tooSmall' (less than even
+  //               the top of the cap slider leaves)
+  function splitView(split, plan, K, w) {
+    var pool = K > 0 ? wholeDown(K) : 0;
+    var rows = [];
+    var mov = [];
+    var n;
+    var fixed = 0;
+    var total = 0;
+    var changed = false;
+    for (var i = 0; i < plan.items.length; i++) {
+      var p = plan.items[i];
+      var movable = MOVABLE.indexOf(p.key) >= 0;
+      var snap = toCents(split.items[i].amount);
+      rows.push({ key: p.key, plan: toCents(p.amount), snap: snap, movable: movable, value: null, max: null });
+      total += p.amount;
+      if (movable) mov.push({ key: p.key, amount: p.amount });
+      else fixed += p.amount;
+      if (toCents(p.amount) !== snap) changed = true;
+    }
+    var mpool = Math.max(0, Math.floor(pool - fixed + EPS));
+    var fitted = fitPlans(mov, mpool);
+    var above = 0;
+    for (i = 0, n = 0; i < rows.length; i++) {
+      if (!rows[i].movable) continue;
+      rows[i].value = fitted[n].amount;
+      rows[i].max = mpool - above;
+      above += fitted[n].amount;
+      n++;
+    }
+    total = toCents(total);
+    var res = {
+      pool: pool,
+      rows: rows,
+      total: total,
+      unassigned: Math.max(0, Math.floor(toCents(pool - total) + EPS)),
+      over: total > pool ? wholeUp(total - pool) : 0,
+      changed: changed,
+      fit: null
+    };
+    var S = 0;
+    for (i = 0; i < rows.length; i++) S += Math.round(rows[i].plan);
+    var R = w.R;
+    var c = (R + w.F - S) / w.D;
+    if (K >= 0 && pool === S) res.fit = { ok: false, reason: 'fits' };
+    else if (S > R + EPS) res.fit = { ok: false, reason: 'tooBig', need: wholeUp(S - R) };
+    else if (c > w.capMax + EPS) res.fit = { ok: false, reason: 'tooSmall' };
+    else res.fit = { ok: true, cap: Math.max(0, c), total: S };
+    return res;
   }
 
   // The Daily room tile's cap when it is not the lab's calculated one (a
@@ -756,6 +902,52 @@
       if (v > 0) s.cuts[label] = v; else delete s.cuts[label];
     }
     return s;
+  }
+
+  // Left or Right on a bucket of Put it somewhere: a step (the keep goal's
+  // $5, $25, $100 by hold) inside the pool, as allocate() moves it. Unchanged
+  // (the same session) when the step goes nowhere.
+  function nudgeSplit(session, result, key, dir, size) {
+    var s = copySession(session);
+    if (!result || !result.ok || !result.split) return s;
+    var sp = result.split;
+    var rows = [];
+    var row = null;
+    var mpool = 0;
+    for (var i = 0; i < sp.rows.length; i++) {
+      var r = sp.rows[i];
+      if (!r.movable) continue;
+      rows.push({ key: r.key, amount: r.plan });
+      if (r.key === key) row = r;
+    }
+    if (!row) return s;
+    // The pool for the movable buckets: the first one's max.
+    for (i = 0; i < sp.rows.length; i++) if (sp.rows[i].movable) { mpool = sp.rows[i].max; break; }
+    var v = step(row.value, dir, size || KEEP_TICK, 0, row.max);
+    if (v === row.value) return s;
+    var out = allocate(rows, mpool, key, v);
+    s.split = {};
+    for (i = 0; i < out.length; i++) s.split[out[i].key] = out[i].amount;
+    return s;
+  }
+
+  // Fit cap to my split: the cap at which the pool equals the plans.
+  function fitCap(session, result) {
+    var s = copySession(session);
+    if (!result || !result.ok || !result.split || !result.split.fit.ok) return s;
+    s.mode = 'cap';
+    s.cap = result.split.fit.cap;
+    return s;
+  }
+
+  // What OK sends to POST /budget/split, or null when nothing changed:
+  // { savings, awws, buffer }, whole dollars, 0 for a bucket not in the split.
+  function splitBody(result) {
+    if (!result || !result.ok || !result.split || !result.split.changed) return null;
+    var out = { savings: 0, awws: 0, buffer: 0 };
+    var rows = result.split.rows;
+    for (var i = 0; i < rows.length; i++) if (rows[i].movable) out[rows[i].key] = Math.round(rows[i].plan);
+    return out;
   }
 
   // The mode pills. Neither figure jumps: into keep mode the goal starts at
@@ -875,6 +1067,10 @@
     capAt: capAt,
     nudgeKeep: nudgeKeep,
     nudgeCut: nudgeCut,
+    nudgeSplit: nudgeSplit,
+    fitCap: fitCap,
+    splitBody: splitBody,
+    allocate: allocate,
     toggleMode: toggleMode,
     makePref: makePref,
     readPref: readPref,

@@ -17,14 +17,24 @@
  *   - Guest mode: no Save button, a drag and an arrow change nothing, OK on
  *     the remote saves nothing;
  *   - the TV (no tablet mode): no knob and no Save, Right and OK as before;
+ *   - Put it somewhere's buckets (the split): on the TV Down reaches each
+ *     bucket, Right and Left move it $5 inside what the cap frees (up from
+ *     Unassigned first, then from the buckets under it), OK saves the cap
+ *     and then the split (POST /budget/split, passed to a stand-in budget
+ *     app), a split the budget app refuses leaves the cap saved and says so,
+ *     Fit cap to my split sets the cap at which the pool equals the split;
+ *     on the tablet a tap on a bucket's arrow moves it $5 and never saves,
+ *     Save saves both; in Guest mode nothing moves and nothing is sent;
  *   - Spanish, and Spanish 25% longer: the Save button and the hint whole,
- *     accents whole, nothing outside the cap's box.
+ *     accents whole, nothing outside the cap's box; the buckets, Unassigned
+ *     and Fit cap whole and inside the panel.
  * Needs Playwright and port 8095 free. Prints one line per check and
  * "N passed, M failed"; exits 1 on a failure.
  */
 'use strict';
 
 const fs = require('fs');
+const http = require('http');
 const path = require('path');
 const assert = require('assert');
 const H = require('./awws-harness');
@@ -117,8 +127,53 @@ async function openLab(page) {
   await H.sleep(300);
 }
 
+// A stand-in budget app for POST /api/lab/split: answers with the split, or fails.
+function fakeBudgetApp() {
+  const app = { seen: [], fail: 0 };
+  app.srv = http.createServer((req, res) => {
+    let text = '';
+    req.on('data', (c) => { text += c; });
+    req.on('end', () => {
+      const body = text ? JSON.parse(text) : null;
+      app.seen.push({ method: req.method, url: req.url, body: body });
+      const send = (code, j) => { res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(j)); };
+      if (app.fail) return send(app.fail, { error: 'no' });
+      send(200, { ok: true, split: ['savings', 'awws', 'buffer'].map((k) => ({ key: k, amount: body[k] })) });
+    });
+  });
+  return new Promise((resolve) => app.srv.listen(0, '127.0.0.1', () => { app.port = app.srv.address().port; resolve(app); }));
+}
+
+// Put it somewhere as it stands: the split's figures, the focused row, the texts.
+function split(page) {
+  return page.evaluate(() => {
+    const r = window.HUB_BUDGET_LAB_TEST.result();
+    const f = document.querySelector('#panel .is-focused');
+    const text = (s) => { const n = document.querySelector('#panel ' + s); return n ? n.textContent : null; };
+    return {
+      cap: r.cap, pool: r.split.pool, unassigned: r.split.unassigned, over: r.split.over, changed: r.split.changed,
+      plans: r.split.rows.map((x) => x.plan), fit: r.split.fit,
+      session: window.HUB_BUDGET_LAB_TEST.session().split || null,
+      focused: f ? f.getAttribute('data-key') : null,
+      extra: text('.bl-dextra'), fitText: text('.bl-fit-text'),
+      vals: Array.prototype.map.call(document.querySelectorAll('#panel .bl-dmove .bl-dval'), (n) => n.textContent)
+    };
+  });
+}
+async function focusKey(page, key) {
+  for (const dir of ['ArrowDown', 'ArrowUp']) {
+    for (let i = 0; i < 25; i++) {
+      if ((await split(page)).focused === key) return;
+      await H.key(page, dir);
+    }
+  }
+  throw new Error('never reached ' + key);
+}
+
 async function main() {
-  const env = await H.start({ at: AT, snapshot: false, calendars: false, budgetGoals: [{ from: day(-20), goal: 60 }] });
+  const app = await fakeBudgetApp();
+  const env = await H.start({ at: AT, snapshot: false, calendars: false, budgetGoals: [{ from: day(-20), goal: 60 }],
+    budgetApp: { url: 'http://127.0.0.1:' + app.port, token: 'budget-app-token' } });
   try {
     await env.setBudget(snapshot());
     let page = await env.newPage({ layout: LAYOUT, touch: true, query: 'as=tablet', storage: { 'homeHub.budget.seen.v1': '[]' } });
@@ -275,6 +330,156 @@ async function main() {
       });
     } finally { await page.ctx.close(); }
 
+    // Put it somewhere on the TV: the buckets move inside what the cap frees.
+    page = await env.newPage({ layout: LAYOUT, storage: { 'homeHub.budget.seen.v1': '[]' } });
+    try {
+      await openLab(page);
+      await check('TV split: at the calculated cap nothing is freed; the split needs more, Fit cap names the cap', async () => {
+        const s = await split(page);
+        assert.strictEqual(s.pool, 0);
+        assert.deepStrictEqual(s.plans, [500, 150, 350]);
+        assert.strictEqual(s.over, 1000);
+        assert.ok(/needs \$1,000 more/.test(s.extra), s.extra);
+        assert.ok(s.fit.ok && /^Fit cap to my split: \$\d+ a day$/.test(s.fitText), s.fitText);
+      });
+      await check('TV split: Down reaches each bucket; Right takes from Unassigned, then from the buckets under it; Left gives back', async () => {
+        // The cap $200 under the calculated one: $2,000 freed, $1,000 unassigned.
+        await focusKey(page, 'cap');
+        const c0 = (await split(page)).cap;
+        for (let i = 0; i < 200; i++) await page.keyboard.press('ArrowLeft');
+        await H.sleep(200);
+        let s = await split(page);
+        assert.strictEqual(s.cap, c0 - 200);
+        assert.deepStrictEqual([s.pool, s.unassigned, s.over], [2000, 1000, 0]);
+        assert.ok(/^Unassigned: \$1,000$/.test(s.extra), s.extra);
+        await focusKey(page, 'split-awws');
+        await H.key(page, 'ArrowRight');
+        s = await split(page);
+        assert.deepStrictEqual(s.session, { savings: 500, awws: 155, buffer: 350 });
+        assert.strictEqual(s.unassigned, 995);
+        assert.strictEqual(s.vals[1], '$155 of $155');
+        // Savings to the whole pool: Unassigned first, then buffer, then AWWS.
+        await focusKey(page, 'split-savings');
+        for (let i = 0; i < 300; i++) await page.keyboard.press('ArrowRight');
+        await H.sleep(200);
+        s = await split(page);
+        assert.deepStrictEqual(s.session, { savings: 2000, awws: 0, buffer: 0 });
+        assert.strictEqual(s.unassigned, 0);
+        await H.key(page, 'ArrowLeft', 2);
+        s = await split(page);
+        assert.deepStrictEqual([s.session.savings, s.unassigned], [1990, 10]);
+      });
+      await check('TV split: OK saves the cap and then the split; the new split comes back in the snapshot', async () => {
+        const s = await split(page);
+        await H.key(page, 'Enter');
+        await H.until(() => lastGoal(env) === Math.floor(s.cap), 4000, 'the cap was not saved');
+        await H.until(() => app.seen.length === 1, 4000, 'the split was not sent');
+        assert.deepStrictEqual(app.seen[0], { method: 'POST', url: '/api/lab/split', body: { savings: 1990, awws: 0, buffer: 0 } });
+        await H.until(() => split(page).then((x) => !x.changed && x.plans[0] === 1990), 4000, 'the new split did not come back');
+        assert.ok(/^Saved: your cap, \$\d+ a day, and your split$/.test(await toast(page)), await toast(page));
+      });
+      await check('TV split: a split the budget app refuses leaves the cap saved, and the toast says so', async () => {
+        app.fail = 500;
+        await focusKey(page, 'split-awws');
+        await H.key(page, 'ArrowRight');
+        await focusKey(page, 'cap');
+        await H.key(page, 'ArrowRight');
+        const s = await split(page);
+        await focusKey(page, 'split-awws');
+        await H.key(page, 'Enter');
+        await H.until(() => lastGoal(env) === Math.floor(s.cap), 4000, 'the cap was not saved');
+        await H.until(() => toast(page).then((t) => /Your cap saved, but not your split/.test(t)), 4000, 'no toast');
+        assert.strictEqual(app.seen.length, 2);
+        assert.ok((await split(page)).changed, 'the unsaved split stays on screen to try again');
+        app.fail = 0;
+      });
+      await check('TV split: Fit cap to my split sets the cap at which the freed money equals the split', async () => {
+        await focusKey(page, 'fitsplit');
+        let s = await split(page);
+        assert.ok(s.fit.ok, JSON.stringify(s.fit));
+        await H.key(page, 'Enter');
+        s = await split(page);
+        assert.strictEqual(s.pool, s.plans.reduce((a, b) => a + b, 0));
+        assert.deepStrictEqual([s.unassigned, s.over, s.fit.reason], [0, 0, 'fits']);
+        assert.ok(/already fits/.test(await page.evaluate(() => document.querySelector('#panel .bl-fit-why').textContent)));
+        assert.strictEqual(app.seen.length, 2, 'Fit cap never saves');
+      });
+      await check('TV split: closing the lab drops a split that was not saved', async () => {
+        await focusKey(page, 'split-buffer');
+        await H.key(page, 'ArrowLeft');
+        assert.ok((await split(page)).session);
+        await H.key(page, 'Escape');
+        await H.until(() => page.evaluate(() => window.HUB_TEST.open() === null), 4000, 'did not close');
+        assert.strictEqual(await page.evaluate(() => window.HUB_BUDGET_LAB_TEST.session().split || null), null);
+        assert.deepStrictEqual(H.errorsOf(page, true), []);
+      });
+    } finally { await page.ctx.close(); }
+
+    // The tablet: a bucket's arrows, and Save for both.
+    page = await env.newPage({ layout: LAYOUT, touch: true, query: 'as=tablet', storage: { 'homeHub.budget.seen.v1': '[]' } });
+    try {
+      await openLab(page);
+      await check('tablet split: a tap on a bucket\'s arrow moves it $5 and never saves; Save saves the cap and the split', async () => {
+        const tr = await rectOf(page, '#panel .bl-track');
+        const cdp = await page.ctx.newCDPSession(page);
+        await tap(cdp, tr.x + tr.w * 0.1, tr.y + tr.h / 2);   // a low cap: money freed
+        await H.sleep(500);
+        const n = app.seen.length;
+        const before = goalFile(env);
+        await page.evaluate(() => document.querySelector('#panel .bl-dmove[data-key="split-buffer"]').scrollIntoView({ block: 'center' }));
+        await H.sleep(200);
+        const b0 = (await split(page)).plans[2];
+        const a = await rectOf(page, '#panel .bl-dmove[data-key="split-buffer"] .bl-dstep:last-of-type');
+        assert.ok(a.w >= 40 && a.h >= 40, 'a finger-sized arrow: ' + JSON.stringify(a));
+        await page.touchscreen.tap(a.x + a.w / 2, a.y + a.h / 2);
+        await H.sleep(200);
+        let s = await split(page);
+        assert.strictEqual(s.session && s.session.buffer, b0 + 5, JSON.stringify(s));
+        assert.strictEqual(s.focused, 'split-buffer');
+        const row = await rectOf(page, '#panel .bl-dmove[data-key="split-buffer"] .bl-dname');
+        await page.touchscreen.tap(row.x + 4, row.y + row.h / 2);
+        await H.sleep(500);
+        assert.strictEqual(goalFile(env), before, 'a tap saved the cap');
+        assert.strictEqual(app.seen.length, n, 'a tap sent the split');
+        await page.evaluate(() => { document.querySelector('#panel .panel-body').scrollTop = 0; });
+        await H.sleep(500);
+        const sv = await rectOf(page, '#panel .bl-save');
+        await page.touchscreen.tap(sv.x + sv.w / 2, sv.y + sv.h / 2);
+        await H.until(() => app.seen.length === n + 1, 4000, 'Save did not send the split');
+        assert.strictEqual(app.seen[n].body.buffer, b0 + 5);
+        s = await split(page);
+        await H.until(() => lastGoal(env) === Math.floor(s.cap), 4000, 'Save did not save the cap');
+      });
+    } finally { await page.ctx.close(); }
+
+    // Guest mode: read only.
+    page = await env.newPage({ layout: LAYOUT, storage: { 'homeHub.budget.seen.v1': '[]', 'homeHub.guest.v1': 'on' } });
+    try {
+      await openLab(page);
+      await check('guest split: a bucket does not move, OK and Fit cap save and send nothing, the figures are blurred', async () => {
+        const n = app.seen.length;
+        const before = goalFile(env);
+        await focusKey(page, 'split-savings');
+        const s0 = await split(page);
+        await H.key(page, 'ArrowRight', 3);
+        await H.key(page, 'ArrowLeft');
+        const s = await split(page);
+        assert.deepStrictEqual(s.session, null);
+        assert.deepStrictEqual(s.plans, s0.plans);
+        await H.key(page, 'Enter');
+        await focusKey(page, 'fitsplit');
+        await H.key(page, 'Enter');
+        await H.sleep(600);
+        assert.strictEqual(goalFile(env), before);
+        assert.strictEqual(app.seen.length, n);
+        assert.strictEqual((await split(page)).cap, s0.cap);
+        assert.ok(/Guest mode is on/.test(await toast(page)), await toast(page));
+        const blurred = await page.evaluate(() => Array.prototype.every.call(document.querySelectorAll('#panel .bl-dmove .bl-dval'), (n) => !!n.querySelector('.guest-blur') || /guest-blur/.test(n.className)));
+        assert.ok(blurred, 'the bucket figures are not blurred');
+        assert.strictEqual(await page.evaluate(() => getComputedStyle(document.querySelector('#panel .bl-dkeys')).display), 'none');
+      });
+    } finally { await page.ctx.close(); }
+
     for (const longer of [false, true]) {
       page = await env.newPage({ layout: LAYOUT, touch: true, query: 'as=tablet', lang: 'es', storage: { 'homeHub.lang': 'es', 'homeHub.budget.seen.v1': '[]' },
         config: longer ? function () {
@@ -286,7 +491,7 @@ async function main() {
             t.localize = function (en, prefix, l) {
               const out = orig.call(t, en, prefix, l);
               if (prefix !== 'budgetLab') return out;
-              ['capHintTouch', 'saveCap', 'savedCap', 'capLabel'].forEach((k) => { const v = out[k]; out[k] = v.replace(/ \{n\}$/, '') + ' ÁÉñ' + v.replace(/\{n\}/g, '').slice(0, Math.ceil(v.length / 4)) + (/\{n\}/.test(v) ? ' {n}' : ''); });
+              ['capHintTouch', 'saveCap', 'savedCap', 'capLabel', 'destKeysTouch', 'destUnassigned', 'destOver', 'destOverShort', 'fitSplit', 'fitSplitTo', 'fitFits'].forEach((k) => { const v = out[k]; out[k] = v.replace(/ \{n\}$/, '') + ' ÁÉñ' + v.replace(/\{n\}/g, '').slice(0, Math.ceil(v.length / 4)) + (/\{n\}/.test(v) ? ' {n}' : ''); });
               return out;
             };
           } });
@@ -312,10 +517,33 @@ async function main() {
           assert.ok(longer ? /^Guardar ÁÉñ.* \$\d/.test(out.save) : /^Guardar \$\d/.test(out.save), out.save);
           assert.ok(/^Arrastra por la línea/.test(out.hint), out.hint);
         });
+        await check('Spanish' + (longer ? ' 25% longer' : '') + ': the buckets, Unassigned and Fit cap whole, accents whole, inside the panel', async () => {
+          await page.evaluate(() => document.querySelector('#panel .bl-dest').scrollIntoView({ block: 'center' }));
+          await H.sleep(200);
+          const out = await page.evaluate(() => {
+            const box = document.querySelector('#panel .bl-dest').getBoundingClientRect();
+            const bad = [];
+            ['.bl-dmove .bl-dname', '.bl-dmove .bl-dval', '.bl-dextra', '.bl-dkeys', '.bl-fit-text', '.bl-dstep'].forEach((s) => {
+              Array.prototype.forEach.call(document.querySelectorAll('#panel ' + s), (n) => {
+                const r = n.getBoundingClientRect();
+                if (r.right > box.right + 1 || r.left < box.left - 1) bad.push(s + ' outside');
+                if (n.scrollWidth > n.clientWidth + 1 && getComputedStyle(n).overflow === 'hidden') bad.push(s + ' clipped');
+                const cs = getComputedStyle(n);
+                if (s !== '.bl-dstep' && parseFloat(cs.lineHeight) / parseFloat(cs.fontSize) < 1.25) bad.push(s + ' line height');
+              });
+            });
+            return { bad: bad, fit: document.querySelector('#panel .bl-fit-text').textContent, extra: document.querySelector('#panel .bl-dextra').textContent,
+              names: Array.prototype.map.call(document.querySelectorAll('#panel .bl-dmove .bl-dname'), (n) => n.textContent) };
+          });
+          assert.deepStrictEqual(out.bad, [], JSON.stringify(out));
+          assert.ok(/^Ajustar el tope a mi reparto/.test(out.fit), out.fit);
+          assert.deepStrictEqual(out.names, ['Ahorro', 'AWWS', 'Colchón']);
+        });
       } finally { await page.ctx.close(); }
     }
   } finally {
     await env.stop();
+    try { app.srv.close(); } catch (e) { /* closed */ }
   }
   console.log(passed + ' passed, ' + failed + ' failed');
   process.exit(failed ? 1 : 0);
