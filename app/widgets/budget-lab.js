@@ -227,6 +227,26 @@
     destOnTrack: 'On track',
     destShortBy: '{funded} of {planned} · short {short}',
     destExtra: '+{n} more to savings',
+    // The movable lines: Savings, AWWS and Buffer inside what the cap frees
+    destPool: '{n} freed',
+    splitSub: 'Move a line with \u25C0 \u25B6 inside what the cap frees; OK saves the split',
+    splitSubShort: '\u25C0 \u25B6 move a line \u00B7 OK save',
+    splitTouch: 'Drag a line, or tap \u25C0 \u25B6 for $5',
+    unassigned: 'Unassigned, stays in checking',
+    unassignedShort: 'Unassigned',
+    splitOver: 'Your lines are {n} past what this cap frees',
+    splitOverShort: '{n} past this cap',
+    fitCap: 'Fit cap to my split: {n}\u00A0a\u00A0day',
+    fitCapShort: 'Fit cap: {n} a day',
+    fitDone: 'Cap set to {n} a day: OK on the cap saves it',
+    saveSplit: 'Save split',
+    savingSplit: 'Saving\u2026',
+    savedSplit: 'Saved',
+    splitSaved: 'Split saved: Savings {s}, AWWS {a}, Buffer {b}',
+    splitFailed: 'Couldn\u2019t save the split: the budget app didn\u2019t answer',
+    // The budget app's own reason (its words, in English), e.g. too many Card day moves
+    splitRefused: 'Split not saved: {why}',
+    guestSplit: 'Guest mode is on: the split can\u2019t be changed',
     noLab: 'Card day needs a payday in the budget app',
     cardToday: 'Card day is today: {state}',
     // The runway chart (full screen). The gap label is its only figure.
@@ -301,8 +321,8 @@
       mine: 'Your cap, {n} a day, is the number you pick (it is your daily goal too). It stays put until you change it, and each day is judged against it.',
       mineNone: 'Your cap is a number you pick: put it on the slider and press OK. It stays put until you change it.',
       first: '{d} is {n} short even at $0 a day if you pay every card by hand that day, and each dollar you spend before then adds to it. No daily cap fixes that; the cards waiting for autopay is what covers it.',
-      left: 'Left over on {d} is what stays in checking once autopay has paid the cards, at the cap on the slider. It fills Savings, AWWS and Buffer in that order.',
-      leftCard: 'Left over on {d} is what stays once every card is paid that day, at the cap on the slider. It fills Savings, AWWS and Buffer in that order.',
+      left: 'Left over on {d} is what stays in checking once autopay has paid the cards, at the cap on the slider. You move Savings, AWWS and Buffer inside it; what you leave unassigned stays in checking. OK saves the split, which also sets Card day\u2019s Savings and AWWS moves.',
+      leftCard: 'Left over on {d} is what stays once every card is paid that day, at the cap on the slider. You move Savings, AWWS and Buffer inside it; what you leave unassigned stays in checking. OK saves the split, which also sets Card day\u2019s Savings and AWWS moves.',
       streak: 'The streak is the days in a row, ending yesterday, that you stayed under your cap. Today counts once it is over.',
       spending: 'On the Spending tile the dotted line is the calculated cap as it stood each morning; it climbs when you spend under it.'
     }
@@ -427,7 +447,9 @@
   var LAB = { ctx: null, session: null, hold: null, refs: null, bound: false, chartTimer: null, chartDirty: false,
     // The goal control: value is the figure on it before OK (null: the
     // goal in force), state '' | 'sending' | 'failed'. Kept until the panel closes.
-    goal: { value: null, state: '' } };
+    goal: { value: null, state: '' },
+    // Saving the split: '' | 'sending' | 'failed'. Kept until the panel closes.
+    split: { state: '' } };
 
   function newSession() { return MATH() ? MATH().newSession() : { mode: 'cap', cap: null, keep: null, cuts: {} }; }
   LAB.session = newSession();
@@ -1043,24 +1065,87 @@
     return rows;
   }
 
+  // A movable line's figure: what it gets, or "$300 of $350" when the cap
+  // frees less than the lines ask for.
+  function splitValue(row) {
+    if (row.funded + 0.005 < row.planned) return fill(STRINGS.destOf, { funded: down(row.funded), planned: near(row.planned) });
+    return near(row.planned);
+  }
+
   function paintDest(refs, r) {
     if (!refs.dest || !r.destinations) return;
     var rows = destRows(r);
+    var sp = r.split;
     for (var i = 0; i < refs.dest.length && i < rows.length; i++) {
       var b = refs.dest[i];
       var row = rows[i];
+      if (b.move) {
+        // A movable line: its share of the pool, so the three bars add up to it.
+        setText(b.val, splitValue(row));
+        var short = row.funded + 0.005 < row.planned;
+        setTone(b.val, 'bl-dval', short ? 'is-even' : '');
+        var f = sp && sp.pool > 0 ? frac(row.funded, { lo: 0, hi: sp.pool }) : 0;
+        setScale(b.fill, f);
+        if (b.knob) { var kl = pct(f); if (b.knob.style.left !== kl) b.knob.style.left = kl; }
+        setTone(b.arrL, 'bl-sarrow is-left', row.planned <= 0 ? 'is-end' : '');
+        setTone(b.arrR, 'bl-sarrow is-right', sp && row.planned >= sp.pool ? 'is-end' : '');
+        continue;
+      }
       setText(b.val, destValue(row, r, refs));
-      var f = row.planned > 0 ? frac(row.funded, { lo: 0, hi: row.planned }) : (row.card ? 1 : 0);
-      setScale(b.fill, f);
+      var fr = row.planned > 0 ? frac(row.funded, { lo: 0, hi: row.planned }) : (row.card ? 1 : 0);
+      setScale(b.fill, fr);
       var neg = row.card && row.short > 0;
       // With the autopay plan the 1st is short whatever the cap: amber, never "covered".
       var tone = neg ? 'is-neg' : row.card && r.autopay ? 'is-even' : '';
       setTone(b.fill, 'bl-dfill', tone);
       setTone(b.val, 'bl-dval', tone);
     }
+    if (refs.pool && sp) setText(refs.pool, fill(STRINGS.destPool, { n: cash(sp.pool) }));
+    // Under the lines: the money left unassigned, or how far past the pool they ask.
     var extra = MATH().wholeDown(r.destinations.extra);
-    setText(refs.destExtra, extra > 0 ? fill(STRINGS.destExtra, { n: cash(extra) }) : '');
-    setShown(refs.destExtra, extra > 0);
+    if (refs.splitRows) {
+      var over = sp ? MATH().wholeUp(sp.over) : 0;
+      setText(refs.unName, over > 0 ? fill(refs.unForm ? STRINGS.splitOverShort : STRINGS.splitOver, { n: cash(over) }) : (refs.unForm ? STRINGS.unassignedShort : STRINGS.unassigned));
+      setText(refs.unVal, over > 0 ? '' : cash(extra));
+      setTone(refs.unName, 'bl-dname', over > 0 ? 'is-neg' : '');
+      paintFit(refs, r);
+      paintSplitSave(refs, r);
+    } else {
+      setText(refs.destExtra, extra > 0 ? fill(STRINGS.destExtra, { n: cash(extra) }) : '');
+      setShown(refs.destExtra, extra > 0);
+    }
+  }
+
+  // "Fit cap to my split": a row only when that cap differs from the one on
+  // the slider and some cap from $0 up frees the lines.
+  function paintFit(refs, r) {
+    if (!refs.fit) return;
+    var sp = r.split;
+    var on = !!(sp && sp.items.length && sp.fits && sp.fitCap !== MATH().wholeDown(r.cap));
+    if (refs.fitOn !== on) {
+      refs.fitOn = on;
+      setShown(refs.fit, on);
+      if (on) refs.fit.classList.add('f');
+      else { refs.fit.classList.remove('f'); refs.fit.classList.remove('is-focused'); }
+    }
+    if (on) setText(refs.fitText, fill(refs.fitForm ? STRINGS.fitCapShort : STRINGS.fitCap, { n: cash(sp.fitCap) }));
+  }
+
+  // Tablet: the split's Save button says Saved when nothing moved, and is gone in Guest mode.
+  function paintSplitSave(refs, r) {
+    var b = refs.splitSave;
+    if (!b) return;
+    var tone = '';
+    var text = STRINGS.saveSplit;
+    if (guestOn()) tone = 'is-off';
+    else if (LAB.split.state === 'sending') { tone = 'is-done'; text = STRINGS.savingSplit; }
+    else if (!(r.split && r.split.changed)) { tone = 'is-done'; text = STRINGS.savedSplit; }
+    setTone(b, 'bl-save', tone);
+    setText(b, text);
+    for (var i = 0; refs.splitRows && i < refs.splitRows.length; i++) {
+      var k = refs.splitRows[i].knob;
+      if (k) k.style.display = tone === 'is-off' ? 'none' : '';
+    }
   }
 
   // Lines that wrap past two take their short form; picked once when the
@@ -1243,26 +1328,75 @@
     refs.noteForm = 0;
   }
 
+  // Put it somewhere: card day as it stands, then the movable lines
+  // (Savings, AWWS, Buffer; focusable, Left and Right move one, OK saves the
+  // split), what is left unassigned, and "Fit cap to my split". Short even
+  // at $0 a day nothing is freed: the lines are not drawn as movable then.
   function drawDest(col, r, refs) {
     if (!r.ok || !r.destinations) return;
     var box = el('div', 'bl-dest', col);
-    el('div', 'bu-label', box, r.autopay && r.autopay.date ? fill(STRINGS.destHeadBy, { d: dateText(r.autopay.date) }) : STRINGS.destHead);
+    var movable = !refs.short && r.split && r.split.items.length > 0;
+    var touch = touchMode();
+    var head = el('div', 'bl-dhead', box);
+    el('div', 'bu-label', head, r.autopay && r.autopay.date ? fill(STRINGS.destHeadBy, { d: dateText(r.autopay.date) }) : STRINGS.destHead);
+    if (movable) {
+      refs.pool = el('span', 'bl-dpool', head);
+      if (touch) refs.splitSave = el('span', 'bl-save', head);
+    }
     if (r.autopay) {
       var sub = el('div', 'bl-msub', box, STRINGS.destSubAuto);
       if (tooTall(sub, 2)) sub.textContent = STRINGS.destSubAutoShort;
     }
+    if (movable) {
+      var msub = el('div', 'bl-msub', box, touch ? STRINGS.splitTouch : STRINGS.splitSub);
+      if (!touch && tooTall(msub, 2)) msub.textContent = STRINGS.splitSubShort;
+    }
     var rows = destRows(r);
     refs.dest = [];
+    refs.splitRows = movable ? [] : null;
     for (var i = 0; i < rows.length; i++) {
-      var line = el('div', 'bl-drow', box);
-      var top = el('div', 'bl-drow-top', line);
       var dkey = rows[i].card && r.autopay ? 'cardAuto' : rows[i].key;
-      el('span', 'bl-dname' + (dkey === 'cardAuto' ? ' is-fixed' : ''), top, STRINGS.dest[dkey] || rows[i].key);
-      var val = el('span', 'bl-dval', top);
+      var name = STRINGS.dest[dkey] || rows[i].key;
+      if (movable && !rows[i].card && MATH().MOVABLE.indexOf(rows[i].key) >= 0) {
+        var row = section(box, 'split-' + rows[i].key, 'bl-split');
+        var top = el('div', 'bl-drow-top', row);
+        el('span', 'bl-dname', top, name);
+        var sval = el('span', 'bl-dval', top);
+        var sline = el('div', 'bl-sline', row);
+        var arrL = el('span', 'bl-sarrow is-left', sline);
+        var strack = el('div', 'bl-dtrack bl-strack', sline);
+        var sfill = el('span', 'bl-dfill', strack);
+        var knob = touch ? el('span', 'bl-knob bl-sknob', strack) : null;
+        var arrR = el('span', 'bl-sarrow is-right', sline);
+        var ref = { move: true, key: rows[i].key, node: row, val: sval, fill: sfill, track: strack, knob: knob, arrL: arrL, arrR: arrR };
+        refs.dest.push(ref);
+        refs.splitRows.push(ref);
+        continue;
+      }
+      var line = el('div', 'bl-drow', box);
+      var dtop = el('div', 'bl-drow-top', line);
+      el('span', 'bl-dname' + (dkey === 'cardAuto' ? ' is-fixed' : ''), dtop, name);
+      var val = el('span', 'bl-dval', dtop);
       var track = el('div', 'bl-dtrack', line);
       refs.dest.push({ val: val, fill: el('span', 'bl-dfill', track) });
     }
-    refs.destExtra = el('div', 'bu-pline bl-dextra', box);
+    if (movable) {
+      var un = el('div', 'bl-drow bl-unassigned', box);
+      var utop = el('div', 'bl-drow-top', un);
+      refs.unName = el('span', 'bl-dname', utop, STRINGS.unassigned);
+      refs.unVal = el('span', 'bl-dval', utop);
+      // The longest words this line can show: one line each, or the short forms.
+      refs.unName.textContent = fill(STRINGS.splitOver, { n: cash(MATH().wholeUp(r.split.total)) });
+      if (tooTall(refs.unName, 2)) refs.unForm = 1;
+      refs.fit = section(box, 'fit', 'bl-fit');
+      refs.fitText = el('span', 'bl-fit-text', refs.fit);
+      if (!touch) el('span', 'bl-keyhint', refs.fit, STRINGS.keyOk);
+      refs.fitText.textContent = fill(STRINGS.fitCap, { n: cash(r.capMax) });
+      if (tooTall(refs.fitText, 2)) refs.fitForm = 1;
+      refs.fitOn = null;
+    } else {
+      refs.destExtra = el('div', 'bu-pline bl-dextra', box);
+    }
   }
 
   // A focusable row when its key is given; the key lets a redraw keep focus on it.
@@ -1797,13 +1931,16 @@
     if (!m || !r || !r.ok) return;
     var t = now();
     var h = LAB.hold;
+    var split = slider.indexOf('split:') === 0 ? slider.slice(6) : null;
     if (!h || h.dir !== dir || h.slider !== slider || t - h.last >= HOLD_GAP || t < h.last) {
-      h = LAB.hold = { dir: dir, mode: 'cap', slider: slider, start: t, last: t };
+      h = LAB.hold = { dir: dir, mode: split ? 'keep' : 'cap', slider: slider, start: t, last: t };
     }
     h.last = t;
-    var size = m.holdStep(t - h.start, 'cap');
+    // A line of the split moves $5, then $25 and $100 while held (the keep goal's steps).
+    var size = m.holdStep(t - h.start, split ? 'keep' : 'cap');
     var d = dir === 'right' ? 1 : -1;
-    if (slider !== 'cap') LAB.session = m.nudgeCut(LAB.session, r, slider, d, size);
+    if (split) LAB.session = m.nudgeSplit(LAB.session, r, split, d, size);
+    else if (slider !== 'cap') LAB.session = m.nudgeCut(LAB.session, r, slider, d, size);
     else LAB.session = m.nudgeCap(LAB.session, r, d, size);
     paint(LAB.refs, result());
     chartSoon();
@@ -1836,6 +1973,60 @@
       if (!err) LAB.goal.value = null;
       try { if (LAB.refs) { paintGoal(LAB.refs, result()); paintSave(LAB.refs, result()); } } catch (e) { /* closed meanwhile */ }
     });
+  }
+
+  // OK on a line of the split: the budget app keeps Savings, AWWS and Buffer
+  // (POST /budget/split; it also sets Card day's Savings and AWWS moves).
+  // Its answer comes back as lab.split, which redraws the panel.
+  function saveSplit(ctx) {
+    var m = MATH();
+    var r = result();
+    var L = window.HUB_LIVE;
+    if (!m || !r || !r.ok || !r.split || !ctx || LAB.split.state === 'sending') return;
+    LAB.hold = null;
+    if (guestOn()) {
+      try { ctx.toast(STRINGS.guestSplit, 3500); } catch (e) { /* no toast */ }
+      return;
+    }
+    var body = m.splitBody(r);
+    if (!L || typeof L.post !== 'function') {
+      LAB.split.state = 'failed';
+      try { ctx.toast(STRINGS.splitFailed, 3500); } catch (e) { /* no toast */ }
+      return;
+    }
+    LAB.split.state = 'sending';
+    paintSplitSave(LAB.refs, r);
+    L.post('/budget/split', body, function (err, data, code) {
+      LAB.split.state = err ? 'failed' : '';
+      // A 400 is the budget app refusing (say, Card day would pass 3 moves): its reason, not "no answer".
+      var why = code === 400 && typeof err === 'string' ? err.replace(/^the budget app said: /, '').slice(0, 120) : '';
+      try {
+        ctx.toast(err ? (why ? fill(STRINGS.splitRefused, { why: why }) : STRINGS.splitFailed)
+          : fill(STRINGS.splitSaved, { s: near(body.savings), a: near(body.awws), b: near(body.buffer) }), why ? 6000 : 3500);
+      } catch (e) { /* no toast */ }
+      // Saved: the amounts are the saved ones now, so the session lets go of them.
+      if (!err && LAB.session.split) {
+        var same = true;
+        for (var k in body) if (Object.prototype.hasOwnProperty.call(body, k) && LAB.session.split[k] !== undefined && LAB.session.split[k] !== body[k]) same = false;
+        if (same) delete LAB.session.split;
+      }
+      try { if (LAB.refs) paint(LAB.refs, result()); } catch (e) { /* closed meanwhile */ }
+    });
+  }
+
+  // "Fit cap to my split": the cap moves to the one that frees the lines,
+  // and focus goes to it, so the next OK saves it.
+  function fitCap(ctx) {
+    var m = MATH();
+    var r = result();
+    if (!m || !r || !r.ok || !r.split) return;
+    LAB.session = m.fitCapToSplit(LAB.session, r);
+    var now2 = result();
+    paint(LAB.refs, now2);
+    chartStop();
+    if (LAB.refs && LAB.refs.chart) paintChart(LAB.refs.chart, now2);
+    if (LAB.refs && LAB.refs.slider) ctx.focus(LAB.refs.slider);
+    try { ctx.toast(fill(STRINGS.fitDone, { n: cash(r.split.fitCap) }), 3500); } catch (e) { /* no toast */ }
   }
 
   // Tablet mode (ctx.tablet; no remote; Chrome 52: touch events, a mouse
@@ -1874,14 +2065,15 @@
     });
   }
 
-  // d: { rect, x0, f0, abs }. x: the finger's clientX now.
+  // d: { rect, x0, f0, abs, split (a line's key, or none: the cap) }. x: the finger's clientX now.
   function dragTo(d, x) {
     if (!LAB.refs || guestOn()) return;     // closed mid-drag, or Guest mode came on
     var m = MATH();
     var r = result();
     if (!m || !r || !r.ok || !(d.rect.width > 0)) return;
     var f = d.abs ? (x - d.rect.left) / d.rect.width : d.f0 + (x - d.x0) / d.rect.width;
-    LAB.session = m.capAt(LAB.session, r, f, SNAP_PX / d.rect.width * r.capMax);
+    if (d.split) LAB.session = m.splitAt(LAB.session, r, d.split, f);
+    else LAB.session = m.capAt(LAB.session, r, f, SNAP_PX / d.rect.width * r.capMax);
     LAB.hold = null;
     LAB.touchAt = tick();
     paintSoon();
@@ -1892,7 +2084,11 @@
   function dragStart(target, x) {
     var refs = LAB.refs;
     var r = result();
-    if (!refs || !refs.slider || !refs.track || !touchMode() || guestOn() || !r || !r.ok) return null;
+    if (!refs || !touchMode() || guestOn() || !r || !r.ok) return null;
+    // A line of the split: only its track (and the knob on it) drags.
+    var sr = splitRowOf(refs, target);
+    if (sr) return inside(target, sr.track) ? { rect: sr.track.getBoundingClientRect(), x0: x, f0: 0, abs: true, split: sr.key, row: sr.node } : null;
+    if (!refs.slider || !refs.track) return null;
     if (!inside(target, refs.slider) || inside(target, refs.arrL) || inside(target, refs.arrR) || inside(target, refs.save)) return null;
     return { rect: refs.track.getBoundingClientRect(), x0: x, f0: r.capMax > 0 ? r.cap / r.capMax : 0, abs: inside(target, refs.track) };
   }
@@ -1919,7 +2115,7 @@
           if (dx < 8 && dy < 8) return;
           how = dy > dx ? 'swipe' : 'scrub';
           if (how === 'swipe') { stop(); return; }
-          if (LAB.ctx && LAB.ctx.focus && LAB.refs) LAB.ctx.focus(LAB.refs.slider);
+          if (LAB.ctx && LAB.ctx.focus && LAB.refs) LAB.ctx.focus(d.row || LAB.refs.slider);
         }
         if (ev.cancelable) ev.preventDefault();
         dragTo(d, t.clientX);
@@ -1929,7 +2125,7 @@
         if (ev.type === 'touchcancel') return;
         if (ev.cancelable) ev.preventDefault();      // no click after it: never an OK
         if (!how) {
-          if (LAB.ctx && LAB.ctx.focus && LAB.refs) LAB.ctx.focus(LAB.refs.slider);
+          if (LAB.ctx && LAB.ctx.focus && LAB.refs) LAB.ctx.focus(d.row || LAB.refs.slider);
           if (d.abs) dragTo(d, ev.changedTouches && ev.changedTouches.length ? ev.changedTouches[0].clientX : lastX);
         }
       }
@@ -1975,14 +2171,37 @@
         saveCap(LAB.ctx);
         return;
       }
-      // Anywhere else on the cap or on a merchant row: focus, never a save.
-      var row = null;
+      // A line of the split: its arrows move it $5, its Save button saves.
+      var sr = splitRowOf(refs, t);
+      if (sr && (inside(t, sr.arrL) || inside(t, sr.arrR))) {
+        e.stopPropagation();
+        if (guestOn()) return;
+        LAB.hold = null;
+        if (LAB.ctx && LAB.ctx.focus) LAB.ctx.focus(sr.node);
+        nudge(inside(t, sr.arrL) ? 'left' : 'right', 'split:' + sr.key);
+        LAB.touchAt = tick();
+        return;
+      }
+      if (refs.splitSave && inside(t, refs.splitSave)) {
+        e.stopPropagation();
+        if (guestOn() || tick() - (LAB.touchAt || 0) < TAP_GUARD || /\bis-done\b/.test(refs.splitSave.className)) return;
+        saveSplit(LAB.ctx);
+        return;
+      }
+      // Anywhere else on the cap, a merchant row or a line of the split: focus, never a save.
+      var row = sr ? sr.node : null;
       if (refs.slider && inside(t, refs.slider)) row = refs.slider;
       for (var i = 0; !row && refs.cuts && i < refs.cuts.length; i++) if (inside(t, refs.cuts[i].node)) row = refs.cuts[i].node;
       if (!row) return;
       e.stopPropagation();
       if (LAB.ctx && LAB.ctx.focus) LAB.ctx.focus(row);
     });
+  }
+
+  // The line of the split a node sits in, or null.
+  function splitRowOf(refs, node) {
+    for (var i = 0; refs.splitRows && i < refs.splitRows.length; i++) if (inside(node, refs.splitRows[i].node)) return refs.splitRows[i];
+    return null;
   }
 
   function cutOf(refs, node) {
@@ -2005,6 +2224,9 @@
     if (refs.full) out = out.concat(planned);
     for (var i = 0; refs.cuts && i < refs.cuts.length; i++) out.push(refs.cuts[i].node);
     if (!refs.full) out = out.concat(planned);
+    // Put it somewhere comes last in both sizes: its lines, then Fit cap when showing.
+    for (i = 0; refs.splitRows && i < refs.splitRows.length; i++) out.push(refs.splitRows[i].node);
+    if (refs.fit && refs.fitOn) out.push(refs.fit);
     return out;
   }
 
@@ -2043,10 +2265,11 @@
     }
     if (dir !== 'left' && dir !== 'right') return undefined;
     var i = cutOf(refs, from);
-    var slider = from === refs.slider && refs.slider ? 'cap' : i >= 0 ? refs.cuts[i].label : null;
-    // Back to calculated has nothing to change sideways, and Left and Right
-    // must not jump to the other column.
-    if (!slider) return from === refs.reset ? true : undefined;
+    var sr = from ? splitRowOf(refs, from) : null;
+    var slider = from === refs.slider && refs.slider ? 'cap' : i >= 0 ? refs.cuts[i].label : sr && sr.node === from ? 'split:' + sr.key : null;
+    // Back to calculated and Fit cap have nothing to change sideways, and
+    // Left and Right must not jump to the other column.
+    if (!slider) return from === refs.reset || (refs.fit && from === refs.fit) ? true : undefined;
     try { nudge(dir, slider); } catch (e) { warn('slider: ' + (e && e.message)); }
     return true;
   }
@@ -2071,6 +2294,8 @@
     var r = result();
     if (!m || !r || !r.ok) return;
     LAB.hold = null;
+    if (/^split-/.test(key || '')) { saveSplit(ctx); return; }
+    if (key === 'fit') { fitCap(ctx); return; }
     if (key === 'reset') {
       LAB.session = m.newSession();
     } else if (key === 'cap' || /^cut-\d+$/.test(key || '')) {
@@ -2136,7 +2361,7 @@
       if (window.HUB_GUEST && typeof window.HUB_GUEST.onChange === 'function') {
         window.HUB_GUEST.onChange(function () {
           var r = LAB.refs && result();
-          if (r && r.ok) paintSave(LAB.refs, r);
+          if (r && r.ok) { paintSave(LAB.refs, r); paintSplitSave(LAB.refs, r); }
         });
       }
     } catch (e) { /* guest mode is optional */ }
@@ -2186,7 +2411,7 @@
     // drops what was tried and not saved: the cap snaps back to the
     // calculated one, so the tile never shows an unsaved figure. Only OK saves.
     onClose: function (ctx) {
-      chartStop(); LAB.refs = null; LAB.hold = null; LAB.touchAt = 0; LAB.mouse = null; LAB.goal = { value: null, state: '' };
+      chartStop(); LAB.refs = null; LAB.hold = null; LAB.touchAt = 0; LAB.mouse = null; LAB.goal = { value: null, state: '' }; LAB.split = { state: '' };
       if (PL()) PL().reset();
       LAB.session = newSession();
       ctx.redrawTile();
