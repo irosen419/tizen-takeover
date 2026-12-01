@@ -11,10 +11,13 @@
  *   tiles-en.png, tiles-es.png                     the tile at 1x1, 3x1, 6x1, 3x2, 6x2, 6x4
  *   panel-en.png, panel-es.png, panel-preview.png  the panel (and a card previewed)
  *   full-en.png, full-es.png, full-menorah.png     full screen
+ *   full-sunrise-en.png, full-sunrise-es.png       full screen, Sunrise (Time lapse) on
+ *   full-rail4-en.png, full-rail4-es.png           full screen, nothing on, the 4th Whole wall card focused
  *   full-off-en.png, full-off-es.png               full screen, nothing on
  *   full-sections-en.png, full-sections-es.png     full screen, Wall sections on (no mood)
  *   tablet.png                                     the wall tablet (?as=tablet), full screen
  *   phone-en.png, phone-es.png                     the phone (touch.html?as=phone, 390 wide)
+ *   phone-next-en.png, phone-next-es.png           the phone, where the Whole wall section ends
  *   notset.png, away.png                           not set up, not answering
  *
  * Needs Playwright and port 8095 free. Writes only into <folder>.
@@ -140,6 +143,27 @@ const STILL = new Function('let cfg; Object.defineProperty(window, "HUB_CONFIG",
       await save(p, 'full-menorah');
       await p.ctx.close();
     }
+    for (const lang of ['en', 'es']) {
+      if (!want('full-sunrise-' + lang)) continue;
+      const p = await page({ lang, fake: { now: { id: 'sunrise', bri: 100, pair: true, govee: 'later' } } });
+      await H.openPanel(p, 'moods');
+      await H.fullScreen(p);
+      await H.sleep(400);
+      await save(p, 'full-sunrise-' + lang);
+      await p.ctx.close();
+    }
+    for (const lang of ['en', 'es']) {
+      if (!want('full-rail4-' + lang)) continue;
+      const p = await page({ lang, fake: { now: { id: 'off', bri: null, pair: true } } });
+      await H.openPanel(p, 'moods');
+      await H.sleep(300);
+      await H.key(p, 'ArrowRight', 3);
+      await H.sleep(250);
+      await H.fullScreen(p);
+      await H.sleep(400);
+      await save(p, 'full-rail4-' + lang);
+      await p.ctx.close();
+    }
     if (want('tablet')) {
       const p = await page({ extra: { query: 'as=tablet', touch: true } });
       await p.evaluate(() => { const t = document.querySelector('.cell[data-widget="moods"] .tile'); if (t) t.click(); });
@@ -169,6 +193,12 @@ const STILL = new Function('let cfg; Object.defineProperty(window, "HUB_CONFIG",
       await H.sleep(500);
       await p.screenshot({ path: path.join(OUT, 'phone-' + lang + '.png'), fullPage: true });
       console.log('saved phone-' + lang + '.png');
+      // Where the Whole wall section ends and the next begins (Time lapse, else Vases).
+      const sec = await p.evaluate(() => { const s = document.querySelectorAll('.mt-sec')[1]; return s ? s.getBoundingClientRect().top + window.scrollY : 0; });
+      if (sec) {
+        await p.screenshot({ path: path.join(OUT, 'phone-next-' + lang + '.png'), fullPage: true, clip: { x: 0, y: Math.max(0, sec - 280), width: 390, height: 760 } });
+        console.log('saved phone-next-' + lang + '.png');
+      }
       await ctx.close();
     }
   } finally {

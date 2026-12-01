@@ -41,6 +41,7 @@ const fs = require('fs');
 const SOUNDS = require('./sounds');
 const path = require('path');
 const Hebrew = require('./hebrew');
+const SUN = require('./sunrise');
 
 const DIR = __dirname;
 const MOODS_FILE = path.join(DIR, 'moods.json');
@@ -506,7 +507,9 @@ function validateCatalog(catalog, wall, opt, problems) {
     else if (ns[m.n]) p(what + ' n repeats');
     ns[m.n] = 1;
     checkText(m, what, p);
-    if (m.group !== 'wall' && m.group !== 'vases') p(what + ' group must be wall or vases');
+    if (m.group !== 'wall' && m.group !== 'vases' && m.group !== 'timelapse') p(what + ' group must be wall, vases or timelapse');
+    // Time lapse: the moods that change by themselves over minutes (Sunrise).
+    if ((m.group === 'timelapse') !== SUN.isSunrise(m)) p(what + ' the timelapse group holds the sunrise sequences, and only them');
     if (!Array.isArray(m.sw) || m.sw.length !== 4) p(what + ' sw needs 4 colours');
     else m.sw.forEach((c) => checkColour(c, what + ' sw', p));
     if (!Number.isInteger(m.bri) || m.bri < 1 || m.bri > 100) p(what + ' bri must be 1-100 (percent)');
@@ -592,7 +595,15 @@ function validateCatalog(catalog, wall, opt, problems) {
     // A family (the Menorah moods): the moods shown together, named by one of them.
     if (m.family !== undefined && !(typeof m.family === 'string' && moods.some((x) => x && x.id === m.family && x.family === m.family))) p(what + ' family must be the id of a mood in that family');
     // The lighting-up sequence: candles lit one by one through WLED, never faster than 3 s a step.
-    if (m.sequence !== undefined) {
+    if (m.sequence !== undefined && SUN.isSunrise(m)) {
+      SUN.check(m.sequence).forEach((x) => p(what + ' ' + x));
+      if (m.param !== null) p(what + ' a sunrise takes no param');
+      if (m.wash || !isObj(m.vases) || !isObj(m.halos)) p(what + ' a sunrise lights vases and halos');
+      else if (PAINTINGS.some((k) => m.halos[k] !== 'h-vases')) p(what + ' a sunrise\'s halos follow the vases (h-vases)');
+      if (m.still !== undefined) p(what + ' a sunrise is not a still mood');
+      if (!m.render || m.render.type !== 'wled-effects') p(what + ' sequence plays through WLED (render type wled-effects)');
+      if (!isObj(m.govee) || !isObj(m.govee.look)) p(what + ' a sunrise needs its own govee look (the end of the climb)');
+    } else if (m.sequence !== undefined) {
       const q = m.sequence;
       if (!isObj(q) || Object.keys(q).sort().join() !== 'kind,stepSeconds' || q.kind !== 'light-candles' || !(typeof q.stepSeconds === 'number' && q.stepSeconds >= 3 && q.stepSeconds <= 30)) p(what + ' sequence must be { kind: "light-candles", stepSeconds: 3 to 30 }');
       if (!(m.param && m.param.night)) p(what + ' sequence needs the Menorah night');
