@@ -46,8 +46,9 @@ const COMMAND = 'rest_command.hub_command';
 const EFFECTS_GROUPS = [['sound', 'Reacts to sound'], ['calm', 'Calm']];
 const BRIGHTNESS = [20, 40, 60, 80, 100];
 const BRI_ICONS = ['mdi:brightness-3', 'mdi:brightness-4', 'mdi:brightness-5', 'mdi:brightness-6', 'mdi:brightness-7'];
-// Still moods (steady whole-wall light) get their own section, first.
-const GROUPS = [['still', 'Still light'], ['wall', 'Whole wall'], ['vases', 'Vases']];
+// Still moods (steady whole-wall light) get their own section, first; then
+// Time lapse (moods that change by themselves over minutes: Sunrise).
+const GROUPS = [['still', 'Still light'], ['timelapse', 'Time lapse'], ['wall', 'Whole wall'], ['vases', 'Vases']];
 const groupOf = (m) => (m.still === true ? 'still' : m.group);
 // The wall's own looks, first in the Plant wall section (as on the live page,
 // 2026-11-29), then the mood Off. They go through the hub ({ wall }), so the TV,

@@ -41,6 +41,15 @@
  * stepSeconds (at least 3 s), and they stay lit with their flicker. The
  * candles stand from the right; the newest is the leftmost of tonight's.
  *
+ * Sunrise (mood.sequence sunrise, the Time lapse group; pi/moods/sunrise.js):
+ * the set sends frame 0 (very dim, deep red), then the director sends one
+ * frame every stepSeconds, timed from the set (server side, so closing a
+ * screen changes nothing), up to warm gold at full; from goveeAt minutes the
+ * lamp and bars follow (unless pairing is off or music lights are on). A
+ * brightness change moves the end of the climb. Mood off, Wall off, a wall
+ * effect or another mood end it (stopDirector). st.current.sun.k is the frame
+ * the wall has; a restart part way says so (problem "sunrise") and sends nothing.
+ *
  * Passive: nothing is sent to WLED until a person sets a mood or runs a probe.
  * The first mood takes a snapshot of /json/state; Off puts it back
  * (restoreBodies) and forgets it. State lives in data/moods-state.json.
@@ -58,6 +67,7 @@ const P = require('./preview');
 const E = require('./engine');
 const SOUNDS = require('./sounds');
 const FX = require('./effects');
+const SUN = require('./sunrise');
 const ambience = require('../ambience');
 
 const STATE_FILE = 'moods-state.json';
@@ -223,7 +233,8 @@ function loadState(file) {
       govee: typeof c.govee === 'string' ? c.govee : '', approx: Array.isArray(c.approx) ? c.approx.filter((x) => typeof x === 'string') : []
     };
     if (Number.isInteger(c.lit) && c.lit >= 0 && c.lit <= 8) st.current.lit = c.lit;
-    if (c.lightStop === 'candles' || c.lightStop === 'interrupted') st.current.lightStop = c.lightStop;
+    if (c.lightStop === 'candles' || c.lightStop === 'interrupted' || c.lightStop === 'sunrise') st.current.lightStop = c.lightStop;
+    if (isObj(c.sun) && Number.isInteger(c.sun.k) && c.sun.k >= 0) st.current.sun = { k: c.sun.k, done: c.sun.done === true };
     if (typeof c.sound === 'string' && ID_RE.test(c.sound)) st.current.sound = c.sound;
     if (st.current.sound && Number(c.soundAt) > 0) st.current.soundAt = Number(c.soundAt);
   }
@@ -284,6 +295,10 @@ function createController(opts) {
     !st.current.lightStop && (!st.last || st.last.result === 'ok')) {
     st.current.lightStop = 'interrupted';
     log('moods: candle lighting was interrupted by a restart; set the mood again to finish it');
+  }
+  if (st.current && isObj(st.current.sun) && !st.current.sun.done && !st.current.lightStop) {
+    st.current.lightStop = 'sunrise';
+    log('moods: the time lapse was interrupted by a restart; set it again to start over');
   }
   let closed = false;
   let chain = Promise.resolve();
@@ -559,6 +574,9 @@ function createController(opts) {
 
   async function stopActive() {
     stopDirector();
+    // A sunrise on its way up has no frames left to come: whatever follows (a
+    // new mood, Off, or the wall not answering them) it no longer climbs.
+    if (sunRunning()) st.current.lightStop = 'sunrise';
     upHandles.forEach((h) => timers.clearTimeout(h));
     upHandles.clear();
     if (engineBusy()) {
@@ -637,6 +655,109 @@ function createController(opts) {
     if (last >= 1) run(1, 'step');
   }
 
+  // Sunrise: is one on its way up now?
+  function sunRunning() {
+    const c = st.current;
+    return !!(c && isObj(c.sun) && !c.sun.done && !c.lightStop);
+  }
+
+  // The lamp and bars' look for frame k: the last one given at or before k (null before they join).
+  function sunLookAt(mood, k) {
+    for (let j = Math.min(k, SUN.steps(mood.sequence)); j >= 0; j--) {
+      const l = SUN.goveeLook(mood, j);
+      if (l) return l;
+    }
+    return null;
+  }
+
+  // The lamp and bars for frame k, when they change there: given the look,
+  // unless pairing is off for this mood or music lights are on.
+  function sunGovee(mood, k) {
+    const cur = st.current;
+    const l = SUN.goveeLook(mood, k);
+    if (!l || !lights || cur.govee === 'off' || cur.govee === 'none' || cur.govee === 'failed') return;
+    // Set another way since they joined (a preset, Ambience, the Govee app): left alone from now on.
+    if (cur.govee === 'set' && cur.look && lights.settings().look !== cur.look) {
+      cur.govee = 'off';
+      cur.look = '';
+      log('moods: lamp and bars were set another way, the time lapse leaves them alone');
+      return;
+    }
+    if (lights.settings().on) {
+      if (cur.govee !== 'music') log('moods: lamp and bars left alone, music lights are on');
+      cur.govee = 'music';
+      return;
+    }
+    try {
+      lights.change({ look: l.id });
+      if (cur.govee !== 'set') log('moods: lamp and bars joined the time lapse');
+      cur.look = l.id;
+      cur.govee = 'set';
+    } catch (e) {
+      cur.govee = 'failed';
+      log('moods: lamp and bars could not join the time lapse');
+    }
+  }
+
+  // Sunrise: frame k is sent at set + k steps (timed from the set, so a slow
+  // answer never stretches the climb), through the queue. A frame the wall
+  // does not take is left: the next one carries every colour and the master
+  // again. Three in a row not taken stop it (problem "sunrise").
+  function startSunrise(mood) {
+    const gen = dirGen;
+    const q = mood.sequence;
+    const last = SUN.steps(q);
+    const t0 = st.current.at;
+    const live = () => !closed && gen === dirGen && !!st.current && st.current.id === mood.id && sunRunning();
+    let misses = 0;
+    const run = (k, retryMs) => {
+      const h = later(() => {
+        dirHandles.delete(h);
+        if (!live()) return;
+        let f = null;
+        queue(() => {
+          if (!live()) return null;
+          f = SUN.frame(mood, ctxFor(mood, { briPct: st.current.bri }), k);
+          if (checksOf([f.delta]).length) return { ok: false, why: 'checks' };
+          return wled('POST', '/json/state', f.delta);
+        }).then((r) => r, () => ({ ok: false })).then((r) => {
+          if (!r || !live()) return;
+          if (r.ok) {
+            misses = 0;
+            st.current.sun.k = k;
+            st.current.master = f.bri;
+          } else {
+            misses += 1;
+            log(r.why === 'checks' ? 'moods: a time lapse frame did not pass the safety checks' : 'moods: the wall did not take a time lapse frame');
+            if (misses >= 3) {
+              log('moods: the wall did not take the time lapse, it stopped');
+              st.current.lightStop = 'sunrise';
+              st.last = { result: 'partial', at: now(), why: 'sunrise' };
+              save();
+              push();
+              return;
+            }
+            // The last frame not taken: tried again a step later (no next frame makes it up).
+            if (k >= last) { run(k, SUN.stepMs(q)); return; }
+          }
+          sunGovee(mood, k);
+          if (k >= last) {
+            st.current.sun.done = true;
+            log('moods: time lapse finished');
+            save();
+            push();
+            return;
+          }
+          // The state file every minute (the frame only shows on ./hub; a restart stops it anyway).
+          if (k % 6 === 0) save();
+          run(k + 1);
+        });
+      }, retryMs || Math.max(0, t0 + k * SUN.stepMs(q) - now()));
+      dirHandles.add(h);
+    };
+    if (last >= 1) run(1);
+  }
+
   // One event: to the renderer when it runs, else the effects form to WLED.
   async function fire(mood, name, n, dry) {
     if (engineBusy() && engine.status().running) {
@@ -693,6 +814,10 @@ function createController(opts) {
       const g = C.goveeLook(m);
       if (!g || g.ref) return;
       try { out.push(looksLib.check(g, 'mood look')); } catch (e) { /* the data test catches these */ }
+      // A sunrise's lamp and bars climb through looks of their own.
+      SUN.looks(m).forEach((l) => {
+        try { out.push(looksLib.check(l, 'sunrise look')); } catch (e) { /* the sunrise test catches these */ }
+      });
     });
     looksCache = out;
     return out;
@@ -748,6 +873,8 @@ function createController(opts) {
   function stale() {
     const c = st.current || st.fx;
     if (!c) return false;
+    // A sunrise on its way up changes the wall every few seconds itself.
+    if (sunRunning()) return false;
     const seen = wledSeen();
     if (!seen || !seen.reachable) return false;
     if (JSON.stringify(seen) === seenAtSet) return false; // no read since the mood was set
@@ -788,6 +915,35 @@ function createController(opts) {
 
   /* --- the calls --- */
 
+  // A sunrise's frames for a set: the first body, the safety checks of every
+  // frame, and what a dry run shows (a few frames and when the lamp and bars join).
+  function sunPlan(mood, ctx) {
+    const q = mood.sequence;
+    const n = SUN.steps(q);
+    let checks = [];
+    let first = null;
+    let firstBri = null;
+    let maxMa = 0;
+    const samples = [];
+    const perMin = 60 / q.stepSeconds;
+    for (let k = 0; k <= n; k++) {
+      const f = SUN.frame(mood, ctx, k);
+      if (k === 0) { first = f.full; firstBri = f.bri; }
+      checks = checks.concat(checksOf(k === 0 ? [f.full] : [f.delta]));
+      maxMa = Math.max(maxMa, Math.round(W.budgetMa(f.full, ctx)));
+      if (k % (perMin * 5) === 0 || k === SUN.goveeFrom(q) || k === n) samples.push({ minute: Math.round(k / perMin * 10) / 10, bri: f.bri, color: f.color });
+    }
+    const govee = [];
+    for (let k = 0; k <= n; k++) {
+      const l = SUN.goveeLook(mood, k);
+      if (l && (govee.length === 0 || k === n)) govee.push({ minute: Math.round(k / perMin * 10) / 10, lamp: l.lamp, bars: l.bars });
+    }
+    return {
+      first, firstBri, checks,
+      dry: { kind: 'sunrise', minutes: q.minutes, stepMs: SUN.stepMs(q), steps: n, maxMa, budgetMa: wallMap.power.budgetMa, frames: samples, govee }
+    };
+  }
+
   async function doSet(id, opt) {
     needWall();
     const mood = moodOf(id);
@@ -818,9 +974,11 @@ function createController(opts) {
     const ctx = ctxFor(mood, { briPct: pct, night });
     const comp = W.compileWled(mood, ctx);
     const light = lightingOf(mood, ctx);
-    const first = light ? light.steps[0] : comp.bodies;
+    const sun = SUN.isSunrise(mood) ? sunPlan(mood, ctx) : null;
+    const first = light ? light.steps[0] : sun ? [sun.first] : comp.bodies;
     let checks = checksOf(comp.bodies);
     if (light) light.steps.forEach((b) => { checks = checks.concat(checksOf(b)); });
+    if (sun) checks = checks.concat(sun.checks);
     const plan = mood.render && mood.render.type === 'pi-drawn' ? R.compileRender(mood, ctx) : null;
     const can = engineFor(plan) ? engine.can(plan) : null;
     const tune = st.tune[mood.id] || {};
@@ -830,6 +988,7 @@ function createController(opts) {
       const lk = lookOfMood(mood);
       if (!lk || !lights) govee = { word: 'none' };
       else if (lights.settings().on) govee = { word: 'music' };
+      else if (sun) govee = { word: 'later' }; // they join part way (sunGovee)
       else govee = { word: 'set', id: lk.id, look: lk.look };
     }
     const events = {};
@@ -842,9 +1001,9 @@ function createController(opts) {
         ok: checks.length === 0, dry: true,
         plan: {
           wled: first.map((b) => ({ method: 'POST', path: '/json/state', body: b })),
-          sequence: light ? { stepMs: light.stepMs, steps: light.steps.length - 1 } : null,
+          sequence: light ? { stepMs: light.stepMs, steps: light.steps.length - 1 } : sun ? sun.dry : null,
           reads: st.snapshot ? [] : [{ method: 'GET', path: '/json/state' }],
-          govee: govee.word === 'set' ? { look: govee.look } : govee.word === 'music' ? { skip: 'music' } : null,
+          govee: govee.word === 'set' ? { look: govee.look } : govee.word === 'music' ? { skip: 'music' } : govee.word === 'later' ? { later: sun.dry.govee } : null,
           engine: can ? (can.ok ? { kind: engine.kind, args: engine.argsFor(plan, tune), env: ['WLED_HOST'] } : { kind: engine.kind, refused: can.why }) : null,
           events, budget: comp.budget, checks, approx: comp.approx, sound: soundId || null
         }
@@ -918,21 +1077,29 @@ function createController(opts) {
     if (soundId) { st.current.sound = soundId; st.current.soundAt = prevSound || st.current.at; }
     if (light) st.current.lit = 0;
     if (light && result === 'partial') st.current.lightStop = 'candles';
+    if (sun) {
+      st.current.sun = { k: 0, done: false };
+      st.current.master = sun.firstBri;
+      if (result === 'partial') st.current.lightStop = 'sunrise';
+    }
     st.offAt = 0;
     st.base = null;
     st.fx = null;
     // Menorah lighting cut short at the set: the shamash may be alone, no candles follow.
-    st.last = { result, at: now(), why: result === 'partial' && light ? 'candles' : '' };
+    st.last = { result, at: now(), why: result === 'partial' && light ? 'candles' : result === 'partial' && sun ? 'sunrise' : '' };
     const seen = wledSeen();
     seenAtSet = seen ? JSON.stringify(seen) : null;
     startDirector(mood);
     if (light && result === 'ok') startLighting(mood, light);
+    if (sun && result === 'ok') startSunrise(mood);
     save();
     push();
     log('moods: mood set (' + sent.n + ' of ' + plural(first.length, 'body') + ' sent, ' + (pathWord === 'pi-drawn' ? 'Pi-drawn' : 'effects form') + (soundId ? ', with sound' : '') + ')');
     const out = { ok: true, result, now: nowOf(), budget: comp.budget, approx: comp.approx, govee: gWord };
     if (engineOut) out.engine = engineOut;
     if (light) out.sequence = { stepMs: light.stepMs, steps: light.steps.length - 1 };
+    if (sun) out.sequence = { kind: 'sunrise', stepMs: SUN.stepMs(mood.sequence), steps: SUN.steps(mood.sequence), endsAt: st.current.at + SUN.totalMs(mood.sequence) };
+    if (sun && result === 'partial') out.message = 'Only part of the first frame reached the wall, so the sunrise did not start. Set it again.';
     if (light && result === 'partial') out.message = 'Only part of it reached the wall (the shamash may be alone), so the candles were not lit. Set it again.';
     if (engineOut && !engineOut.ok) out.message = 'The Pi-drawn form did not start (' + engineOut.why + '); the wall plays the effects form.';
     return out;
@@ -1263,8 +1430,11 @@ function createController(opts) {
       return { ok: true, result: 'saved', applied: false, now: nowOf() };
     }
     const ctx = ctxFor(mood, { briPct: pct, night: cur.night });
-    const comp = W.compileWled(mood, ctx);
-    let master = masterOf(comp.bodies);
+    let master = null;
+    // A sunrise on its way up: the new brightness is the end of the climb, so
+    // the wall takes the frame it is on at that brightness (the next frames follow it).
+    if (sunRunning() && SUN.isSunrise(mood)) master = SUN.frame(mood, ctx, cur.sun.k).bri;
+    else master = masterOf(W.compileWled(mood, ctx).bodies);
     if (master === null) master = isByte(ctx.presetBri) ? ctx.presetBri : W.masterOf(pct);
     const body = { bri: master };
     const checks = checksOf([body]);
@@ -1297,8 +1467,11 @@ function createController(opts) {
     st.pair = pair;
     let word = 'off';
     if (cur && mood && pair) {
-      const lk = lookOfMood(mood);
-      if (!lk || !lights) word = 'none';
+      // A sunrise on its way up: the look for the frame it is on, none before the lamp and bars join.
+      const sl = sunRunning() && SUN.isSunrise(mood) ? sunLookAt(mood, cur.sun.k) : undefined;
+      const lk = sl === undefined ? lookOfMood(mood) : sl ? { id: sl.id } : null;
+      if (sl === null && lights) word = lights.settings().on ? 'music' : 'later';
+      else if (!lk || !lights) word = 'none';
       else if (lights.settings().on) { word = 'music'; log('moods: lamp and bars left alone, music lights are on'); } else {
         try {
           lights.change({ look: lk.id });
@@ -1570,6 +1743,7 @@ function createController(opts) {
       sound: { on: !!(st.current && st.current.sound), player: playerState() },
       fx: Object.assign({ problem: fxProblem, on: st.fx ? st.fx.id : '', colors: st.fx ? st.fx.colors : '' }, effectsList()),
       director: { events: dirHandles.size, pausedFor: Math.max(0, Math.round((pausedUntil - now()) / 1000)) },
+      sunrise: sunRunning() && cur && SUN.isSunrise(cur) ? { frame: st.current.sun.k, of: SUN.steps(cur.sequence), endsAt: st.current.at + SUN.totalMs(cur.sequence) } : null,
       tune: copy(st.tune)
     };
   }

@@ -37,7 +37,7 @@ const all = Object.assign({ 'test script': sh, 'effects dashboard': dashFx }, ya
 
 const exposed = catalog.moods.filter((m) => !m.hidden && m.ha && m.ha.expose === true);
 const hidden = catalog.moods.filter((m) => m.hidden || !m.ha || m.ha.expose !== true);
-check(exposed.length === 39, '39 exposed moods (got ' + exposed.length + ')');
+check(exposed.length === 40, '40 exposed moods (got ' + exposed.length + ')');
 ['menorah', 'menorah-glow', 'menorah-lighting', 'menorah-silver'].forEach((id) => check(exposed.some((m) => m.id === id), 'the Menorah family gets buttons: ' + id));
 check(ha.exposed(catalog).length === exposed.length, 'exposed() agrees with the catalog');
 const count = (text, s) => text.split(s).length - 1;
@@ -68,20 +68,20 @@ check(SPLITS === 2, 'two moods with a sound (Thunderstorm, Rainforest storm)');
     check(yamls[k].indexOf('name: "Night ' + n + '"') >= 0 && yamls[k].indexOf('icon: mdi:numeric-' + n + '-circle') >= 0, k + ': Night ' + n + ' name and icon');
   }
   check(/heading: "Hanukkah night"/.test(yamls[k]) && yamls[k].indexOf('heading: "Hanukkah night"') < yamls[k].indexOf('data: {"night":1}'), k + ': the night buttons under their heading');
-  check(count(yamls[k], '- type: button') === 39 + SPLITS + 4 + 5 + 8, k + ': ' + (56 + SPLITS) + ' buttons');
+  check(count(yamls[k], '- type: button') === 40 + SPLITS + 4 + 5 + 8, k + ': ' + (57 + SPLITS) + ' buttons');
   // The Plant wall section starts Wall off, Wall sections, Mood off (the live page, 2026-11-29).
   const at = (t) => yamls[k].indexOf(t);
   check(count(yamls[k], 'data: {"wall":"off"}') === 1 && count(yamls[k], 'data: {"wall":"sections"}') === 1, k + ': Wall off and Wall sections once');
   check(at('heading: "Plant wall"') < at('name: "Wall off"') && at('name: "Wall off"') < at('name: "Wall sections"') && at('name: "Wall sections"') < at('name: "Mood off"') && at('name: "Mood off"') < at('name: "Thunder"'), k + ': Wall off, Wall sections, Mood off in that order');
   check(at('icon: mdi:lightbulb-off-outline') > at('name: "Wall off"') && at('icon: mdi:view-grid-outline') > at('name: "Wall sections"'), k + ': the live icons');
   check(!/name: "Off"/.test(yamls[k]), k + ': no bare Off button left');
-  check(/heading: "Still light"/.test(yamls[k]) && /heading: "Whole wall"/.test(yamls[k]) && /heading: "Vases"/.test(yamls[k]), k + ': three groups');
-  // Group order: Still light, Whole wall, Vases; each mood under its own group heading.
-  const stillAt = yamls[k].indexOf('heading: "Still light"'), wallAt = yamls[k].indexOf('heading: "Whole wall"'), vaseAt = yamls[k].indexOf('heading: "Vases"');
-  check(stillAt < wallAt && wallAt < vaseAt, k + ': Still light first');
+  check(/heading: "Still light"/.test(yamls[k]) && /heading: "Time lapse"/.test(yamls[k]) && /heading: "Whole wall"/.test(yamls[k]) && /heading: "Vases"/.test(yamls[k]), k + ': four groups');
+  // Group order: Still light, Time lapse, Whole wall, Vases; each mood under its own group heading.
+  const stillAt = yamls[k].indexOf('heading: "Still light"'), lapseAt = yamls[k].indexOf('heading: "Time lapse"'), wallAt = yamls[k].indexOf('heading: "Whole wall"'), vaseAt = yamls[k].indexOf('heading: "Vases"');
+  check(stillAt < lapseAt && lapseAt < wallAt && wallAt < vaseAt, k + ': Still light first, then Time lapse');
   exposed.forEach((m) => {
     const at = yamls[k].indexOf('data: {"id":"' + m.id + '"' + (m.sound && m.sound.play ? ',"sound":false}' : '}'));
-    const ok = m.still ? (at > stillAt && at < wallAt) : m.group === 'wall' ? (at > wallAt && at < vaseAt) : at > vaseAt;
+    const ok = m.still ? (at > stillAt && at < lapseAt) : m.group === 'timelapse' ? (at > lapseAt && at < wallAt) : m.group === 'wall' ? (at > wallAt && at < vaseAt) : at > vaseAt;
     check(ok, k + ': ' + m.id + ' under its group');
   });
 });
@@ -173,7 +173,7 @@ check(dashA.indexOf('!secret') < 0 && dashA.indexOf('HUB_BASE') < 0, 'dashboard 
 
 // Stage A: only rest_command.hub_command, no sensor or select.
 const actions = (dashA.match(/perform_action: \S+/g) || []).map((s) => s.split(' ')[1]);
-check(actions.length === 56 + SPLITS && actions.every((a) => a === 'rest_command.hub_command'), 'dashboard a: only rest_command.hub_command');
+check(actions.length === 57 + SPLITS && actions.every((a) => a === 'rest_command.hub_command'), 'dashboard a: only rest_command.hub_command');
 check(!/(sensor|select|script)\.wall_mood/.test(dashA), 'dashboard a: needs nothing from stage B');
 check(/sensor\.wall_mood/.test(dashB) && /entity: select\.wall_mood/.test(dashB), 'dashboard b: Now line and select');
 check(dashA.indexOf('type: sections') >= 0 && dashA.indexOf('title: "Wall moods"') >= 0, 'dashboard a: sections view "Wall moods"');
@@ -218,9 +218,9 @@ const pr = cp.spawnSync('python3', ['-I', '-c', py].concat(files), { encoding: '
 if (pr.status === 0) {
   const d = JSON.parse(pr.stdout);
   const secs = d['moods-dashboard.yaml'].views[0].sections;
-  check(secs.length === 4, 'yaml: stage a has 4 sections');
+  check(secs.length === 5, 'yaml: stage a has 5 sections (controls, Still light, Time lapse, Whole wall, Vases)');
   const btns = [].concat.apply([], secs.map((s) => s.cards)).filter((c) => c.type === 'button');
-  check(btns.length === 56 + SPLITS, 'yaml: ' + (56 + SPLITS) + ' buttons');
+  check(btns.length === 57 + SPLITS, 'yaml: ' + (57 + SPLITS) + ' buttons');
   const split = btns.filter((b) => b.tap_action.data.data && b.tap_action.data.data.sound !== undefined);
   check(split.length === SPLITS * 2 && split.every((b, i) => b.tap_action.data.data.sound === (i % 2 === 1) && b.grid_options.columns === (i % 2 ? 3 : 5)), 'yaml: split halves send sound false then true, 5 and 3 columns');
   check(btns.filter((b) => b.tap_action.data.data && b.tap_action.data.data.night).map((b) => b.tap_action.data.data.night).join() === '1,2,3,4,5,6,7,8', 'yaml: Night 1 to 8 send { night }');

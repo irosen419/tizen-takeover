@@ -145,7 +145,7 @@
       var night = m.param && m.param.night && typeof m.param.night === 'object' ? m.param.night : null;
       out.push({
         id: m.id, name: str(m.name, 48) || m.id, es: str(m.es, 60), desc: str(m.desc, 140), descEs: str(m.descEs, 170),
-        group: m.group === 'vases' ? 'vases' : 'wall', sw: sw, tags: tags,
+        group: m.group === 'vases' || m.group === 'timelapse' ? m.group : 'wall', sw: sw, tags: tags,
         family: typeof m.family === 'string' && /^[a-z0-9-]{1,40}$/.test(m.family) ? m.family : '',
         bri: typeof m.bri === 'number' ? Math.max(10, Math.min(100, Math.round(m.bri))) : 100,
         night: night ? { min: Math.max(1, night.min | 0 || 1), max: Math.min(8, night.max | 0 || 8), tonight: night.tonight | 0 || 0 } : null,
@@ -295,6 +295,9 @@
       v.noteKind = 'warn';
     } else if (d.problem === 'candles' && v.cur) {
       v.note = T('lightCandles', 'Not every candle lit. Pick the mood again.');
+      v.noteKind = 'warn';
+    } else if (d.problem === 'sunrise' && v.cur) {
+      v.note = T('sunriseStopped', 'The sunrise stopped part way. Pick it again.');
       v.noteKind = 'warn';
     } else if (d.last && d.last.result === 'partial' && v.cur) {
       v.note = T('partial', 'Part of the wall didn’t answer');
@@ -504,6 +507,9 @@
         row.cards.push(card(track, null, v, row.name));
         var bases = baseCards();
         for (var b = 0; b < bases.length; b++) row.cards.push(card(track, bases[b], v, row.name));
+        // Time lapse moods (Sunrise) lead the Whole wall row, marked with a
+        // "Time lapse" tag: a third row would not fit the panel.
+        for (var tl = 0; tl < v.moods.length; tl++) if (v.moods[tl].group === 'timelapse') row.cards.push(card(track, v.moods[tl], v, row.name));
       }
       for (var i = 0; i < v.moods.length; i++) if (v.moods[i].group === groups[g][0]) row.cards.push(card(track, v.moods[i], v, row.name));
       page.cards = page.cards.concat(row.cards);
@@ -564,6 +570,7 @@
     var tags = m ? m.tags : [];
     var shown = 0;
     if (m && m.sound && !sending && !active) { el('span', 'md-tag is-sound', foot, T('tag.sound', 'Sound')); shown = 1; }
+    else if (m && m.group === 'timelapse' && !sending && !active) { el('span', 'md-tag is-lapse', foot, T('rowTimelapse', 'Time lapse')); shown = 1; }
     for (var t = 0; t < tags.length && t < (sending || active ? 1 : 2) - shown; t++) el('span', 'md-tag', foot, tagWord(tags[t]));
     return node;
   }

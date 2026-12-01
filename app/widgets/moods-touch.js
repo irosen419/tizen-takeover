@@ -46,7 +46,7 @@
       for (var t = 0; isArr(m.tags) && t < m.tags.length; t++) if (/^(mic|song|pi|approx)$/.test(m.tags[t])) tags.push(m.tags[t]);
       var night = m.param && m.param.night && typeof m.param.night === 'object' ? m.param.night : null;
       out.push({ id: m.id, name: str(m.name, 48) || m.id, es: str(m.es, 60), desc: str(m.desc, 140), descEs: str(m.descEs, 170),
-        group: m.group === 'vases' ? 'vases' : 'wall', sw: sw, tags: tags, bri: typeof m.bri === 'number' ? m.bri : 100,
+        group: m.group === 'vases' || m.group === 'timelapse' ? m.group : 'wall', sw: sw, tags: tags, bri: typeof m.bri === 'number' ? m.bri : 100,
         family: typeof m.family === 'string' && /^[a-z0-9-]{1,40}$/.test(m.family) ? m.family : '',
         night: night ? { min: Math.max(1, night.min | 0 || 1), max: Math.min(8, night.max | 0 || 8), tonight: night.tonight | 0 || 0 } : null,
         pv: m.pv && typeof m.pv === 'object' ? m.pv : null, sound: m.sound === true });
@@ -211,6 +211,7 @@
       else if (!noteText && d.now && d.now.stale) { noteText = T('changed', 'Changed somewhere else'); noteKind = 'warn'; }
       else if (!noteText && d.problem === 'interrupted' && nowId(d)) { noteText = T('lightInterrupted', 'Candle lighting was interrupted. Pick the mood again.'); noteKind = 'warn'; }
       else if (!noteText && d.problem === 'candles' && nowId(d)) { noteText = T('lightCandles', 'Not every candle lit. Pick the mood again.'); noteKind = 'warn'; }
+      else if (!noteText && d.problem === 'sunrise' && nowId(d)) { noteText = T('sunriseStopped', 'The sunrise stopped part way. Pick it again.'); noteKind = 'warn'; }
       if (noteText) el('div', 'mt-note' + (noteKind ? ' is-' + noteKind : ''), cap, noteText);
 
       var ctls = el('div', 'mt-ctls', root);
@@ -280,8 +281,11 @@
         up.addEventListener('click', stepBy(1));
       }
 
-      var groups = [['wall', T('rowWall', 'Whole wall')], ['vases', T('rowVases', 'Vases')]];
+      var groups = [['wall', T('rowWall', 'Whole wall')], ['timelapse', T('rowTimelapse', 'Time lapse')], ['vases', T('rowVases', 'Vases')]];
       for (var g = 0; g < groups.length; g++) {
+        var some = false;
+        for (var gi = 0; gi < ms.length; gi++) if (ms[gi].group === groups[g][0]) some = true;
+        if (g > 0 && !some) continue;
         var sec = el('section', 'mt-sec', root);
         el('h3', 'mt-label', sec, groups[g][1]);
         var cards = el('div', 'mt-cards', sec);
