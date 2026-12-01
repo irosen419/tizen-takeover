@@ -8,11 +8,13 @@
  * to the restock point puts the item on the grocery list (the pill turns
  * "On list", with "Added to list for you"); the pill says "Add to list" when
  * off, each tap and Undo shows one toast and Undo sends the opposite op;
- * place chips filter; Usual items search ignores case and accents; the row
+ * place chips filter; Usual items and Stock search ignore case and accents; the row
  * sheet saves place, restock, auto-add, mode, unit, and picks an existing
  * brand for a differently spelled one (never a second brand), refusing a
  * number out of range; Spanish has no English left and 25% longer strings
- * still fit with accents unclipped; tap targets are 44 px or more; files.
+ * still fit with accents unclipped; tap targets are 44 px or more; a tap,
+ * a list pill, a sheet save or a poll keeps the page where it is (Pantry and
+ * the grocery list redraw only changed rows); files.
  * PANTRY_SHOTS=dir keeps screenshots (default /mnt/project-files/pantry/shots
  * when that folder's parent exists). Needs Playwright.
  * Prints one line per check and "N passed, M failed".
@@ -485,6 +487,109 @@ async function main() {
         assert(!page.errors.length, page.errors.join('; '));
         await page.ctx.close();
       }
+    });
+
+    // A long pantry and a long list, as the house will have.
+    const many = [];
+    for (let i = 0; i < 30; i++) many.push({ op: 'add', name: 'Shelf item ' + String(i).padStart(2, '0'), qty: 4, location: 'pantry' });
+    await post(many);
+    const shelf = (n) => byName('Shelf item ' + n);
+
+    await check('the page stays where it is: +, the list pill and a sheet save redraw only their row (phone)', async () => {
+      const page = await open();
+      const rowSel = (p) => '.px-row[data-id="' + p.id + '"]';
+      const row = rowSel(shelf('20'));
+      await page.$eval(row, (r) => r.scrollIntoView({ block: 'center' }));
+      await page.waitForTimeout(150);
+      const y0 = await page.evaluate(() => window.pageYOffset);
+      assert(y0 > 400, 'scrolled down first: ' + y0);
+      const firstRow = await page.$('.px-row');
+      await page.evaluate(() => { window.__marker = document.querySelector('.px-row'); });
+      await page.click(row + ' .px-step-btn[aria-label="One more"]');
+      await page.waitForFunction((r) => document.querySelector(r + ' .px-qty').textContent === '5', row);
+      await page.waitForTimeout(400);
+      assert(shelf('20').qty === 5, 'the Pi has 5');
+      let y = await page.evaluate(() => window.pageYOffset);
+      assert(Math.abs(y - y0) <= 2, 'after +: ' + y0 + ' -> ' + y);
+      assert(await page.evaluate(() => window.__marker === document.querySelector('.px-row')), 'other rows are the same nodes');
+      assert(await page.evaluate((r) => document.activeElement === document.querySelector(r + ' [data-k="plus"]'), row), 'focus stays on that +');
+      await firstRow.dispose();
+      await page.click(row + ' .px-cart');
+      await page.waitForFunction((r) => document.querySelector(r + ' .px-cart').getAttribute('aria-pressed') === 'true', row);
+      await page.waitForTimeout(400);
+      y = await page.evaluate(() => window.pageYOffset);
+      assert(Math.abs(y - y0) <= 2, 'after the list pill: ' + y0 + ' -> ' + y);
+      // The sheet: save a change, the row redraws, the page has not moved.
+      const row2 = rowSel(shelf('22'));
+      await page.click(row2 + ' .px-open');
+      await page.waitForSelector('.px-sheet.is-on');
+      await page.click('.px-sheet .px-chip:has-text("Other")');
+      await page.click('.px-sheet .px-primary');
+      await page.waitForSelector('.px-sheet', { state: 'detached' });
+      await page.waitForFunction(() => !document.querySelector('.px-row.is-pending'));
+      await page.waitForTimeout(400);
+      assert(shelf('22').location === 'other', 'saved: ' + shelf('22').location);
+      y = await page.evaluate(() => window.pageYOffset);
+      assert(Math.abs(y - y0) <= 2, 'after a sheet save: ' + y0 + ' -> ' + y);
+      assert(await page.evaluate((r) => document.activeElement === document.querySelector(r + ' .px-open'), row2), 'focus back on the saved row');
+      // A change from elsewhere (the poll) moves nothing either.
+      await post([{ op: 'adjust', id: shelf('25').id, by: 1 }]);
+      await page.waitForFunction((r) => document.querySelector(r + ' .px-qty').textContent === '5', rowSel(shelf('25')), { timeout: 15000 });
+      y = await page.evaluate(() => window.pageYOffset);
+      assert(Math.abs(y - y0) <= 2, 'after a change from elsewhere: ' + y0 + ' -> ' + y);
+      assert(!page.errors.length, page.errors.join('; '));
+      await page.ctx.close();
+    });
+
+    await check('Stock has the search box too (name or brand); its label says what it searches; Usual keeps its own', async () => {
+      const page = await open();
+      await page.waitForSelector('.px-search-input', { state: 'visible' });
+      assert((await page.textContent('.px-search .px-sr')) === 'Search what’s at home', await page.textContent('.px-search .px-sr'));
+      await page.fill('.px-search-input', 'shelf item 1');
+      await page.waitForTimeout(100);
+      const names = await texts(page, '.px-row .px-name');
+      assert(names.length === 10 && names.every((n) => /^Shelf item 1/.test(n)), names.join(' | '));
+      await page.fill('.px-search-input', 'lala');
+      assert((await texts(page, '.px-row .px-name')).join() === 'Leche entera', 'brand');
+      await page.fill('.px-search-input', 'zzz');
+      assert((await page.textContent('.px-empty-title')) === 'Nothing matches', 'empty');
+      await page.click('.px-seg-btn:has-text("Usual items")');
+      assert((await page.textContent('.px-search .px-sr')) === 'Search usual items', 'usual label');
+      await page.click('.px-seg-btn:has-text("Stock")');
+      await page.fill('.px-search-input', '');
+      assert(!page.errors.length, page.errors.join('; '));
+      await page.ctx.close();
+    });
+
+    await check('the grocery list stays where it is too: ticking a row keeps the page and the other rows', async () => {
+      const page = await open();
+      const names = [];
+      for (let i = 0; i < 30; i++) names.push({ op: 'add', name: 'List item ' + String(i).padStart(2, '0') });
+      await page.evaluate((ops) => fetch('/grocery/ops', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Hub-Touch': '1' }, body: JSON.stringify({ ops: ops }) }), names);
+      await page.goto(base + '/app/touch.html#/grocery');
+      await page.waitForSelector('.gx-row');
+      await page.waitForFunction(() => document.querySelectorAll('.gx-row').length >= 30);
+      const row = '.gx-row:has-text("List item 20")';
+      await page.$eval(row, (r) => r.scrollIntoView({ block: 'center' }));
+      await page.waitForTimeout(150);
+      const y0 = await page.evaluate(() => window.pageYOffset);
+      assert(y0 > 400, 'scrolled down first: ' + y0);
+      await page.evaluate(() => {
+        window.__marker = document.querySelector('.gx-list .gx-row');
+        window.__removed = 0;
+        new MutationObserver((ms) => ms.forEach((m) => { window.__removed += m.removedNodes.length; })).observe(document.querySelector('.gx-list'), { childList: true });
+      });
+      await page.click(row + ' .gx-tick');
+      await page.waitForFunction(() => /List item 20/.test(document.querySelector('.gx-row.is-done') ? document.querySelector('.gx-row.is-done').textContent : ''));
+      await page.waitForTimeout(400);
+      const y = await page.evaluate(() => window.pageYOffset);
+      // The count line above the list may grow a few pixels ("In the cart · 1").
+      assert(Math.abs(y - y0) <= 8, 'after a tick (the row moved to the cart): ' + y0 + ' -> ' + y);
+      assert(await page.evaluate(() => document.body.contains(window.__marker)), 'other rows are the same nodes');
+      const removed = await page.evaluate(() => window.__removed);
+      assert(removed === 1, 'the list was never emptied: ' + removed + ' rows taken out');
+      assert(!page.errors.length, page.errors.join('; '));
+      await page.ctx.close();
     });
 
     await check('files: pantry.js is ES5; pantry.css ends with .css-end, is in the loader list and touch.html; the TV never loads pantry.js', async () => {

@@ -176,6 +176,38 @@
     return s;
   }
 
+  // Puts a list's rows in this order without emptying it first: rows that
+  // did not change stay the same nodes, so the page keeps its scroll place
+  // (an emptied list jumps a phone back to the top). A tapped button that
+  // was redrawn gets its focus back on the new copy.
+  function syncList(ul, build) {
+    var had = document.activeElement, key = '', id = '';
+    if (had && had !== ul && ul.contains(had) && had.getAttribute) {
+      key = had.getAttribute('data-k') || '';
+      var r = had;
+      while (r && r.parentNode !== ul) r = r.parentNode;
+      id = r && r.getAttribute ? r.getAttribute('data-id') || '' : '';
+    }
+    // Rows are built only now, after the focus is noted (a redrawn row loses it).
+    var nodes = build(), stamp = {}, k;
+    for (k = 0; k < nodes.length; k++) nodes[k].__keep = stamp;
+    // Rows that leave go first, so the rest never move needlessly.
+    for (k = ul.childNodes.length - 1; k >= 0; k--) if (ul.childNodes[k].__keep !== stamp) ul.removeChild(ul.childNodes[k]);
+    for (var i = 0; i < nodes.length; i++) {
+      var cur = ul.childNodes[i] || null;
+      if (cur !== nodes[i]) ul.insertBefore(nodes[i], cur);
+    }
+    while (ul.childNodes.length > nodes.length) ul.removeChild(ul.lastChild);
+    if (key && id && document.activeElement !== had) {
+      for (var j = 0; j < nodes.length; j++) {
+        if (nodes[j].getAttribute('data-id') !== id) continue;
+        var b = nodes[j].querySelector('[data-k="' + key + '"]');
+        if (b && !b.disabled) { try { b.focus(); } catch (e) { /* stays */ } }
+        break;
+      }
+    }
+  }
+
   function el(tag, cls, text) {
     var n = document.createElement(tag);
     if (cls) n.className = cls;
@@ -298,7 +330,7 @@
     view.appendChild(toast);
 
     var noteTimer = null, toastTimer = null, lastRemoved = null, failMsg = '';
-    var rows = {};
+    var rows = {}, sigs = {};
 
     // Where to get an item: the preferred store of its pantry product, found
     // through the pantry's list link, else through its barcode.
@@ -392,18 +424,23 @@
     }
 
     function row(item) {
+      // Unchanged rows are left as they are (same node, same picture).
+      var p = productOf(ctx, item.upc);
+      var sig = JSON.stringify([item, p || null, storeOf(item), !!root.HUB_SCAN]);
+      if (rows[item.id] && sigs[item.id] === sig) return rows[item.id];
+      sigs[item.id] = sig;
       var li = rows[item.id] || el('li', 'gx-row');
       li.innerHTML = '';
       li.className = 'gx-row' + (item.done ? ' is-done' : '') + (item.pending ? ' is-pending' : '');
       li.setAttribute('data-id', item.id);
       var tick = el('button', 'gx-tick');
       tick.type = 'button';
+      tick.setAttribute('data-k', 'tick');
       tick.setAttribute('aria-pressed', item.done ? 'true' : 'false');
       tick.setAttribute('aria-label', item.done ? T('grocery.untick', 'Untick {name}', { name: item.name }) : T('grocery.tick', 'Tick {name}', { name: item.name }));
       var box = el('span', 'gx-box');
       box.appendChild(icon('check'));
       tick.appendChild(box);
-      var p = productOf(ctx, item.upc);
       if (item.upc) {
         // A scanned product: its picture, then the name, then "Brand · size".
         var th = el('span', 'gx-thumb');
@@ -433,6 +470,7 @@
       tick.appendChild(text);
       var del = el('button', 'gx-del');
       del.type = 'button';
+      del.setAttribute('data-k', 'del');
       del.setAttribute('aria-label', T('grocery.remove', 'Remove {name}', { name: item.name }));
       del.appendChild(icon('cross'));
       if (item.pending) { tick.disabled = true; del.disabled = true; }
@@ -445,6 +483,7 @@
       if (item.upc && p && !item.pending && root.HUB_SCAN) {
         var edit = el('button', 'gx-edit');
         edit.type = 'button';
+        edit.setAttribute('data-k', 'edit');
         edit.setAttribute('aria-label', T('grocery.editItem', 'Edit {name}', { name: item.name }));
         edit.appendChild(icon('edit'));
         edit.addEventListener('click', function () {
@@ -501,11 +540,9 @@
       var shownAll = picked.length ? all.filter(function (i) { return picked.indexOf(storeOf(i)) >= 0; }) : all;
       var left = shownAll.filter(function (i) { return !i.done; });
       var done = shownAll.filter(function (i) { return i.done; });
-      list.innerHTML = '';
-      left.forEach(function (i) { keep[i.id] = 1; list.appendChild(row(i)); });
-      doneList.innerHTML = '';
-      done.forEach(function (i) { keep[i.id] = 1; doneList.appendChild(row(i)); });
-      Object.keys(rows).forEach(function (id) { if (!keep[id]) delete rows[id]; });
+      syncList(list, function () { return left.map(function (i) { keep[i.id] = 1; return row(i); }); });
+      syncList(doneList, function () { return done.map(function (i) { keep[i.id] = 1; return row(i); }); });
+      Object.keys(rows).forEach(function (id) { if (!keep[id]) { delete rows[id]; delete sigs[id]; } });
 
       empty.innerHTML = '';
       if (!data) {

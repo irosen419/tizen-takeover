@@ -2081,6 +2081,7 @@
     'pantry.stock': 'En casa',
     'pantry.usual': 'Productos habituales',
     'pantry.search': 'Buscar en productos habituales',
+    'pantry.searchStock': 'Buscar en lo que hay en casa',
     'pantry.searchPlaceholder': 'Buscar por nombre o marca',
     'pantry.placeLabel': 'Lugar',
     'pantry.all': 'Todo',
