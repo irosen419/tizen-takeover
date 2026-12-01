@@ -574,6 +574,9 @@ function createController(opts) {
 
   async function stopActive() {
     stopDirector();
+    // A sunrise on its way up has no frames left to come: whatever follows (a
+    // new mood, Off, or the wall not answering them) it no longer climbs.
+    if (sunRunning()) st.current.lightStop = 'sunrise';
     upHandles.forEach((h) => timers.clearTimeout(h));
     upHandles.clear();
     if (engineBusy()) {
@@ -673,6 +676,13 @@ function createController(opts) {
     const cur = st.current;
     const l = SUN.goveeLook(mood, k);
     if (!l || !lights || cur.govee === 'off' || cur.govee === 'none' || cur.govee === 'failed') return;
+    // Set another way since they joined (a preset, Ambience, the Govee app): left alone from now on.
+    if (cur.govee === 'set' && cur.look && lights.settings().look !== cur.look) {
+      cur.govee = 'off';
+      cur.look = '';
+      log('moods: lamp and bars were set another way, the time lapse leaves them alone');
+      return;
+    }
     if (lights.settings().on) {
       if (cur.govee !== 'music') log('moods: lamp and bars left alone, music lights are on');
       cur.govee = 'music';
@@ -700,7 +710,7 @@ function createController(opts) {
     const t0 = st.current.at;
     const live = () => !closed && gen === dirGen && !!st.current && st.current.id === mood.id && sunRunning();
     let misses = 0;
-    const run = (k) => {
+    const run = (k, retryMs) => {
       const h = later(() => {
         dirHandles.delete(h);
         if (!live()) return;
@@ -727,6 +737,8 @@ function createController(opts) {
               push();
               return;
             }
+            // The last frame not taken: tried again a step later (no next frame makes it up).
+            if (k >= last) { run(k, SUN.stepMs(q)); return; }
           }
           sunGovee(mood, k);
           if (k >= last) {
@@ -736,10 +748,11 @@ function createController(opts) {
             push();
             return;
           }
-          save();
+          // The state file every minute (the frame only shows on ./hub; a restart stops it anyway).
+          if (k % 6 === 0) save();
           run(k + 1);
         });
-      }, Math.max(0, t0 + k * SUN.stepMs(q) - now()));
+      }, retryMs || Math.max(0, t0 + k * SUN.stepMs(q) - now()));
       dirHandles.add(h);
     };
     if (last >= 1) run(1);

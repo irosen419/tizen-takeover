@@ -342,6 +342,62 @@ async function main() {
     await c.close();
   });
 
+  await check('review fixes: a stop the wall does not answer ends the climb; the lamp and bars set another way are left alone; a missed last frame is tried again', async () => {
+    // A Mood off the wall does not take: no frames left, and it no longer says it climbs.
+    {
+      const fw = fakeWled();
+      const tm = fakeTimers();
+      let clock = 1000;
+      const c = ctl.createController({ env: { WLED_URL: URL0 }, dataDir: tmpDir(), timers: tm, now: () => clock, today: () => TODAY, request: fw.request, lights: fakeLights() });
+      c.start();
+      await c.set('sunrise', { pair: false });
+      clock += 10000; tm.run(); await settle();
+      fw.failNext = 5;
+      await assert.rejects(() => c.off(), /did not take|did not answer|refused/);
+      assert.strictEqual(tm.list.length, 0);
+      assert.strictEqual(c.status().sunrise, null, 'not shown as climbing');
+      await c.close();
+    }
+    // The lamp and bars picked another way after they joined: never painted over.
+    {
+      const fw = fakeWled();
+      const tm = fakeTimers();
+      const lt = fakeLights();
+      let clock = 1000;
+      const logs = [];
+      const c = ctl.createController({ env: { WLED_URL: URL0 }, dataDir: tmpDir(), timers: tm, now: () => clock, today: () => TODAY, request: fw.request, lights: lt, log: (l) => logs.push(l) });
+      lt.looks.get = () => c.looks().concat([{ id: 'chill' }]);
+      c.start();
+      await c.set('sunrise');
+      for (let k = 1; k <= 68; k++) { clock += 10000; tm.run(); await settle(); }
+      assert.deepStrictEqual(lt.changes, ['mood-sunrise-g66', 'mood-sunrise-g68']);
+      lt.change({ look: 'chill' });
+      for (let k = 69; k <= N; k++) { clock += 10000; tm.run(); await settle(); }
+      assert.deepStrictEqual(lt.changes, ['mood-sunrise-g66', 'mood-sunrise-g68', 'chill'], 'left alone');
+      assert.ok(logs.indexOf('moods: lamp and bars were set another way, the time lapse leaves them alone') >= 0);
+      assert.strictEqual(fw.posts[fw.posts.length - 1].bri, 255, 'the wall still climbs to the end');
+      await c.close();
+    }
+    // The last frame missed once: sent again a step later, then done.
+    {
+      const fw = fakeWled();
+      const tm = fakeTimers();
+      let clock = 1000;
+      const c = ctl.createController({ env: { WLED_URL: URL0 }, dataDir: tmpDir(), timers: tm, now: () => clock, today: () => TODAY, request: fw.request, lights: fakeLights() });
+      c.start();
+      await c.set('sunrise', { pair: false });
+      for (let k = 1; k < N; k++) { clock += 10000; tm.run(); await settle(); }
+      fw.failNext = 1;
+      clock += 10000; tm.run(); await settle();
+      assert.strictEqual(tm.list.length, 1, 'tried again');
+      assert.strictEqual(tm.list[0].ms, 10000);
+      clock += 10000; tm.run(); await settle();
+      assert.deepStrictEqual(fw.posts[fw.posts.length - 1], S.frame(mood, ctxAt(100), N).delta);
+      assert.strictEqual(c.debug().state.current.sun.done, true);
+      await c.close();
+    }
+  });
+
   await check('a restart part way sends nothing and says the sunrise stopped; set again starts over', async () => {
     const dir = tmpDir();
     const fw = fakeWled();
