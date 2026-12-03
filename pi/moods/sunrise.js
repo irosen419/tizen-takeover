@@ -27,7 +27,9 @@
  * the whole wall goes on warming and brightening to the end. These frames
  * lay the segments out again every time (the lit runs move), so a rising
  * frame's delta is its whole body; a frame needing more runs than the wall's
- * segments drops the glow band first.
+ * segments drops the glow band first (and, past that, shows the whole wall).
+ * Rising frames land at once (tt 0): their ids move between runs, so a fade
+ * would start from the wrong colour.
  *
  * The lamp and bars join at goveeAt minutes (Ian: "around the 11-minute mark")
  * in the wall's colour, fading in over a minute, then follow the wall's level
@@ -192,16 +194,26 @@ function frame(mood, ctx, k) {
   const body = comp.bodies[0];
   const bri = Math.max(1, Math.round(body.bri * level(p, q)));
   if (q.rise && ctx && ctx.wall) {
-    const max = (ctx.wall.live && ctx.wall.live.maxSegments) || 32;
-    const maxId = body.seg.length - 1;
+    const max = Math.min((ctx.wall.live && ctx.wall.live.maxSegments) || 32, body.seg.length);
     let segs = riseSegs(q, body, ctx.wall, p, true);
-    if (segs.length > max || segs.length > maxId + 1) segs = riseSegs(q, body, ctx.wall, p, false);
-    segs = segs.slice(0, Math.min(max, maxId + 1)).map((s, i) => Object.assign(s, { id: i }));
-    for (let id = segs.length; id <= maxId; id++) segs.push({ id, stop: 0 });
-    const fullR = Object.assign({}, body, { bri, seg: segs });
-    const deltaR = Object.assign({}, fullR, { tt: Math.min(TT_MAX, q.stepSeconds * 10) });
-    delete deltaR.transition; // a one-off tt, not the board's default
-    return { k: kk, p, color, bri, full: fullR, delta: deltaR, budget: comp.budget, approx: comp.approx };
+    if (segs.length > max) segs = riseSegs(q, body, ctx.wall, p, false);
+    // Still too many (a denser wall map than this one): the whole wall at once
+    // rather than bulbs silently left dark.
+    if (segs.length <= max) {
+      segs = segs.map((x, i) => Object.assign(x, { id: i }));
+      for (let id = segs.length; id < body.seg.length; id++) segs.push({ id, stop: 0 });
+      const fullR = Object.assign({}, body, { bri, seg: segs });
+      // While the horizon climbs the segments are laid out afresh, so their ids
+      // move from one run of bulbs to another and new ones appear: a fade would
+      // start from whatever an id showed before (or WLED's default for a new
+      // one), a dip or flash in a dark room. So these frames land at once
+      // (tt 0); the steps are small (a row of bulbs, a few points of colour).
+      // Once the whole wall is up the layout stops changing and frames glide again.
+      const moving = horizon(q, ctx.wall, p) < heights(ctx.wall).hi + q.rise.edge;
+      const deltaR = Object.assign({}, fullR, { tt: moving ? 0 : Math.min(TT_MAX, q.stepSeconds * 10) });
+      delete deltaR.transition; // a one-off tt, not the board's default
+      return { k: kk, p, color, bri, full: fullR, delta: deltaR, budget: comp.budget, approx: comp.approx };
+    }
   }
   const full = Object.assign({}, body, { bri });
   const seg = body.seg.filter((s) => Array.isArray(s.col) && s.stop !== 0).map((s) => {

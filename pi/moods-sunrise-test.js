@@ -163,7 +163,10 @@ async function main() {
         assert.deepStrictEqual(W.checkState(f.delta, cat.wall), [], pct + '% frame ' + k + ' delta');
         assert.ok(W.budgetMa(f.full, ctx) <= cat.wall.power.budgetMa + 0.5, pct + '% frame ' + k + ': ' + W.budgetMa(f.full, ctx) + ' mA');
         assert.ok(f.bri <= W.masterOf(pct), 'never above the mood\'s own master');
-        assert.ok(f.delta.tt > 0 && f.delta.tt <= 255);
+        const H = S.horizon(q, cat.wall, k / N);
+        const rising = q.rise && H < S.heights(cat.wall).hi + q.rise.edge;
+        if (rising) assert.strictEqual(f.delta.tt, 0, 'a rising frame lands at once: its segment ids move');
+        else assert.ok(f.delta.tt > 0 && f.delta.tt <= 255);
         assert.ok(f.delta.transition === undefined, 'a one-off transition (tt), not the board\'s default');
       }
     });
