@@ -23,7 +23,10 @@
  * edge }. A horizon climbs the wall by each bulb's real height (catalog
  * bulbXY, inches, y up) over the first rise.minutes: bulbs below it are lit
  * in the frame's colour, a band `edge` inches deep just under it glows dim in
- * the first (deepest red) colour, and bulbs above it stay dark. After that
+ * the first (deepest red) colour, and bulbs above it show the night sky
+ * (rise.sky, very dim) with a dawn band (rise.dawn, the pink of the Belt of
+ * Venus) `dawnDepth` inches deep just over the horizon (Ian 2026-12-03: yes
+ * to the blue; without sky and dawn they stay dark). After that
  * the whole wall goes on warming and brightening to the end. These frames
  * lay the segments out again every time (the lit runs move), so a rising
  * frame's delta is its whole body; a frame needing more runs than the wall's
@@ -43,6 +46,8 @@
 const START = 0.01;          // the first frame's share of the full master (very dim)
 const RISE_START = 0.06;     // the same for a rising sunrise: only a few bulbs are lit, so not quite so dim
 const EDGE_BRI = 0.35;       // the glow band's share of its segment's brightness
+const DAWN_BRI = 0.3;        // the dawn band's (just over the horizon)
+const SKY_BRI = 0.2;         // and the night sky's, above it
 const GOVEE_EVERY = 2;        // the lamp and bars change every 2 frames (20 s)
 const GOVEE_FADE_S = 60;      // and fade in over the first minute
 const TT_MAX = 255;           // WLED's tt is in tenths of a second, a byte
@@ -63,8 +68,12 @@ function check(q) {
   if (keys !== 'colors,goveeAt,kind,minutes,stepSeconds' && keys !== 'colors,goveeAt,kind,minutes,rise,stepSeconds') out.push('sunrise sequence keys are kind, minutes, stepSeconds, goveeAt, colors (and rise)');
   if (q.rise !== undefined) {
     const r = q.rise;
-    if (!isObj(r) || Object.keys(r).sort().join() !== 'edge,minutes') out.push('sunrise rise is { minutes, edge }');
+    const rk = isObj(r) ? Object.keys(r).sort().join() : '';
+    if (rk !== 'edge,minutes' && rk !== 'dawn,dawnDepth,edge,minutes,sky') out.push('sunrise rise is { minutes, edge } or { minutes, edge, sky, dawn, dawnDepth }');
     else {
+      if (r.sky !== undefined && !HEX_RE.test(r.sky)) out.push('sunrise rise sky is "#rrggbb"');
+      if (r.dawn !== undefined && !HEX_RE.test(r.dawn)) out.push('sunrise rise dawn is "#rrggbb"');
+      if (r.dawnDepth !== undefined && !(typeof r.dawnDepth === 'number' && r.dawnDepth >= 0 && r.dawnDepth <= 12)) out.push('sunrise rise dawnDepth must be 0 to 12 inches');
       if (!(typeof r.minutes === 'number' && r.minutes > 0 && Number.isInteger(q.minutes) && r.minutes <= q.minutes)) out.push('sunrise rise minutes must be above 0 and no more than the sunrise');
       if (!(typeof r.edge === 'number' && r.edge >= 0 && r.edge <= 12)) out.push('sunrise rise edge must be 0 to 12 inches');
     }
@@ -126,19 +135,22 @@ function horizon(q, wall, p) {
 
 // A rising frame's segments: the compiled body's lit segments cut to the
 // bulbs under the horizon, in runs of the same segment and band.
-function riseSegs(q, body, wall, p, withEdge) {
+function riseSegs(q, body, wall, p, withEdge, withDawn, withSky) {
   const h = heights(wall);
   const H = horizon(q, wall, p);
   const e = withEdge ? q.rise.edge : 0;
   const lit = body.seg.filter((s) => Array.isArray(s.col) && s.stop !== 0 && Number.isInteger(s.start));
   const edgeCol = rgbOf(q.colors[0][1]);
+  const sky = withSky && q.rise.sky ? rgbOf(q.rise.sky) : null;
+  const dawn = withDawn && q.rise.dawn ? rgbOf(q.rise.dawn) : null;
   const runs = [];
   lit.forEach((s) => {
     let cur = null;
     for (let i = s.start; i < s.stop; i++) {
       const y = h.y[i];
       const d = typeof y === 'number' ? H - y : -1;
-      const band = d < 0 ? null : (d < e ? 'edge' : 'lit');
+      let band = d < 0 ? null : (d < e ? 'edge' : 'lit');
+      if (band === null && typeof y === 'number' && sky) band = (dawn && -d < q.rise.dawnDepth) ? 'dawn' : 'sky';
       if (cur && band === cur.band) { cur.stop = i + 1; continue; }
       if (cur && cur.band) runs.push(cur);
       cur = { s, band, start: i, stop: i + 1 };
@@ -147,9 +159,10 @@ function riseSegs(q, body, wall, p, withEdge) {
   });
   return runs.map((r) => {
     const o = Object.assign({}, r.s, { start: r.start, stop: r.stop });
-    if (r.band === 'edge') {
-      o.col = [edgeCol, r.s.col[1] || [0, 0, 0]].concat(r.s.col.slice(2));
-      o.bri = Math.max(1, Math.round((r.s.bri === undefined ? 255 : r.s.bri) * EDGE_BRI));
+    const tint = { edge: [edgeCol, EDGE_BRI], dawn: [dawn, DAWN_BRI], sky: [sky, SKY_BRI] }[r.band];
+    if (tint) {
+      o.col = [tint[0], r.s.col[1] || [0, 0, 0]].concat(r.s.col.slice(2));
+      o.bri = Math.max(1, Math.round((r.s.bri === undefined ? 255 : r.s.bri) * tint[1]));
     }
     return o;
   });
@@ -195,8 +208,11 @@ function frame(mood, ctx, k) {
   const bri = Math.max(1, Math.round(body.bri * level(p, q)));
   if (q.rise && ctx && ctx.wall) {
     const max = Math.min((ctx.wall.live && ctx.wall.live.maxSegments) || 32, body.seg.length);
-    let segs = riseSegs(q, body, ctx.wall, p, true);
-    if (segs.length > max) segs = riseSegs(q, body, ctx.wall, p, false);
+    // Too many runs for the wall: drop the red glow, then the dawn band, then the sky.
+    let segs = riseSegs(q, body, ctx.wall, p, true, true, true);
+    if (segs.length > max) segs = riseSegs(q, body, ctx.wall, p, false, true, true);
+    if (segs.length > max) segs = riseSegs(q, body, ctx.wall, p, false, false, true);
+    if (segs.length > max) segs = riseSegs(q, body, ctx.wall, p, false, false, false);
     // Still too many (a denser wall map than this one): the whole wall at once
     // rather than bulbs silently left dark.
     if (segs.length <= max) {

@@ -1827,7 +1827,7 @@
       "sequence": {
         "kind": "sunrise",
         "minutes": 15,
-        "rise": { "minutes": 10, "edge": 4 },
+        "rise": { "minutes": 10, "edge": 3, "sky": "#0a1450", "dawn": "#a8326e", "dawnDepth": 4 },
         "stepSeconds": 10,
         "goveeAt": 11,
         "colors": [[0, "#ff1e00"], [0.3, "#ff4a0a"], [0.55, "#ff7a1e"], [0.75, "#ff9a3c"], [1, "#ffb46b"]]

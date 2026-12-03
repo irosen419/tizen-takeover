@@ -173,9 +173,17 @@ async function main() {
   });
 
   await check('rising: the lowest row first, then up the wall by real height; lit bulbs stay lit; the glow band is the first red, dimmer', () => {
-    assert.deepStrictEqual(q.rise, { minutes: 10, edge: 4 });
+    assert.deepStrictEqual(q.rise, { minutes: 10, edge: 3, sky: '#0a1450', dawn: '#a8326e', dawnDepth: 4 });
     const h = S.heights(cat.wall);
+    const hex = (c) => '#' + c.map((v) => ('0' + v.toString(16)).slice(-2)).join('');
+    const skyish = (s) => [q.rise.sky, q.rise.dawn].indexOf(hex(s.col[0])) >= 0;
+    // The bulbs the sun has reached (the sky and dawn bands are not).
     const litOf = (f) => {
+      const out = {};
+      f.full.seg.filter((s) => s.stop && !skyish(s)).forEach((s) => { for (let i = s.start; i < s.stop; i++) out[i] = s; });
+      return out;
+    };
+    const anyOf = (f) => {
       const out = {};
       f.full.seg.filter((s) => s.stop).forEach((s) => { for (let i = s.start; i < s.stop; i++) out[i] = s; });
       return out;
@@ -193,6 +201,16 @@ async function main() {
       const H = S.horizon(q, cat.wall, k / N);
       Object.keys(lit).forEach((i) => assert.ok(h.y[i] <= H + 1e-9, 'frame ' + k + ': bulb ' + i + ' above the horizon'));
       assert.ok(f.full.seg.filter((s) => s.stop).length <= cat.wall.live.maxSegments, 'frame ' + k + ' fits the wall\'s segments');
+      if (k < riseFrames) {
+        // Above the horizon: the night sky, with the dawn band just over it.
+        const sky = f.full.seg.filter((s) => s.stop && hex(s.col[0]) === q.rise.sky);
+        if (H < h.hi - q.rise.dawnDepth - 1) assert.ok(sky.length > 0, 'frame ' + k + ': a night sky above');
+        sky.forEach((s) => { for (let i = s.start; i < s.stop; i++) assert.ok(h.y[i] > H, 'sky only above the horizon'); });
+        f.full.seg.filter((s) => s.stop && hex(s.col[0]) === q.rise.dawn).forEach((s) => {
+          for (let i = s.start; i < s.stop; i++) assert.ok(h.y[i] > H && h.y[i] - H < q.rise.dawnDepth + 1e-9, 'dawn just over the horizon');
+        });
+        assert.strictEqual(Object.keys(anyOf(f)).length, Object.keys(anyOf(S.frame(mood, ctxAt(100), N))).length, 'every bulb shows something');
+      }
       if (k === Math.round(riseFrames / 2)) {
         const ys = Object.keys(lit).map((i) => h.y[i]);
         assert.ok(Math.max(...ys) < h.hi - 5, 'half way up at half the rise');
@@ -212,6 +230,8 @@ async function main() {
     const base = JSON.parse(JSON.stringify(q));
     assert.deepStrictEqual(S.check(base), []);
     const without = Object.assign({}, base); delete without.rise;
+    assert.deepStrictEqual(S.check(Object.assign({}, base, { rise: { minutes: 10, edge: 4 } })), [], 'sky and dawn are optional (dark above)');
+    assert.ok(S.check(Object.assign({}, base, { rise: Object.assign({}, base.rise, { sky: 'blue' }) })).some((p) => /sky/.test(p)));
     assert.deepStrictEqual(S.check(without), []);
     assert.ok(S.check(Object.assign({}, base, { rise: { minutes: 20, edge: 4 } })).some((p) => /rise minutes/.test(p)));
     assert.ok(S.check(Object.assign({}, base, { rise: { minutes: 10, edge: 40 } })).some((p) => /edge/.test(p)));
