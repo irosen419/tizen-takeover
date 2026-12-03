@@ -838,6 +838,8 @@
     'networth.chkLine': 'Corriente, {from} → {to}',
     'networth.chkLineShort': '{from} → {to}',
     'networth.chkTitle': 'Cuenta corriente por mes',
+    'networth.chkWait': 'Este mes espera a que todas las tarjetas estén pagadas.',
+    'networth.chkPart': '{paid} de {of} pagadas',
     'networth.chkFirst': 'Primer mes guardado. El cambio aparece después del {date}.',
     /* ---- Checking by month (app/widgets/checking.js) ----
      * Key 'checking.<path in STRINGS>'. Amounts keep their US form ($1,265):
@@ -855,9 +857,10 @@
     'checking.next': 'Próximo: {date}',
     'checking.rule': 'Se toma desde el día 2 a las 8 p. m. (el primer martes si el 1 cae en viernes, sábado o domingo), cuando todas las tarjetas están pagadas; hasta entonces revisa cada noche.',
     'checking.and': ' y ',
-    'checking.waitLine': 'Esperando {cards} · revisa a las 8 p. m.',
-    'checking.waitShort': 'Esperando {cards}',
-    'checking.waitCount': 'Esperando {n} tarjetas',
+    'checking.waitLine': 'Falta pagar {cards} · revisa a las 8 p. m.',
+    'checking.waitShort': 'Falta pagar {cards}',
+    'checking.waitCount': 'Faltan {n} tarjetas',
+    'checking.waitOne': 'Falta 1 tarjeta',
     'checking.waitNote': 'Este mes espera a que todas las tarjetas estén pagadas. Falta: {cards}; vuelve a revisar cada noche a las 8 p. m.',
     'checking.waitCap': 'Se guarda de todos modos el {date}.',
     'checking.partTag': '{paid} de {of} pagadas',

@@ -711,7 +711,10 @@ async function main() {
     assert.ok(/go together/.test(err({ months: [{ date: '2027-01-05', balance: 5, paid: 3 }] })));
     assert.ok(/not be more/.test(err({ months: [{ date: '2027-01-05', balance: 5, paid: 5, cards: 4 }] })));
     assert.ok(/whole number/.test(err({ months: [{ date: '2027-01-05', balance: 5, paid: 1.5, cards: 4 }] })));
-    assert.ok(/after the newest month/.test(err({ months: CHK.months, waiting: { since: '2027-01-05', missing: ['A'] } })));
+    const stale = one('checkingMonths', { months: CHK.months, waiting: { since: '2027-01-05', missing: ['A'] } });
+    assert.ok(!stale.error && stale.clean.waiting === undefined && stale.clean.months.length === 2, 'a stale waiting is dropped');
+    assert.ok(/more than 24/.test(err({ months: CHK.months, waiting: { since: '2027-02-02', missing: ['A card with a very long name'] } })));
+    assert.ok(/twice/.test(err({ months: CHK.months, waiting: { since: '2027-02-02', missing: ['Prime Visa', 'Prime Visa'] } })));
     assert.ok(/at least 1 card/.test(err({ months: CHK.months, waiting: { since: '2027-02-02', missing: [] } })));
     assert.ok(/"cap" must not/.test(err({ months: CHK.months, waiting: { since: '2027-02-02', missing: ['A'], cap: '2027-02-01' } })));
     assert.ok(/link/.test(err({ months: CHK.months, waiting: { since: '2027-02-02', missing: ['https://x.example'] } })));

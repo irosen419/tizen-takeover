@@ -52,6 +52,7 @@
     waitLine: 'Waiting on {cards} · checks 8 PM',
     waitShort: 'Waiting on {cards}',
     waitCount: 'Waiting on {n} cards',
+    waitOne: 'Waiting on 1 card',
     waitNote: 'This month waits until every card is paid. Still waiting on {cards}; it checks again each evening at 8 PM.',
     waitCap: 'It saves anyway on {date}.',
     partTag: '{paid} of {of} paid',
@@ -397,7 +398,7 @@
     var cards = cardList(m.waiting.missing);
     var line = el('div', 'ck-wait ck-cut', root);
     fitForms(line, [fill(STRINGS.waitLine, { cards: cards }), fill(STRINGS.waitShort, { cards: cards }),
-      fill(STRINGS.waitCount, { n: m.waiting.missing.length })]);
+      m.waiting.missing.length === 1 ? STRINGS.waitOne : fill(STRINGS.waitCount, { n: m.waiting.missing.length })]);
     return line;
   }
 

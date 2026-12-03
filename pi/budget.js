@@ -480,12 +480,21 @@ const CHECK = {
     const w = F.objectOf(s, 'waiting', '');
     if (w) {
       const since = F.dateOf(w, 'since', 'waiting', true);
-      if (since <= months[0].date) throw wrong('"since" must come after the newest month', 'waiting');
       const missing = F.listOf(w, 'missing', MAX_CARDS, 'waiting', true);
       if (!missing.length) throw wrong('"missing" must have at least 1 card', 'waiting');
-      out.waiting = { since: since, missing: missing.map((m, i) => F.textOf({ v: m }, 'v', 24, 'waiting.missing[' + i + ']', true, 'missing')) };
-      F.put(out.waiting, 'cap', F.dateOf(w, 'cap', 'waiting'));
-      if (out.waiting.cap && out.waiting.cap < since) throw wrong('"cap" must not come before "since"', 'waiting');
+      const names = missing.map((m, i) => {
+        const where = 'waiting.missing[' + i + ']';
+        if (typeof m === 'string' && Array.from(m.trim()).length > 24) throw wrong('"missing" names a card in more than 24 characters', where);
+        return F.textOf({ v: m }, 'v', 24, where, true, 'missing');
+      });
+      if (new Set(names).size !== names.length) throw wrong('"missing" names a card twice', 'waiting');
+      const cap = F.dateOf(w, 'cap', 'waiting');
+      if (cap && cap < since) throw wrong('"cap" must not come before "since"', 'waiting');
+      // Left over from a month already saved: dropped, as the TV would.
+      if (since > months[0].date) {
+        out.waiting = { since: since, missing: names };
+        F.put(out.waiting, 'cap', cap);
+      }
     }
     return out;
   },
