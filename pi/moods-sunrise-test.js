@@ -141,7 +141,8 @@ async function main() {
     const fN = S.frame(mood, ctxAt(100), N);
     assert.strictEqual(f0.color, '#ff1e00');
     assert.strictEqual(fN.color, '#ffb46b');
-    assert.ok(f0.bri <= 5, 'starts very dim: ' + f0.bri);
+    // Rising from the bottom lights only the lowest row at first, so its master starts a touch higher.
+    assert.ok(f0.bri <= Math.round(255 * 0.07), 'starts very dim: ' + f0.bri);
     assert.strictEqual(fN.bri, 255, 'ends at the mood\'s full master');
     let prev = 0;
     for (let k = 0; k <= N; k++) {
@@ -162,10 +163,79 @@ async function main() {
         assert.deepStrictEqual(W.checkState(f.delta, cat.wall), [], pct + '% frame ' + k + ' delta');
         assert.ok(W.budgetMa(f.full, ctx) <= cat.wall.power.budgetMa + 0.5, pct + '% frame ' + k + ': ' + W.budgetMa(f.full, ctx) + ' mA');
         assert.ok(f.bri <= W.masterOf(pct), 'never above the mood\'s own master');
-        assert.ok(f.delta.tt > 0 && f.delta.tt <= 255);
+        const H = S.horizon(q, cat.wall, k / N);
+        const rising = q.rise && H < S.heights(cat.wall).hi + q.rise.edge;
+        if (rising) assert.strictEqual(f.delta.tt, 0, 'a rising frame lands at once: its segment ids move');
+        else assert.ok(f.delta.tt > 0 && f.delta.tt <= 255);
         assert.ok(f.delta.transition === undefined, 'a one-off transition (tt), not the board\'s default');
       }
     });
+  });
+
+  await check('rising: the lowest row first, then up the wall by real height; lit bulbs stay lit; the glow band is the first red, dimmer', () => {
+    assert.deepStrictEqual(q.rise, { minutes: 10, edge: 3, sky: '#0a1450', dawn: '#a8326e', dawnDepth: 4 });
+    const h = S.heights(cat.wall);
+    const hex = (c) => '#' + c.map((v) => ('0' + v.toString(16)).slice(-2)).join('');
+    const skyish = (s) => [q.rise.sky, q.rise.dawn].indexOf(hex(s.col[0])) >= 0;
+    // The bulbs the sun has reached (the sky and dawn bands are not).
+    const litOf = (f) => {
+      const out = {};
+      f.full.seg.filter((s) => s.stop && !skyish(s)).forEach((s) => { for (let i = s.start; i < s.stop; i++) out[i] = s; });
+      return out;
+    };
+    const anyOf = (f) => {
+      const out = {};
+      f.full.seg.filter((s) => s.stop).forEach((s) => { for (let i = s.start; i < s.stop; i++) out[i] = s; });
+      return out;
+    };
+    const first = litOf(S.frame(mood, ctxAt(100), 0));
+    const ids = Object.keys(first);
+    assert.ok(ids.length > 0, 'the set is not a dark wall');
+    ids.forEach((i) => assert.ok(h.y[i] <= h.lo + 1, 'only the lowest row at the start: bulb ' + i + ' at ' + h.y[i]));
+    let prev = first;
+    const riseFrames = Math.round(N * q.rise.minutes / q.minutes);
+    for (let k = 1; k <= N; k++) {
+      const f = S.frame(mood, ctxAt(100), k);
+      const lit = litOf(f);
+      Object.keys(prev).forEach((i) => assert.ok(lit[i], 'frame ' + k + ': bulb ' + i + ' went dark again'));
+      const H = S.horizon(q, cat.wall, k / N);
+      Object.keys(lit).forEach((i) => assert.ok(h.y[i] <= H + 1e-9, 'frame ' + k + ': bulb ' + i + ' above the horizon'));
+      assert.ok(f.full.seg.filter((s) => s.stop).length <= cat.wall.live.maxSegments, 'frame ' + k + ' fits the wall\'s segments');
+      if (k < riseFrames) {
+        // Above the horizon: the night sky, with the dawn band just over it.
+        const sky = f.full.seg.filter((s) => s.stop && hex(s.col[0]) === q.rise.sky);
+        if (H < h.hi - q.rise.dawnDepth - 1) assert.ok(sky.length > 0, 'frame ' + k + ': a night sky above');
+        sky.forEach((s) => { for (let i = s.start; i < s.stop; i++) assert.ok(h.y[i] > H, 'sky only above the horizon'); });
+        f.full.seg.filter((s) => s.stop && hex(s.col[0]) === q.rise.dawn).forEach((s) => {
+          for (let i = s.start; i < s.stop; i++) assert.ok(h.y[i] > H && h.y[i] - H < q.rise.dawnDepth + 1e-9, 'dawn just over the horizon');
+        });
+        assert.strictEqual(Object.keys(anyOf(f)).length, Object.keys(anyOf(S.frame(mood, ctxAt(100), N))).length, 'every bulb shows something');
+      }
+      if (k === Math.round(riseFrames / 2)) {
+        const ys = Object.keys(lit).map((i) => h.y[i]);
+        assert.ok(Math.max(...ys) < h.hi - 5, 'half way up at half the rise');
+        const glow = f.full.seg.filter((s) => s.stop && s.col && s.col[0].join() === '255,30,0');
+        assert.ok(glow.length > 0, 'a glow band in the first red');
+      }
+      prev = lit;
+    }
+    const whole = litOf(S.frame(mood, ctxAt(100), riseFrames));
+    const flat = Object.assign({}, q);
+    delete flat.rise;
+    const all = litOf(S.frame(Object.assign({}, mood, { sequence: flat }), ctxAt(100), riseFrames));
+    assert.deepStrictEqual(Object.keys(whole).sort(), Object.keys(all).sort(), 'the whole wall lit once the rise is done');
+  });
+
+  await check('rise is checked: { minutes, edge }, minutes within the sunrise, edge 0 to 12', () => {
+    const base = JSON.parse(JSON.stringify(q));
+    assert.deepStrictEqual(S.check(base), []);
+    const without = Object.assign({}, base); delete without.rise;
+    assert.deepStrictEqual(S.check(Object.assign({}, base, { rise: { minutes: 10, edge: 4 } })), [], 'sky and dawn are optional (dark above)');
+    assert.ok(S.check(Object.assign({}, base, { rise: Object.assign({}, base.rise, { sky: 'blue' }) })).some((p) => /sky/.test(p)));
+    assert.deepStrictEqual(S.check(without), []);
+    assert.ok(S.check(Object.assign({}, base, { rise: { minutes: 20, edge: 4 } })).some((p) => /rise minutes/.test(p)));
+    assert.ok(S.check(Object.assign({}, base, { rise: { minutes: 10, edge: 40 } })).some((p) => /edge/.test(p)));
+    assert.ok(S.check(Object.assign({}, base, { rise: { minutes: 10 } })).some((p) => /rise is/.test(p)));
   });
 
   await check('the lamp and bars: nothing before minute 11, then fade in over a minute in the wall\'s colour, the mood\'s own look at the end', () => {

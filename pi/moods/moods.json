@@ -1812,7 +1812,7 @@
       "n": 40,
       "name": "Sunrise",
       "es": "Amanecer",
-      "desc": "Very dim red that warms to gold over 15 minutes. The lamp and bars join at 11.",
+      "desc": "Dim red rises up the wall from the bottom, warming to gold in 15 min. Lamp and bars at 11.",
       "descEs": "Rojo muy tenue que se vuelve dorado en 15 minutos. La lámpara y las barras se suman a los 11.",
       "group": "timelapse",
       "sw": ["#ff1e00", "#ff6a14", "#ff9a3c", "#ffb46b"],
@@ -1827,6 +1827,7 @@
       "sequence": {
         "kind": "sunrise",
         "minutes": 15,
+        "rise": { "minutes": 10, "edge": 3, "sky": "#0a1450", "dawn": "#a8326e", "dawnDepth": 4 },
         "stepSeconds": 10,
         "goveeAt": 11,
         "colors": [[0, "#ff1e00"], [0.3, "#ff4a0a"], [0.55, "#ff7a1e"], [0.75, "#ff9a3c"], [1, "#ffb46b"]]
