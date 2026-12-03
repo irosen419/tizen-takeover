@@ -319,14 +319,17 @@ One checking balance a month, so the owner can see whether checking is growing b
 
 | Field | Type | Rule |
 |---|---|---|
-| `months` | list, 1 to 13 | required, newest first, each date once: `{ "date": "2027-01-05", "balance": 1362.40 }`; `date` is the day the figure was taken; `balance` is signed dollars up to 10,000,000 either way (available balance of every open checking account, as Card day) |
+| `months` | list, 1 to 13 | required, newest first, each date once: `{ "date": "2027-01-05", "balance": 1362.40 }`; `date` is the day the figure was taken; `balance` is signed dollars up to 10,000,000 either way (available balance of every open checking account, as Card day); `paid` and `cards` (whole numbers, together, `paid` ≤ `cards` ≤ 8) only on a month saved before every card was paid: `"paid": 3, "cards": 4` (equal is dropped) |
+| `waiting` | object | optional, only while this month waits on card payments: `{ "since": "2027-01-05", "missing": ["Prime Visa"], "cap": "2027-01-10" }`; `since` (the first check day) must come after the newest month; `missing` 1 to 8 card names, up to 24 characters each; `cap` optional, the day it saves anyway, not before `since` |
+
+**Waiting for every card (asked 2026-12-03, from January 2027).** The rule above is the earliest the month is taken. Then the budget app looks for a payment to every card (a payment credit on each card's own account since the 25th of the month before, with its checking debit in; a card that owes nothing counts as paid). If one is missing, it saves nothing, sends `waiting`, and checks again each evening at 8 PM. On the cap day (the 10th) it saves anyway with `paid`/`cards`. The Dec 3 2026 balance stays as the owner gave it. On the TV: a line under the change, "Waiting on Prime Visa · checks 8 PM"; the panel says when it saves anyway; a month saved anyway shows "3 of 4 paid" in the panel.
 
 On the TV: the Checking by month tile (`checking`, Budget layout 8,0 4x3) shows the change from the month before, signed, green up and coral down, with both dates ("Dec 3 → Jan 5"), and one bar per month; with one month, that balance and the next date. The Net worth tile adds one line under its kinds on 3 rows or more ("Checking, Dec 3 → Jan 5  +$212") and lists the months in its panel. The TV works the change; nothing else is sent.
 
 ### Privacy for checking by month
 
 - **One checking balance a month is allowed on the TV: the owner asked for it on 2026-12-03** (the fifth exception). Guest mode blurs every dollar figure; the bars' shapes stay.
-- `./hub budget show` and the mailbox's `budget.show` print counts and dates only: `checkingMonths  2 months, 2026-12-03 to 2027-01-05`.
+- `./hub budget show` and the mailbox's `budget.show` print counts and dates only: `checkingMonths  2 months, 2026-12-03 to 2027-01-05` (adding "(1 saved before every card was paid)" and "waiting since 2027-02-02 on 1 card" when so; never a card's name).
 
 ## What the Pi keeps
 

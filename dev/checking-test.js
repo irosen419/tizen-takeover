@@ -220,6 +220,16 @@ async function main() {
     assert(M.derive(null) === null && M.derive({ months: [] }) === null && M.derive({ months: 'x' }) === null, 'empty');
   });
 
+  await check('derive: a month saved before every card was paid, and a waiting month only when newer than the newest', () => {
+    const M = math();
+    const d = M.derive({ months: [{ date: '2027-01-05', balance: 9, paid: 3, cards: 4 }, { date: '2026-12-03', balance: 5, paid: 4, cards: 4 }],
+      waiting: { since: '2027-02-02', missing: ['Prime Visa', 7, ''], cap: '2027-02-10' } });
+    assert(d.months[1].partial.paid === 3 && d.months[1].partial.of === 4 && d.months[0].partial === null, 'partial: ' + JSON.stringify(d.months));
+    assert(d.waiting && ymd(d.waiting.since) === '2027-02-02' && d.waiting.missing.join() === 'Prime Visa' && ymd(d.waiting.cap) === '2027-02-10', JSON.stringify(d.waiting));
+    assert(M.derive({ months: UP.months, waiting: { since: '2027-04-02', missing: ['A'] } }).waiting === null, 'not newer');
+    assert(M.derive(UP).waiting === null && M.derive({ months: UP.months, waiting: { since: '2027-05-04', missing: [] } }).waiting === null, 'none');
+  });
+
   const env = await H.start({});
   try {
     await env.setBudget(snap());
@@ -258,6 +268,36 @@ async function main() {
         const t = (await text(page, SEL)).replace(/\s+/g, ' ');
         assert(/\$1,150/.test(t) && /Saved Dec 3/.test(t) && /Next Jan 5/.test(t), 'one month: ' + t);
       } finally { await page.ctx.close(); await env.setBudget(snap()); }
+    });
+
+    await check('waiting on cards: a line under the change, the panel says when it saves anyway; a month saved before every card was paid is tagged', async () => {
+      const W = { months: [Object.assign({ paid: 3, cards: 4 }, UP.months[3]), UP.months[4]],
+        waiting: { since: '2027-02-02', missing: ['Prime Visa'], cap: '2027-02-10' } };
+      await env.setBudget(snap(W));
+      let page = await open(env, { w: 4, h: 3 });
+      try {
+        const t = (await text(page, SEL)).replace(/\s+/g, ' ');
+        assert(/Waiting on Prime Visa · checks 8 PM/.test(t) && /\+\$212/.test(t), t);
+        await H.openPanel(page, 'checking');
+        const p = (await text(page, '#panel .panel-body')).replace(/\s+/g, ' ');
+        assert(/Still waiting on Prime Visa/.test(p) && /saves anyway on Feb 10/.test(p), p);
+        assert(/Jan 5\s*3 of 4 paid\s*\$1,362/.test(p) && /before every card was paid/.test(p) && !/Next Feb/.test(p), p);
+        await H.fullScreen(page);
+        const q = await page.evaluate(inspect, ['#panel .panel-body', 1]);
+        assert(!q.length, q.slice(0, 4).join('; '));
+        noErrors(page);
+      } finally { await page.ctx.close(); }
+      // One month, waiting on two: no "Next" date, both cards named.
+      await env.setBudget(snap({ months: [UP.months[4]], waiting: { since: '2027-01-05', missing: ['Freedom', 'Prime Visa'] } }));
+      page = await open(env, { w: 4, h: 3 });
+      try {
+        const t = (await text(page, SEL)).replace(/\s+/g, ' ');
+        assert(/Waiting on Freedom and Prime Visa/.test(t) && !/Next Jan 5/.test(t), t);
+      } finally { await page.ctx.close(); }
+      await env.setBudget(snap(W));
+      await sizesClean(env, [[3, 2], [3, 3], [4, 3], [6, 4]]);
+      await sizesClean(env, [[3, 2], [3, 3], [4, 3], [6, 4]], { lang: 'es', long: true });
+      await env.setBudget(snap());
     });
 
     await check('1 column, a strip, 3x2, 3x3, 4x3, 6x4 in English: nothing clipped', async () => {

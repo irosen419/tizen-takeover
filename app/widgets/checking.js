@@ -16,6 +16,10 @@
  *              and the rule for when it is taken.
  *
  * The math is app/checking-math.js (shared with the Net worth tile's line).
+ * A month waits until every card is paid (the owner, 2026-12-03): while it
+ * does, a line under the change names the cards still to pay ("Waiting on
+ * Prime Visa · checks 8 PM") and the panel says when it saves anyway; a
+ * month saved anyway gets a "3 of 4 paid" tag in the panel.
  * Guest mode (guest.js) blurs every dollar figure; the bars' shapes stay.
  * With no section it says "Waiting for the budget app"; data over 2 hours old
  * dims and says "as of 9:10 AM". widgets.budget.show: false hides it too.
@@ -43,7 +47,15 @@
     first: 'Saved {date}',
     firstNext: 'The change shows after {date}.',
     next: 'Next {date}',
-    rule: 'Taken the 2nd at 8 PM, or the first Tuesday when the 1st is a Friday, Saturday or Sunday, so card payments have posted.',
+    rule: 'Taken from the 2nd at 8 PM (the first Tuesday when the 1st is a Friday, Saturday or Sunday), once every card is paid; until then it checks again each evening.',
+    and: ' and ',
+    waitLine: 'Waiting on {cards} · checks 8 PM',
+    waitShort: 'Waiting on {cards}',
+    waitCount: 'Waiting on {n} cards',
+    waitNote: 'This month waits until every card is paid. Still waiting on {cards}; it checks again each evening at 8 PM.',
+    waitCap: 'It saves anyway on {date}.',
+    partTag: '{paid} of {of} paid',
+    partNote: 'Saved on the last day it waits, before every card was paid.',
     states: {
       off: { head: 'Needs the Pi',
         line: 'Checking by month comes from the hub server on the Raspberry Pi. Live updates are off on this TV: set live.server in config.js to the Pi’s address.',
@@ -373,6 +385,22 @@
     mark(root, 'is-panel');
   }
 
+  // "Prime Visa", "Freedom and Prime Visa", "Reserve, Freedom and Prime Visa".
+  function cardList(names) {
+    if (names.length < 2) return names[0] || '';
+    return names.slice(0, -1).join(', ') + STRINGS.and + names[names.length - 1];
+  }
+
+  // While this month waits on card payments: one line, longest form that fits.
+  function waitLine(root, m) {
+    if (!m.waiting) return null;
+    var cards = cardList(m.waiting.missing);
+    var line = el('div', 'ck-wait ck-cut', root);
+    fitForms(line, [fill(STRINGS.waitLine, { cards: cards }), fill(STRINGS.waitShort, { cards: cards }),
+      fill(STRINGS.waitCount, { n: m.waiting.missing.length })]);
+    return line;
+  }
+
   function spanText(latest) {
     return fill(STRINGS.span, { from: shortDate(latest.from), to: shortDate(latest.to) });
   }
@@ -391,7 +419,7 @@
       var only = m.months[0];
       num = el('div', 'ck-hero-num', box, cash(only.balance));
       cap = el('div', 'ck-hero-cap ck-cut', box);
-      var nx = nextAfter(only.day);
+      var nx = m.waiting ? null : nextAfter(only.day);
       fitForms(cap, [fill(STRINGS.first, { date: shortDate(only.day) }) + (nx !== null ? ' · ' + fill(STRINGS.next, { date: shortDate(nx) }) : ''),
         fill(STRINGS.first, { date: shortDate(only.day) })]);
     }
@@ -460,8 +488,10 @@
       return;
     }
     hero(root, m);
+    var w = waitLine(root, m);
     var c = chart(root, m);
     if (overH(root)) root.removeChild(c);
+    if (w && overH(root)) root.removeChild(w);
   }
 
   /* ---------- the panel ---------- */
@@ -474,19 +504,28 @@
     top.setAttribute('data-key', 'top');
     top.setAttribute('data-autofocus', '');
     hero(top, m);
+    var anyPart = false;
+    if (m.waiting) {
+      var wt = el('div', 'ck-pwait ck-psec f', wrap);
+      wt.setAttribute('data-key', 'waiting');
+      wt.textContent = fill(STRINGS.waitNote, { cards: cardList(m.waiting.missing) }) +
+        (m.waiting.cap !== null ? ' ' + fill(STRINGS.waitCap, { date: shortDate(m.waiting.cap) }) : '');
+    }
     for (var i = m.months.length - 1; i >= 0; i--) {
       var r = m.months[i];
       var row = el('div', 'ck-prow ck-psec f', wrap);
       row.setAttribute('data-key', 'm-' + r.date);
-      el('span', 'ck-prow-date ck-cut', row, shortDate(r.day));
+      var dt = el('span', 'ck-prow-date ck-cut', row, shortDate(r.day));
+      if (r.partial) { el('span', 'ck-prow-tag', dt, fill(STRINGS.partTag, r.partial)); anyPart = true; }
       el('span', 'ck-prow-bal', row, cash(r.balance));
       var t = r.change === null ? '' : tone(r.change);
       el('span', 'ck-prow-chg' + (t ? ' ' + t : ''), row, r.change === null ? '' : signedCash(r.change));
     }
-    var nx = nextAfter(m.months[m.months.length - 1].day);
+    var nx = m.waiting ? null : nextAfter(m.months[m.months.length - 1].day);
     if (!m.latest && nx !== null) el('div', 'ck-pnote', wrap, fill(STRINGS.firstNext, { date: shortDate(nx) }));
     else if (nx !== null) el('div', 'ck-pnote', wrap, fill(STRINGS.next, { date: shortDate(nx) }));
     el('div', 'ck-pnote', wrap, STRINGS.rule);
+    if (anyPart) el('div', 'ck-pnote', wrap, STRINGS.partNote);
   }
 
   function broken(body) {

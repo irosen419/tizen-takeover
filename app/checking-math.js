@@ -7,11 +7,20 @@
  * unless the 1st is a Friday, Saturday or Sunday, then the first Tuesday. The
  * snapshot's checkingMonths section sends them newest first:
  *   { months: [ { date: '2027-01-05', balance: 1362.40 }, ... ] }
+ * Since 2026-12-03 the month waits until every card is paid: the earliest
+ * day above is when it starts checking, then each evening at 8 PM until all
+ * are paid, or the cap day saves it anyway. Such a month carries
+ * paid: 3, cards: 4. While a month waits, the section carries
+ *   waiting: { since: '2027-01-05', missing: ['Prime Visa'], cap: '2027-01-10' }
  * The owner asked for it on 2026-12-03.
  *
- *   derive(section)   null, or { months: [{ day, date, balance, change }]
- *                     oldest first (change null on the first), latest:
- *                     { from, to, change } or null with one month }.
+ *   derive(section)   null, or { months: [{ day, date, balance, change, partial }]
+ *                     oldest first (change null on the first; partial null,
+ *                     or { paid, of } when saved before every card was paid),
+ *                     latest: { from, to, change } or null with one month,
+ *                     waiting: null, or { since, missing: [names], cap }
+ *                     (day numbers; cap may be null), only when newer than
+ *                     the newest month }.
  *                     day is a whole day number (days since 1970-01-01 UTC).
  *   snapshotDay(y, m) the day number of month m's (1-12) snapshot.
  *   nextDay(today)    the next snapshot day after the day number today (a
@@ -36,6 +45,21 @@
     return Math.round(ms / DAY);
   }
 
+  function whole(v) { return typeof v === 'number' && isFinite(v) && v >= 0 && Math.floor(v) === v; }
+
+  function waitingOf(w, newest) {
+    if (!w || typeof w !== 'object' || !isArr(w.missing)) return null;
+    var since = dayOf(w.since);
+    if (since === null || since <= newest) return null;
+    var names = [];
+    for (var i = 0; i < w.missing.length; i++) {
+      if (typeof w.missing[i] === 'string' && w.missing[i]) names.push(w.missing[i]);
+    }
+    if (!names.length) return null;
+    var cap = dayOf(w.cap);
+    return { since: since, missing: names, cap: cap !== null && cap >= since ? cap : null };
+  }
+
   function cents(v) { return Math.round(v * 100); }
 
   function derive(sec) {
@@ -45,7 +69,9 @@
       var r = sec.months[i];
       var day = r ? dayOf(r.date) : null;
       if (day === null || typeof r.balance !== 'number' || !isFinite(r.balance)) continue;
-      rows.push({ day: day, date: r.date, balance: r.balance, change: null });
+      var part = null;
+      if (whole(r.paid) && whole(r.cards) && r.paid < r.cards) part = { paid: r.paid, of: r.cards };
+      rows.push({ day: day, date: r.date, balance: r.balance, change: null, partial: part });
     }
     if (!rows.length) return null;
     rows.sort(function (a, b) { return a.day - b.day; });
@@ -58,7 +84,8 @@
     var n = out.length;
     return {
       months: out,
-      latest: n > 1 ? { from: out[n - 2].day, to: out[n - 1].day, change: out[n - 1].change } : null
+      latest: n > 1 ? { from: out[n - 2].day, to: out[n - 1].day, change: out[n - 1].change } : null,
+      waiting: waitingOf(sec.waiting, out[n - 1].day)
     };
   }
 
