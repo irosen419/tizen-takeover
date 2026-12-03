@@ -27,6 +27,10 @@ const WINDOW_DAYS = 120; // the most days the timeline carries (awws.js checks i
 const DAY_MS = 86400000;
 const MAX_FROM = 6;      // sources listed per day
 const MAX_SCANS = 10;    // the scans list's limit in the snapshot
+const FROM_DAYS = 42;    // days that carry where-from (the TV shows six weeks)
+const MAX_BYTES = 16 * 1024; // the reach section's own budget; the whole snapshot holds 48 KB
+// The Pi refuses text that looks like a link or an email (pi/awws.js).
+const LINKISH = /https?:\/\/|www\.|@/i;
 
 // Test codes Ian used while building the site never count.
 const isTest = (k) => /^test/i.test(String(k || ''));
@@ -70,20 +74,21 @@ function capital(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
 function label(kind, k) {
   const raw = String(k == null ? '' : k).replace(/[\x00-\x1f\x7f]+/g, ' ').trim();
   if (!raw) return 'other';
+  const safe = (t) => (LINKISH.test(t) ? 'other' : t);
   if (kind === 'visits') {
-    const host = raw.toLowerCase();
+    const host = raw.toLowerCase().replace(/^www\./, '');
     if (host === 'direct' || host === 'other') return host;
     for (const [re, name] of HOSTS) if (re.test(host)) return name;
-    return host.slice(0, 40);
+    return safe(host.slice(0, 40));
   }
   if (kind === 'scans') {
     const id = raw.toLowerCase();
     if (id === 'other') return 'other';
     const qr = /^qr-(.+)$/.exec(id);
     const words = (qr ? qr[1] : id).replace(/[-_]+/g, ' ').trim();
-    return (qr ? capital(words) + ' QR' : capital(words)).slice(0, 40);
+    return safe((qr ? capital(words) + ' QR' : capital(words)).slice(0, 40));
   }
-  return raw.slice(0, 40);
+  return safe(raw.slice(0, 40));
 }
 
 /* ---------- the reach section ---------- */
@@ -132,8 +137,15 @@ function buildReach(rows, nowMs, prev) {
     });
     from.forEach((f) => { if (f.kind === 'scans') scanTotals.set(f.what, (scanTotals.get(f.what) || 0) + f.n); });
     from.sort((a, b) => b.n - a.n || (a.what < b.what ? -1 : 1));
-    return { day: dayText(d), visits: o.visits, buyClicks: o.buyClicks, scans: o.scans, from: from.slice(0, MAX_FROM) };
+    const out = { day: dayText(d), visits: o.visits, buyClicks: o.buyClicks, scans: o.scans };
+    if (d > end - FROM_DAYS) out.from = from.slice(0, MAX_FROM);
+    return out;
   });
+  // Stay well inside the snapshot's 48 KB: drop the oldest days' sources,
+  // then the oldest days, until the timeline fits its budget.
+  const size = () => Buffer.byteLength(JSON.stringify(days));
+  for (let i = 0; i < days.length && size() > MAX_BYTES; i++) delete days[i].from;
+  while (days.length > 1 && size() > MAX_BYTES) days.shift();
   const out = {
     asOf: new Date(nowMs).toISOString().replace(/\.\d+Z$/, 'Z'),
     visits: trend('visits'),
@@ -146,7 +158,7 @@ function buildReach(rows, nowMs, prev) {
     if (typeof prev.subscribers === 'number') out.subscribers = prev.subscribers;
     if (typeof prev.subscribersAsOf === 'string') out.subscribersAsOf = prev.subscribersAsOf;
   }
-  out.timeline = { start: dayText(dayList.length ? dayList[0] : end), end: dayText(end), days: days };
+  out.timeline = { start: days.length ? days[0].day : dayText(end), end: dayText(end), days: days };
   return out;
 }
 

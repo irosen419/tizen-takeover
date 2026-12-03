@@ -2130,7 +2130,9 @@
     function sect(key, parent, head) {
       var box = el('div', 'aw-rsec f', parent);
       box.setAttribute('data-key', 'r-' + key);
-      if (first) { box.setAttribute('data-autofocus', ''); first = false; }
+      // Back from Day by day lands on the figure that opened it.
+      if (opts.back ? opts.back === key : first) box.setAttribute('data-autofocus', '');
+      first = false;
       label(box, head, 'aw-rsec-head');
       return box;
     }
@@ -2220,21 +2222,21 @@
     var i;
     for (i = 0; i < cells.length; i++) most = Math.max(most, cells[i].n);
     var colW = w / cells.length;
-    var ticks = el('div', 'aw-dticks', box);
+    var ticks = el('div', 'aw-byticks', box);
     var room = Math.floor(h - rem * 1.9 - (colW >= rem * 1.4 ? rem * 1.5 : 0));
-    var plot = el('div', 'aw-dplot', box);
+    var plot = el('div', 'aw-byplot', box);
     box.insertBefore(plot, ticks);
     plot.style.height = Math.floor(h - rem * 1.9) + 'px';
     var lastTick = -99;
     for (i = 0; i < cells.length; i++) {
       var c = cells[i];
-      var col = el('div', 'aw-dcol' + (c.n ? ' has-n' : ''), plot);
-      if (c.n && colW >= rem * 1.4) el('span', 'aw-dnum', col, fmtNum(c.n));
-      el('span', 'aw-dbar', col).style.height = (c.n ? Math.max(4, Math.round(c.n / most * room)) : 2) + 'px';
+      var col = el('div', 'aw-bycol' + (c.n ? ' has-n' : ''), plot);
+      if (c.n && colW >= rem * 1.4) el('span', 'aw-bynum', col, fmtNum(c.n));
+      el('span', 'aw-bybar', col).style.height = (c.n ? Math.max(4, Math.round(c.n / most * room)) : 2) + 'px';
       var edge = i === 0 || i === cells.length - 1;
       // Room for a label (Spanish "30 nov" is the longest) before the next one.
       if ((edge || weekday(c.day) === 1) && (i - lastTick) * colW >= rem * 4.6 && (i === cells.length - 1 || (cells.length - 1 - i) * colW >= rem * 4.6)) {
-        var t = el('span', 'aw-dtick', ticks, dateText(c.day, 'short'));
+        var t = el('span', 'aw-bytick', ticks, dateText(c.day, 'short'));
         if (i === cells.length - 1) { t.className += ' is-end'; t.style.right = '0'; }
         else t.style.left = Math.round(i * colW) + 'px';
         lastTick = i;
@@ -2251,39 +2253,39 @@
     var win = daysWindow(tl);
     var wrap = el('div', 'aw-days' + (opts.full ? ' is-full' : ''), root);
     if (snapStale()) wrap.className += ' is-stale';
-    var tabs = el('div', 'aw-dtabs', wrap);
+    var tabs = el('div', 'aw-bytabs', wrap);
     var cells = [];
     var d;
     for (d = win.from; d <= win.end; d++) cells.push({ day: d, n: tl.by[d] ? tl.by[d][metric] : 0 });
     for (var m = 0; m < METRICS.length; m++) {
       var total = 0;
       for (d = win.from; d <= win.end; d++) if (tl.by[d]) total += tl.by[d][METRICS[m]];
-      var tab = el('div', 'aw-dtab f' + (METRICS[m] === metric ? ' is-on' : ''), tabs);
+      var tab = el('div', 'aw-bytab f' + (METRICS[m] === metric ? ' is-on' : ''), tabs);
       tab.setAttribute('data-key', 'm-' + METRICS[m]);
       if (METRICS[m] === metric) tab.setAttribute('data-autofocus', '');
-      el('span', 'aw-dtab-name', tab, STRINGS.daysTabs[METRICS[m]]);
-      el('span', 'aw-dtab-n', tab, fmtNum(total));
+      el('span', 'aw-bytab-name', tab, STRINGS.daysTabs[METRICS[m]]);
+      el('span', 'aw-bytab-n', tab, fmtNum(total));
     }
-    var chart = el('div', 'aw-dchart', wrap);
-    label(wrap, STRINGS.daysHeads[metric], 'aw-dhead');
-    var list = el('div', 'aw-dlist', wrap);
+    var chart = el('div', 'aw-bychart', wrap);
+    label(wrap, STRINGS.daysHeads[metric], 'aw-byhead');
+    var list = el('div', 'aw-bylist', wrap);
     var any = false;
     for (d = win.end; d >= win.from; d--) {
       var o = tl.by[d];
       if (!o || !o[metric]) continue;
       any = true;
-      var row = el('div', 'aw-drow f', list);
+      var row = el('div', 'aw-byrow f', list);
       row.setAttribute('data-key', 'd-' + d);
-      el('span', 'aw-drow-day', row, dateText(d, 'long'));
-      el('span', 'aw-drow-n', row, metricWords(metric, o[metric]));
+      el('span', 'aw-byrow-day', row, dateText(d, 'long'));
+      el('span', 'aw-byrow-n', row, metricWords(metric, o[metric]));
       var src = [];
       for (var k = 0; k < o.from.length; k++) {
         if (o.from[k].kind === metric) src.push(fromWord(o.from[k].what) + (o.from[k].n !== o[metric] ? ' ' + fmtNum(o.from[k].n) : ''));
       }
-      el('span', 'aw-drow-from aw-cut', row, src.join(STRINGS.sep));
+      el('span', 'aw-byrow-from aw-cut', row, src.join(STRINGS.sep));
     }
     if (!any) el('div', 'aw-pnote', list, STRINGS.daysNone[metric]);
-    el('div', 'aw-pnote aw-dnote', wrap, STRINGS.daysUtc);
+    el('div', 'aw-pnote aw-bynote', wrap, STRINGS.daysUtc);
     if (!dayBars(chart, cells)) chart.parentNode.removeChild(chart);
   }
 
@@ -2882,7 +2884,8 @@
     var view = ps.view;
     if (ctx.id === 'awws' && view === 'launcher' && isFull) view = 'dash';
     var root = el('div', 'aw-panel aw-pview-' + view + (isFull ? ' is-full' : ''), body);
-    var opts = { full: isFull, filter: ps.filter, from: ps.from };
+    var opts = { full: isFull, filter: ps.filter, from: ps.from, back: view === 'reach' ? ps.back || '' : '' };
+    ps.back = '';
     if (view === 'visits') { ctx.setSub(subText(ctx, view, true, false)); visitsPanel(root, ctx, opts); }
     else if (view === 'agenda') { ctx.setSub(subText(ctx, view, true, true)); agendaPanel(root, ctx, opts); }
     else if (view === 'todo') { ctx.setSub(subText(ctx, view, false, true)); todoPanel(root, ctx, opts); }
@@ -2934,6 +2937,7 @@
         var ps = pstate(ctx.id);
         if (ps.view === 'days') {
           ps.view = 'reach';
+          ps.back = ps.metric;
           ctx.redrawPanel();
           return true;
         }

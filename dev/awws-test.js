@@ -348,11 +348,11 @@ async function main() {
           await H.key(page, 'Enter'); // the first part, Site visits, has focus
           await H.idle(page);
           const v = await page.evaluate(() => ({
-            tabs: Array.prototype.map.call(document.querySelectorAll('#panel .aw-dtab'), (n) => n.getAttribute('data-key') + (n.className.indexOf('is-on') >= 0 ? '*' : '')).join(),
-            bars: document.querySelectorAll('#panel .aw-dcol').length,
-            rows: document.querySelectorAll('#panel .aw-drow').length,
-            first: (document.querySelector('#panel .aw-drow .aw-drow-day') || {}).textContent,
-            from: (document.querySelector('#panel .aw-drow .aw-drow-from') || {}).textContent,
+            tabs: Array.prototype.map.call(document.querySelectorAll('#panel .aw-bytab'), (n) => n.getAttribute('data-key') + (n.className.indexOf('is-on') >= 0 ? '*' : '')).join(),
+            bars: document.querySelectorAll('#panel .aw-bycol').length,
+            rows: document.querySelectorAll('#panel .aw-byrow').length,
+            first: (document.querySelector('#panel .aw-byrow .aw-byrow-day') || {}).textContent,
+            from: (document.querySelector('#panel .aw-byrow .aw-byrow-from') || {}).textContent,
             sub: (document.querySelector('#panel .panel-sub') || document.querySelector('#panel .panel-head') || {}).textContent || ''
           }));
           assert(v.tabs === 'm-visits*,m-clicks,m-scans', 'tabs: ' + v.tabs);
@@ -366,8 +366,8 @@ async function main() {
           await H.key(page, 'Enter');
           await H.idle(page);
           const scans = await page.evaluate(() => ({
-            on: (document.querySelector('#panel .aw-dtab.is-on') || {}).getAttribute('data-key'),
-            rows: document.querySelectorAll('#panel .aw-drow').length
+            on: (document.querySelector('#panel .aw-bytab.is-on') || {}).getAttribute('data-key'),
+            rows: document.querySelectorAll('#panel .aw-byrow').length
           }));
           assert(scans.on === 'm-scans' && scans.rows === 6, 'scans: ' + JSON.stringify(scans));
           await H.fullScreen(page);

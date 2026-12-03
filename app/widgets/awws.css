@@ -1023,8 +1023,8 @@
 .aw-days { position: relative; z-index: 1; }
 .aw-days.is-stale { opacity: 0.55; }
 /* The three figures: the open one filled, its total beside its name. */
-.aw-dtabs { display: flex; flex-wrap: wrap; margin: 0.2rem 0 0.4rem; }
-.aw-dtab {
+.aw-bytabs { display: flex; flex-wrap: wrap; margin: 0.2rem 0 0.4rem; }
+.aw-bytab {
   display: flex;
   align-items: baseline;
   margin: 0 0.6rem 0.5rem 0;
@@ -1034,28 +1034,28 @@
   cursor: pointer;
   white-space: nowrap;
 }
-.aw-dtab-name { font-size: 1.05rem; line-height: 1.4; color: var(--text-2); }
-.aw-dtab-n { margin-left: 0.6rem; font-size: 1.05rem; line-height: 1.4; font-weight: 600; color: var(--text-2); }
-.aw-dtab.is-on { background: rgba(255, 255, 255, 0.12); border-color: transparent; }
-.aw-dtab.is-on .aw-dtab-name,
-.aw-dtab.is-on .aw-dtab-n { color: var(--text); }
-.aw-dtab.is-focused { border-color: var(--focus); background: var(--card-2); }
-.aw-dtab.is-on.is-focused { background: rgba(255, 255, 255, 0.18); }
-.aw-dtab.is-pressed { opacity: 0.75; }
+.aw-bytab-name { font-size: 1.05rem; line-height: 1.4; color: var(--text-2); }
+.aw-bytab-n { margin-left: 0.6rem; font-size: 1.05rem; line-height: 1.4; font-weight: 600; color: var(--text-2); }
+.aw-bytab.is-on { background: rgba(255, 255, 255, 0.12); border-color: transparent; }
+.aw-bytab.is-on .aw-bytab-name,
+.aw-bytab.is-on .aw-bytab-n { color: var(--text); }
+.aw-bytab.is-focused { border-color: var(--focus); background: var(--card-2); }
+.aw-bytab.is-on.is-focused { background: rgba(255, 255, 255, 0.18); }
+.aw-bytab.is-pressed { opacity: 0.75; }
 /* Bars, one per day, to pixel heights from the JS; dates under them. */
-.aw-dchart { position: relative; height: 9rem; margin-top: 0.6rem; }
-.aw-days.is-full .aw-dchart { height: 17rem; }
-.aw-dplot { display: flex; align-items: flex-end; border-bottom: 1px solid rgba(255, 255, 255, 0.12); }
-.aw-dcol { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; padding: 0 1px; }
-.aw-dbar { display: block; width: 72%; max-width: 1.6rem; border-radius: 0.2rem 0.2rem 0 0; background: rgba(255, 255, 255, 0.12); }
-.aw-dcol.has-n .aw-dbar { background: var(--text-2); }
-.aw-dnum { margin-bottom: 0.2rem; font-size: 1rem; line-height: 1.35; color: var(--text); white-space: nowrap; }
-.aw-dticks { position: relative; height: 1.9rem; }
-.aw-dtick { position: absolute; top: 0.35rem; font-size: 1rem; line-height: 1.4; color: var(--text-3); white-space: nowrap; }
-.aw-dhead { margin-top: 1rem; }
+.aw-bychart { position: relative; height: 9rem; margin-top: 0.6rem; }
+.aw-days.is-full .aw-bychart { height: 17rem; }
+.aw-byplot { display: flex; align-items: flex-end; border-bottom: 1px solid rgba(255, 255, 255, 0.12); }
+.aw-bycol { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; padding: 0 1px; }
+.aw-bybar { display: block; width: 72%; max-width: 1.6rem; border-radius: 0.2rem 0.2rem 0 0; background: rgba(255, 255, 255, 0.12); }
+.aw-bycol.has-n .aw-bybar { background: var(--text-2); }
+.aw-bynum { margin-bottom: 0.2rem; font-size: 1rem; line-height: 1.35; color: var(--text); white-space: nowrap; }
+.aw-byticks { position: relative; height: 1.9rem; }
+.aw-bytick { position: absolute; top: 0.35rem; font-size: 1rem; line-height: 1.4; color: var(--text-3); white-space: nowrap; }
+.aw-byhead { margin-top: 1rem; }
 /* One row per day with a count, newest first: day, count, where from. */
-.aw-dlist { margin-top: 0.3rem; }
-.aw-drow {
+.aw-bylist { margin-top: 0.3rem; }
+.aw-byrow {
   display: flex;
   align-items: baseline;
   padding: 0.5rem 0.9rem;
@@ -1064,14 +1064,14 @@
   margin: 0.1rem 0;
   cursor: pointer;
 }
-.aw-drow.is-focused { background: var(--card-2); border-color: var(--focus); }
-.aw-drow.is-pressed { opacity: 0.75; }
-.aw-drow-day { flex: 0 0 auto; min-width: 11rem; padding-right: 1rem; font-size: 1.1rem; line-height: 1.4; color: var(--text); white-space: nowrap; }
-.aw-drow-n { flex: 0 0 auto; min-width: 15rem; padding-right: 1rem; font-size: 1.1rem; line-height: 1.4; color: var(--text); white-space: nowrap; }
-.aw-drow-from { flex: 1 1 auto; min-width: 0; font-size: 1.05rem; line-height: 1.4; color: var(--text-2); }
-.aw-days.is-full .aw-drow-day,
-.aw-days.is-full .aw-drow-n { font-size: 1.2rem; }
-.aw-dnote { margin-top: 0.8rem; }
+.aw-byrow.is-focused { background: var(--card-2); border-color: var(--focus); }
+.aw-byrow.is-pressed { opacity: 0.75; }
+.aw-byrow-day { flex: 0 0 auto; min-width: 11rem; padding-right: 1rem; font-size: 1.1rem; line-height: 1.4; color: var(--text); white-space: nowrap; }
+.aw-byrow-n { flex: 0 0 auto; min-width: 15rem; padding-right: 1rem; font-size: 1.1rem; line-height: 1.4; color: var(--text); white-space: nowrap; }
+.aw-byrow-from { flex: 1 1 auto; min-width: 0; font-size: 1.05rem; line-height: 1.4; color: var(--text-2); }
+.aw-days.is-full .aw-byrow-day,
+.aw-days.is-full .aw-byrow-n { font-size: 1.2rem; }
+.aw-bynote { margin-top: 0.8rem; }
 
 /* Keep this the last rule: hub.html uses it to tell that the whole file arrived. */
 .css-end { top: 0; }

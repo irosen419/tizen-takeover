@@ -85,6 +85,8 @@ async function main() {
     assert.strictEqual(reach.label('scans', 'maple-school-flier'), 'Maple school flier');
     assert.strictEqual(reach.label('scans', 'other'), 'other');
     assert.strictEqual(reach.label('buyClicks', ''), 'other');
+    assert.strictEqual(reach.label('visits', 'www.goodreads.com'), 'goodreads.com', 'www. is dropped');
+    assert.strictEqual(reach.label('scans', 'see-www.x'), 'other', 'anything link-like becomes other');
   });
 
   await check('buildReach: week and last week, 28 days, scans by code, tests and bad rows left out', () => {
@@ -139,6 +141,28 @@ async function main() {
     r.timeline.days[0].from = [{ kind: 'visits', what: 'see https://example.org', n: 1 }];
     n = awws.normalizeSnapshot({ v: 1, sentAt: '2026-12-03T00:30:00Z', reach: r }, NOW);
     assert.strictEqual(n.rejected.length, 1, 'links are refused here as everywhere');
+  });
+
+  await check('buildReach: a www. host still passes the Pi\'s check', () => {
+    const r = reach.buildReach([{ kind: 'visits', day: '2026-12-02', k: 'www.goodreads.com', n: 3 }], NOW, null);
+    const n = awws.normalizeSnapshot({ v: 1, sentAt: '2026-12-03T00:30:00Z', reach: r }, NOW);
+    assert.deepStrictEqual(n.rejected, []);
+  });
+
+  await check('buildReach: busy days stay inside the size budget, sources only for six weeks', () => {
+    const rows = [];
+    for (let d = 0; d < 120; d++) {
+      const day = new Date(NOW - d * 86400000).toISOString().slice(0, 10);
+      for (let k = 0; k < 8; k++) rows.push({ kind: 'visits', day: day, k: 'some-long-referrer-name-' + k + '.example.org', n: 5 + k });
+      rows.push({ kind: 'scans', day: day, k: 'qr-a-rather-long-flier-code-name', n: 2 });
+    }
+    const r = reach.buildReach(rows, NOW, null);
+    assert.ok(Buffer.byteLength(JSON.stringify(r)) < 24 * 1024, 'reach is ' + Buffer.byteLength(JSON.stringify(r)) + ' bytes');
+    assert.ok(!r.timeline.days[0].from, 'the oldest days carry no sources');
+    assert.ok(r.timeline.days[r.timeline.days.length - 1].from.length, 'today carries its sources');
+    assert.strictEqual(r.timeline.start, r.timeline.days[0].day);
+    const n = awws.normalizeSnapshot({ v: 1, sentAt: '2026-12-03T00:30:00Z', reach: r }, NOW);
+    assert.deepStrictEqual(n.rejected, []);
   });
 
   await check('sameFigures: only asOf differs means nothing new', () => {
