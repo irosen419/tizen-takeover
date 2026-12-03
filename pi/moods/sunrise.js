@@ -18,6 +18,17 @@
  * master and each lit segment's colour and brightness, with a one-off WLED
  * transition (tt) as long as a step, so the wall glides between frames.
  *
+ * Rising from the bottom (sequence.rise, Ian 2026-12-03: "only starting the
+ * bottom lights ... and then slowly moving up the board"): rise = { minutes,
+ * edge }. A horizon climbs the wall by each bulb's real height (catalog
+ * bulbXY, inches, y up) over the first rise.minutes: bulbs below it are lit
+ * in the frame's colour, a band `edge` inches deep just under it glows dim in
+ * the first (deepest red) colour, and bulbs above it stay dark. After that
+ * the whole wall goes on warming and brightening to the end. These frames
+ * lay the segments out again every time (the lit runs move), so a rising
+ * frame's delta is its whole body; a frame needing more runs than the wall's
+ * segments drops the glow band first.
+ *
  * The lamp and bars join at goveeAt minutes (Ian: "around the 11-minute mark")
  * in the wall's colour, fading in over a minute, then follow the wall's level
  * to the mood's own Govee look at the end. They change every GOVEE_EVERY
@@ -28,6 +39,8 @@
 // compile.js requires catalog.js.
 
 const START = 0.01;          // the first frame's share of the full master (very dim)
+const RISE_START = 0.06;     // the same for a rising sunrise: only a few bulbs are lit, so not quite so dim
+const EDGE_BRI = 0.35;       // the glow band's share of its segment's brightness
 const GOVEE_EVERY = 2;        // the lamp and bars change every 2 frames (20 s)
 const GOVEE_FADE_S = 60;      // and fade in over the first minute
 const TT_MAX = 255;           // WLED's tt is in tenths of a second, a byte
@@ -45,7 +58,15 @@ function check(q) {
   const out = [];
   if (!isObj(q)) return ['sequence must be an object'];
   const keys = Object.keys(q).sort().join();
-  if (keys !== 'colors,goveeAt,kind,minutes,stepSeconds') out.push('sunrise sequence keys are kind, minutes, stepSeconds, goveeAt, colors');
+  if (keys !== 'colors,goveeAt,kind,minutes,stepSeconds' && keys !== 'colors,goveeAt,kind,minutes,rise,stepSeconds') out.push('sunrise sequence keys are kind, minutes, stepSeconds, goveeAt, colors (and rise)');
+  if (q.rise !== undefined) {
+    const r = q.rise;
+    if (!isObj(r) || Object.keys(r).sort().join() !== 'edge,minutes') out.push('sunrise rise is { minutes, edge }');
+    else {
+      if (!(typeof r.minutes === 'number' && r.minutes > 0 && Number.isInteger(q.minutes) && r.minutes <= q.minutes)) out.push('sunrise rise minutes must be above 0 and no more than the sunrise');
+      if (!(typeof r.edge === 'number' && r.edge >= 0 && r.edge <= 12)) out.push('sunrise rise edge must be 0 to 12 inches');
+    }
+  }
   if (!(Number.isInteger(q.minutes) && q.minutes >= 5 && q.minutes <= 60)) out.push('sunrise minutes must be 5 to 60');
   if (!(Number.isInteger(q.stepSeconds) && q.stepSeconds >= 5 && q.stepSeconds <= 25)) out.push('sunrise stepSeconds must be 5 to 25');
   if (Number.isInteger(q.minutes) && Number.isInteger(q.stepSeconds) && (q.minutes * 60) % q.stepSeconds !== 0) out.push('sunrise minutes must be a whole number of steps');
@@ -69,9 +90,67 @@ const totalMs = (q) => q.minutes * 60 * 1000;
 
 // The share of the full master at progress p (0-1): slow at first, like dawn
 // (a square: the eye sees about a steady rise).
-function level(p) {
+function level(p, q) {
   const x = clamp(p, 0, 1);
-  return START + (1 - START) * x * x;
+  const s = q && q.rise ? RISE_START : START;
+  return s + (1 - s) * x * x;
+}
+
+// Every bulb's height (inches, y up) and the wall's lowest and highest, once per wall map.
+const heightsCache = new WeakMap();
+function heights(wall) {
+  if (heightsCache.has(wall)) return heightsCache.get(wall);
+  const xy = require('./catalog').bulbXY(wall);
+  const y = {};
+  let lo = Infinity;
+  let hi = -Infinity;
+  Object.keys(xy).forEach((k) => { y[k] = xy[k][1]; lo = Math.min(lo, y[k]); hi = Math.max(hi, y[k]); });
+  const out = { y, lo, hi };
+  heightsCache.set(wall, out);
+  return out;
+}
+
+// The horizon's height at progress p: just over the lowest row at 0, over the
+// highest bulb (and its glow band) once rise.minutes have passed.
+function horizon(q, wall, p) {
+  const h = heights(wall);
+  const share = Math.min(1, q.rise.minutes / q.minutes);
+  const u = clamp(p / share, 0, 1);
+  const e = q.rise.edge;
+  // Frame 0 already shows the lowest row (in the glow), so the set is not a dark wall.
+  const start = h.lo + Math.min(0.5, e / 2);
+  return start + (h.hi + e + 0.01 - start) * u;
+}
+
+// A rising frame's segments: the compiled body's lit segments cut to the
+// bulbs under the horizon, in runs of the same segment and band.
+function riseSegs(q, body, wall, p, withEdge) {
+  const h = heights(wall);
+  const H = horizon(q, wall, p);
+  const e = withEdge ? q.rise.edge : 0;
+  const lit = body.seg.filter((s) => Array.isArray(s.col) && s.stop !== 0 && Number.isInteger(s.start));
+  const edgeCol = rgbOf(q.colors[0][1]);
+  const runs = [];
+  lit.forEach((s) => {
+    let cur = null;
+    for (let i = s.start; i < s.stop; i++) {
+      const y = h.y[i];
+      const d = typeof y === 'number' ? H - y : -1;
+      const band = d < 0 ? null : (d < e ? 'edge' : 'lit');
+      if (cur && band === cur.band) { cur.stop = i + 1; continue; }
+      if (cur && cur.band) runs.push(cur);
+      cur = { s, band, start: i, stop: i + 1 };
+    }
+    if (cur && cur.band) runs.push(cur);
+  });
+  return runs.map((r) => {
+    const o = Object.assign({}, r.s, { start: r.start, stop: r.stop });
+    if (r.band === 'edge') {
+      o.col = [edgeCol, r.s.col[1] || [0, 0, 0]].concat(r.s.col.slice(2));
+      o.bri = Math.max(1, Math.round((r.s.bri === undefined ? 255 : r.s.bri) * EDGE_BRI));
+    }
+    return o;
+  });
 }
 
 const rgbOf = (h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
@@ -111,7 +190,19 @@ function frame(mood, ctx, k) {
   const color = colorAt(q, p);
   const comp = require('./compile').compileWled(tinted(mood, color), ctx);
   const body = comp.bodies[0];
-  const bri = Math.max(1, Math.round(body.bri * level(p)));
+  const bri = Math.max(1, Math.round(body.bri * level(p, q)));
+  if (q.rise && ctx && ctx.wall) {
+    const max = (ctx.wall.live && ctx.wall.live.maxSegments) || 32;
+    const maxId = body.seg.length - 1;
+    let segs = riseSegs(q, body, ctx.wall, p, true);
+    if (segs.length > max || segs.length > maxId + 1) segs = riseSegs(q, body, ctx.wall, p, false);
+    segs = segs.slice(0, Math.min(max, maxId + 1)).map((s, i) => Object.assign(s, { id: i }));
+    for (let id = segs.length; id <= maxId; id++) segs.push({ id, stop: 0 });
+    const fullR = Object.assign({}, body, { bri, seg: segs });
+    const deltaR = Object.assign({}, fullR, { tt: Math.min(TT_MAX, q.stepSeconds * 10) });
+    delete deltaR.transition; // a one-off tt, not the board's default
+    return { k: kk, p, color, bri, full: fullR, delta: deltaR, budget: comp.budget, approx: comp.approx };
+  }
   const full = Object.assign({}, body, { bri });
   const seg = body.seg.filter((s) => Array.isArray(s.col) && s.stop !== 0).map((s) => {
     const o = { id: s.id, col: s.col };
@@ -153,7 +244,7 @@ function goveeLook(mood, k) {
     const e = end[key];
     if (!isObj(e) || !Number.isInteger(e.brightness)) return;
     if (k === n) { out[key] = JSON.parse(JSON.stringify(e)); return; }
-    out[key] = { brightness: clamp(Math.round(e.brightness * level(p) * fade), 1, 100), color };
+    out[key] = { brightness: clamp(Math.round(e.brightness * level(p, q) * fade), 1, 100), color };
   });
   return out;
 }
@@ -175,6 +266,6 @@ function frameAt(q, elapsedMs) {
 }
 
 module.exports = {
-  isSunrise, check, steps, stepMs, totalMs, level, colorAt, frame, frameAt,
+  isSunrise, check, steps, stepMs, totalMs, level, colorAt, frame, frameAt, horizon, heights,
   goveeFrom, goveeStep, goveeLook, looks, START, GOVEE_EVERY, GOVEE_FADE_S
 };
