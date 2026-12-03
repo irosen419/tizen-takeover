@@ -573,6 +573,13 @@ async function main() {
     await h.api('POST', '/api/awws', { snapshot: null });
   });
 
+  await check('awws.reach: off without AWWS_D1_TOKEN, says so with ok false', async () => {
+    const r = await run(fake, h, 'awws.reach');
+    assert.strictEqual(r.ok, false);
+    assert.ok(/^Reach from the site is off/.test(r.message), r.message);
+    assert.strictEqual(r.data.configured, false);
+  });
+
   await check('awws.show, awws.set, awws.clear: same words as ./hub, compact data', async () => {
     let r = await run(fake, h, 'awws.show');
     assert.strictEqual(r.ok, true);

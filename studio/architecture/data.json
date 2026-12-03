@@ -962,7 +962,7 @@
        "status": "unverified",
        "summary": "Tiles for the picture book project: Glance, Next visit, This week, To-do board, Reach, Earned vs spent.",
        "details": [
-        "All registered from app/widgets/awws.js and fed by the Pi's awws snapshot, which a scheduled Claude task refreshes once a day (and when the launcher's Sync now row asks). The Glance also reads the calendar resource. Librarians and Books are Soon placeholders."
+        "All registered from app/widgets/awws.js and fed by the Pi's awws snapshot, which a scheduled Claude task refreshes once a day (and when the launcher's Sync now row asks); Reach the Pi reads from the site every 30 minutes. The Glance also reads the calendar resource. Librarians and Books are Soon placeholders."
        ],
        "files": [
         "app/widgets/awws.js",
@@ -1026,7 +1026,7 @@
          "title": "Reach",
          "kind": "component",
          "status": "unverified",
-         "summary": "Tile: visits this week, buy clicks and subscribers at last check. Not on any layout yet, by Ian's choice.",
+         "summary": "Tile: visits this week, buy clicks, scans and subscribers at last check. Panel: each figure opens Day by day (bars per day, then each day with a count and where it came from).",
          "files": [
           "app/widgets/awws.js"
          ]
@@ -1720,6 +1720,11 @@
            "dir": "in"
           },
           {
+           "to": "pi.reach",
+           "label": "reach section from the site",
+           "dir": "in"
+          },
+          {
            "to": "tv.widgets",
            "label": "AWWS tiles",
            "dir": "out"
@@ -2317,6 +2322,37 @@
      ],
      "notes": [
       "The board routine wakes five times a day but only syncs at 7:12 AM or when Sync now was asked; money has its own weekly routine (changed 2026-11-20)."
+     ]
+    },
+    {
+     "id": "pi.reach",
+     "title": "Reach from the site",
+     "kind": "component",
+     "status": "unverified",
+     "summary": "Every 30 minutes (and on Sync now) the Pi reads the site's day-by-day counts from Cloudflare D1 and stores the snapshot's reach section. No Claude run.",
+     "details": [
+      "One read-only SQL query through the Cloudflare API with AWWS_D1_TOKEN from pi/.env (D1 Read only; never logged). It builds visits and buy clicks for this week and last, scans by flier or code, and a timeline of every day with a count (up to 120 days) with where each count came from.",
+      "Stored like awws.set, but the board's sentAt is kept, and the TV is told only when a number changed. ./hub awws reach or the mailbox's awws.reach reads it now."
+     ],
+     "files": [
+      "pi/reach.js",
+      "pi/reach-test.js",
+      "pi/server.js"
+     ],
+     "talksTo": [
+      {
+       "to": "ext.awws-site.reach",
+       "label": "reads the day-by-day counts",
+       "dir": "in"
+      },
+      {
+       "to": "pi.server.resources.awws",
+       "label": "stores the reach section",
+       "dir": "out"
+      }
+     ],
+     "notes": [
+      "Needs Ian's D1 Read token in pi/.env; until then it logs \"AWWS reach: off\" once."
      ]
     },
     {
@@ -4265,15 +4301,24 @@
       },
       {
        "id": "ext.awws-site.reach",
-       "title": "Reach figures",
+       "title": "Site database (Reach)",
        "kind": "data",
-       "status": "unverified",
-       "summary": "Newsletter subscribers are counted by hand (Kit is unpaid) and hard-coded in the sync; site visits are not sent yet.",
+       "status": "live",
+       "summary": "The aworldworthsaving.com Worker counts landings, buy clicks and flier or book QR scans per day in its Cloudflare D1 database \"awws\".",
        "details": [
-        "When Ian recounts, the sync task's prompt must be changed. The Reach tile exists but sits on no layout by Ian's choice."
+        "Only counted things are there: a landing with its referrer (or direct), a buy click by book, and a visit that carried a flier or QR code. Days are UTC dates. Test codes start with \"test\" and are left out by the Pi.",
+        "Newsletter subscribers are still counted by hand; the Pi keeps the last count it was given."
        ],
-       "files": [],
-       "talksTo": []
+       "files": [
+        "pi/reach.js"
+       ],
+       "talksTo": [
+        {
+         "to": "pi.reach",
+         "label": "read every 30 minutes (D1 Read token)",
+         "dir": "out"
+        }
+       ]
       }
      ]
     },
@@ -4535,7 +4580,7 @@
      "summary": "Once a day at 7:12 AM Central, or when Sync now was asked: reads the AWWS board and sends one snapshot to the Pi. Money is a separate weekly routine.",
      "details": [
       "A fresh, light-model Claude session each run. It wakes at 7:12, 10:12, 1:12, 4:12 and 7:12 PM; first it asks the Pi (awws.show) whether a Sync now is waiting, and does nothing unless it is 7 AM or one is. Then it reads the board's todos and handoffs, builds the snapshot with docs/awws-sync/build_snapshot.py (inlined in its prompt) and sends awws.set. A weekly Sunday routine does the same for the profit page's money totals. A normal run posts nothing.",
-      "Writes: the 'awws' snapshot on the Pi (to-dos, handoffs, reach, monthly money totals). It skips a run when the Pi's status is over 3 minutes old."
+      "Writes: the 'awws' snapshot on the Pi (to-dos, handoffs, monthly money totals; reach comes from the Pi itself since 2026-12). It skips a run when the Pi's status is over 3 minutes old."
      ],
      "files": [
       "docs/awws-snapshot.md",
@@ -6395,6 +6440,29 @@
     {
      "node": "pi.moods",
      "say": "Off: the renderer stops, the snapshot goes back to the wall and the mood's look is cleared"
+    }
+   ]
+  },
+  {
+   "id": "flow.pi-reach",
+   "title": "Reach reaches the TV",
+   "summary": "The Pi reads the site's own counts every 30 minutes; no Claude run.",
+   "steps": [
+    {
+     "node": "ext.awws-site.reach",
+     "say": "The site's Worker counts each landing, buy click and flier scan by day"
+    },
+    {
+     "node": "pi.reach",
+     "say": "Every 30 minutes the Pi asks Cloudflare D1 for the last 120 days and builds the reach section"
+    },
+    {
+     "node": "pi.server.resources.awws",
+     "say": "Stored only when a number changed, keeping the board's sync time"
+    },
+    {
+     "node": "tv.widgets",
+     "say": "Reach redraws; its panel opens Day by day"
     }
    ]
   }

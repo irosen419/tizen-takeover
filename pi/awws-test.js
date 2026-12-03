@@ -212,7 +212,7 @@ async function main() {
     assert.ok(s.clean, 'an empty scan list still counts: ' + s.error);
     const data = awws.merge(awws.emptyData(), awws.normalizeSnapshot(snap({ reach: r.clean }), NOW), NOW).data;
     const line = awws.summaryLines(data, { when: (ms) => new Date(ms).toISOString().slice(11, 16) })[1];
-    assert.strictEqual(line, '  reach  412 visits this week, 388 the week before; 23 buy clicks this week, 27 the week before; 1 school with flier scans, as of 15:10');
+    assert.strictEqual(line, '  reach  412 visits this week, 388 the week before; 23 buy clicks this week, 27 the week before; 1 flier or code with scans, as of 15:10');
     assert.deepStrictEqual(awws.summaryData(data).sections.reach,
       { asOf: SENT, visitsWeek: 412, visitsPrev: 388, buyClicksWeek: 23, buyClicksPrev: 27, scans: 1 });
   });
@@ -543,7 +543,7 @@ async function main() {
   await check('./hub awws show text: sent, received, size, one aligned line per section', () => {
     const data = awws.merge(awws.emptyData(), awws.normalizeSnapshot(sample(), NOW), NOW).data;
     const lines = awws.summaryLines(data, { when: (ms) => new Date(ms).toISOString().slice(11, 16) });
-    assert.strictEqual(lines[0], 'Snapshot sent 15:10, received 15:12. 5.8 KB of 48 KB.');
+    assert.strictEqual(lines[0], 'Snapshot sent 15:10, received 15:12. 9.2 KB of 48 KB.');
     assert.strictEqual(lines.length, 8);
     assert.strictEqual(lines[1], '  todos     25 items, 23 open (14 for Ian), 2 done, as of 15:08');
     assert.strictEqual(lines[4], '  khaya     11 of 12 done, as of 15:00');

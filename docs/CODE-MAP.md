@@ -123,6 +123,7 @@ More detail: "Writing a widget" in `README.md` and the top of `app/hub.js`.
 | Wall tablet or phone old after a merge | the auto-pull log, ~/.local/state/tizen-takeover/autopull/autopull.log on the Pi (`hubauto`), and its kill switch autopull.off in the same folder; `app/appver.js` (About panel's Version check row, the dot on the Clock tile) |
 | TV Menu tab (Down off a bottom tile): settings, Guest mode, layouts on any layout; remote focus in the sheet | "the Menu on a TV" in `app/hub.js`, last block of `app/tablet.css`, `docs/tv-menu.md`; `dev/tvmenu-test.js` |
 | Auto-rotate layouts (Menu > Settings > Rotate layouts): next layout every 2 min, 5 min after use | "auto-rotate layouts" in `app/hub.js`, `rotate: false` in `app/config.js` layouts, `docs/tv-menu.md`; `dev/rotate-test.js` |
+| AWWS Reach numbers wrong or old, Day by day view | `pi/reach.js` (reads the site's D1 every 30 min, `AWWS_D1_TOKEN` in the Pi's .env; `./hub awws reach`), `storeReach` in `pi/server.js`, the `reach` check in `pi/awws.js` (`docs/awws-snapshot.md`), `daysPanel` in `app/widgets/awws.js`; `pi/reach-test.js`, `dev/awws-test.js` |
 | A tile shows an error box | that widget's file in `app/widgets/`; `hub.js` wraps every widget call in try/catch |
 | Live dot not green | `app/live.js` status text; `./hub log --errors` on the Pi; `docs/live-updates.md` |
 | A mailbox command failed | `outbox/<id>.json`, then `COMMANDS` in `pi/mailbox.js`; `dev/hub-remote.js status` |

@@ -771,6 +771,14 @@ const COMMANDS = {
       return { message: awws.resyncText(r), data: { requestedAt: r.requestedAt, already: r.already } };
     }
   },
+  'awws.reach': {
+    // Reads the site's database now (pi/reach.js); the Pi also does so every half hour.
+    args: {},
+    run: async (a, ctx) => {
+      const r = await ctx.call('POST', '/api/awws/reach', {});
+      return { ok: r.read === true, message: r.message, data: { configured: r.configured, changed: !!r.changed, days: r.days === undefined ? null : r.days } };
+    }
+  },
   'awws.clear': {
     args: {},
     run: async (a, ctx) => {

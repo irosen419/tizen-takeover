@@ -14,7 +14,7 @@ Money meaning (matches Ian's AWWS profit page): spent = every cost line (by mont
 #!/usr/bin/env python3
 """Builds the AWWS snapshot the Pi's awws.set command takes (docs/awws-snapshot.md).
 
-  build_snapshot.py board BOARD_DIR OUT.json   todos, handoffs and reach
+  build_snapshot.py board BOARD_DIR OUT.json   todos and handoffs
   build_snapshot.py money PROFIT_DIR OUT.json  the money section only
 
 BOARD_DIR holds todos/<id>.json and handoffs/<id>.json (the board's collections);
@@ -175,8 +175,8 @@ def board_snapshot():
         'v': 1, 'sentAt': iso(now),
         'todos': {'asOf': iso(now), 'items': items, 'totals': totals},
         'handoffs': {'asOf': iso(now), 'open': open_n, 'blocked': blocked_n, 'items': hitems[:20]},
-        # Newsletter subscribers are counted by hand (Kit is not paid for); Ian recounts, then this line changes.
-        'reach': {'asOf': iso(now), 'subscribers': 2, 'subscribersAsOf': '2026-11-16'},
+        # No reach: the Pi reads it from the site's database itself (pi/reach.js),
+        # and keeps the hand-counted subscribers it already holds.
     }
     print(len(items), 'todo items;', json.dumps(totals), 'open;', open_n, 'open handoffs,', blocked_n, 'blocked')
     return snap
