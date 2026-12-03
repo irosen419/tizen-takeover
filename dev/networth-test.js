@@ -14,6 +14,8 @@
  *   - the panel: every account under What you have and What you owe, a
  *     folded "N more" row worded by the TV, the note; full screen;
  *   - old data dims and says "as of"; no section says "Waiting for the budget app";
+ *   - Checking by month (checkingMonths): "Checking, Dec 3 → Jan 5 +$212"
+ *     under the kinds, green up and coral down, the months in the panel;
  *   - Guest mode: every dollar figure blurred, names readable;
  *   - Spanish, and Spanish 25% longer with accents: nothing clipped;
  *   - networth.js is plain ES5, its CSS never animates, and every English
@@ -46,7 +48,9 @@ const NET = {
     { label: '2 more', kind: 'card', value: 125, more: 2 }
   ]
 };
-const FIGURES = /\$|39,0|39,5|1,40|8,00|30,1|22,0|8,12|425|300|125/;
+// Checking by month: Dec 3 then Jan 5, up $212.
+const CHK = { months: [{ date: '2027-01-05', balance: 1362.40 }, { date: '2026-12-03', balance: 1150.40 }] };
+const FIGURES = /\$|39,0|39,5|1,40|8,00|30,1|22,0|8,12|425|300|125|212|1,36|1,15/;
 
 let passed = 0;
 let failed = 0;
@@ -181,6 +185,7 @@ function seen(page, sel) {
 function snap(mut, sentAt) {
   const s = H.budgetSample.snapshot({ sentAt: sentAt || FRESH });
   s.networth = JSON.parse(JSON.stringify(NET));
+  s.checkingMonths = JSON.parse(JSON.stringify(CHK));
   if (mut) mut(s.networth, s);
   return s;
 }
@@ -287,6 +292,43 @@ async function main() {
       } finally { await page.ctx.close(); }
     });
 
+    await check('Checking by month: one line under the kinds at 3x3 and 4x3, green up, coral down; the panel lists the months', async () => {
+      for (const sz of [[4, 3], [3, 3]]) {
+        const page = await open(env, { w: sz[0], h: sz[1] });
+        try {
+          const line = await text(page, SEL + ' .nw-chk');
+          assert(/Dec 3 → Jan 5/.test(line) && /\+\$212/.test(line), sz.join('x') + ': ' + line);
+          const color = await page.evaluate((s) => getComputedStyle(document.querySelector(s + ' .nw-chk-val')).color, SEL);
+          assert(color !== await page.evaluate((s) => getComputedStyle(document.querySelector(s + ' .nw-row-val')).color, SEL), 'not coloured');
+          assert(await page.evaluate((s) => document.querySelector(s + ' .nw-chk-val').className.indexOf('is-up') >= 0, SEL), 'not up');
+          noErrors(page);
+        } finally { await page.ctx.close(); }
+      }
+      await env.setBudget(snap((n, s) => { s.checkingMonths.months[0].balance = 1002.40; }));
+      let page = await open(env, { w: 4, h: 3 });
+      try {
+        const line = await text(page, SEL + ' .nw-chk');
+        assert(/−\$148/.test(line), 'down: ' + line);
+        assert(await page.evaluate((s) => getComputedStyle(document.querySelector(s + ' .nw-chk-val')).color, SEL) === CORAL, 'down is not coral');
+      } finally { await page.ctx.close(); }
+      // One month only: no line yet; none at 3x2 or as a strip either.
+      await env.setBudget(snap((n, s) => { s.checkingMonths.months.shift(); }));
+      page = await open(env, { w: 4, h: 3 });
+      try {
+        assert(!(await page.evaluate((s) => !!document.querySelector(s + ' .nw-chk'), SEL)), 'a line with one month');
+        await H.openPanel(page, 'networth');
+        const p = await text(page, '#panel .panel-body');
+        assert(/Checking by month/.test(p) && /Dec 3/.test(p) && /after Jan 5/.test(p), 'one month panel: ' + p);
+      } finally { await page.ctx.close(); await env.setBudget(snap()); }
+      page = await open(env, { w: 4, h: 3 });
+      try {
+        await H.openPanel(page, 'networth');
+        const p = await text(page, '#panel .panel-body');
+        assert(/Jan 5\s*\$1,362\s*\+\$212/.test(p) && /Dec 3\s*\$1,150/.test(p), 'panel: ' + p);
+        noErrors(page);
+      } finally { await page.ctx.close(); }
+    });
+
     await check('old data (3 hours) dims and says "as of"', async () => {
       await env.setBudget(snap(null, OLD));
       const page = await open(env, { w: 4, h: 3 });
@@ -383,7 +425,7 @@ async function main() {
     vm.runInNewContext(src, sandbox);
     const en = sandbox.HUB_NETWORTH_TEST.STRINGS;
     const i18n = fs.readFileSync(path.join(ROOT, 'app', 'i18n.js'), 'utf8');
-    const SAME = ['thousands', 'cash', 'minus', 'sep'];
+    const SAME = ['thousands', 'cash', 'minus', 'sep', 'plus'];
     const miss = [];
     (function walk(o, p) {
       for (const k of Object.keys(o)) {

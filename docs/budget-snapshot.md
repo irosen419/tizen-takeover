@@ -309,6 +309,25 @@ On the TV: the Net worth tile (`networth`, on the Budget layout at 4x3 where Dai
 - `./hub budget show` and the mailbox's `budget.show` print counts only: `networth  6 accounts (1 checking, 1 savings, 2 investment, 2 card)`.
 - The snapshot only travels on the Pi itself (127.0.0.1), never through the mailbox or the cloud.
 
+### `checkingMonths`: checking by month
+
+One checking balance a month, so the owner can see whether checking is growing before money goes to savings or the business (asked 2026-12-03). The budget app (`checking_months.py`) takes it on the 2nd at 8 PM, unless the 1st is a Friday, Saturday or Sunday, then the first Tuesday, so card payments made on the 1st have posted. It is never a daily figure.
+
+```json
+"checkingMonths": { "months": [ { "date": "2027-01-05", "balance": 1362.40 }, { "date": "2026-12-03", "balance": 1150.40 } ] }
+```
+
+| Field | Type | Rule |
+|---|---|---|
+| `months` | list, 1 to 13 | required, newest first, each date once: `{ "date": "2027-01-05", "balance": 1362.40 }`; `date` is the day the figure was taken; `balance` is signed dollars up to 10,000,000 either way (available balance of every open checking account, as Card day) |
+
+On the TV: the Checking by month tile (`checking`, Budget layout 8,0 4x3) shows the change from the month before, signed, green up and coral down, with both dates ("Dec 3 → Jan 5"), and one bar per month; with one month, that balance and the next date. The Net worth tile adds one line under its kinds on 3 rows or more ("Checking, Dec 3 → Jan 5  +$212") and lists the months in its panel. The TV works the change; nothing else is sent.
+
+### Privacy for checking by month
+
+- **One checking balance a month is allowed on the TV: the owner asked for it on 2026-12-03** (the fifth exception). Guest mode blurs every dollar figure; the bars' shapes stay.
+- `./hub budget show` and the mailbox's `budget.show` print counts and dates only: `checkingMonths  2 months, 2026-12-03 to 2027-01-05`.
+
 ## What the Pi keeps
 
 The resource `budget` in `data/state.json`, sent to the TV with everything else:
