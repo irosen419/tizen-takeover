@@ -17,6 +17,12 @@
  * face being switched (needs ffmpeg for the .mp4). Needs Playwright and
  * port 8095 free. Prints one line per check and "N passed, M failed";
  * exits 1 on a failure. Nothing here reaches the internet.
+ *
+ * Fonts: the TV draws the hub in SamsungOne, which no test machine has, and
+ * each machine falls back to a font of its own width (Inter here, DejaVu on
+ * the Pi), so the +25% fit checks passed or failed by machine. Every page
+ * here gets Liberation Sans (Arial's widths, dev/fonts, SIL OFL) as
+ * "SamsungOne", so the checks measure the same text everywhere.
  */
 'use strict';
 
@@ -29,6 +35,9 @@ const childProcess = require('child_process');
 const { chromium } = require('playwright');
 const clockPage = require('./clock-page');
 
+const FONT_DIR = path.join(__dirname, 'fonts');
+const FONT_CSS = '@font-face{font-family:"SamsungOne";font-weight:400;src:url("/__clock-test-font/LiberationSans-Regular.ttf")}' +
+  '@font-face{font-family:"SamsungOne";font-weight:700;src:url("/__clock-test-font/LiberationSans-Bold.ttf")}';
 const BLOCKED_HOSTS = ['api.open-meteo.com', 'geocoding-api.open-meteo.com', 'ipwho.is', 'get.geojs.io', 'pub-1a6256c9f3df467ba787267fe45d9fee.r2.dev', require('./pi-host')];
 const SHOTS = process.env.CLOCK_TEST_SHOTS || '';
 const ZONE = 'America/Chicago';
@@ -97,8 +106,18 @@ async function openHub(opts) {
   await context.route('**/*', (route) => {
     const host = new URL(route.request().url()).hostname;
     if (BLOCKED_HOSTS.indexOf(host) >= 0) return route.abort();
+    const font = /\/__clock-test-font\/(LiberationSans-(?:Regular|Bold)\.ttf)$/.exec(route.request().url());
+    if (font) return route.fulfill({ contentType: 'font/ttf', body: fs.readFileSync(path.join(FONT_DIR, font[1])) });
     return route.continue();
   });
+  await context.addInitScript((css) => {
+    const add = () => {
+      const s = document.createElement('style');
+      s.textContent = css;
+      document.head.insertBefore(s, document.head.firstChild);
+    };
+    if (document.head) add(); else document.addEventListener('DOMContentLoaded', add);
+  }, FONT_CSS);
   const storage = {};
   if (opts.face) storage['homeHub.clock.face'] = opts.face;
   if (opts.hours) storage['homeHub.clock.hours'] = opts.hours;
@@ -129,6 +148,9 @@ async function openHub(opts) {
   await page.goto(PAGE + '/?motion=' + (opts.motion || 'push') + '&live=off');
   await page.waitForFunction(() => window.HUB_TEST && document.querySelector('.cell[data-widget="today"] .tile-body *'));
   await until(() => page.evaluate(() => !window.HUB_TEST.busy()), 5000, 'the hub stayed busy');
+  await page.evaluate(() => Promise.all([document.fonts.load('16px SamsungOne'), document.fonts.load('bold 16px SamsungOne')]));
+  assert(await page.evaluate(() => document.fonts.check('16px SamsungOne') && document.fonts.check('bold 16px SamsungOne')),
+    'the stand-in font (dev/fonts) did not load');
   return page;
 }
 
