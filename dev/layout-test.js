@@ -486,9 +486,11 @@ async function checkBudgetLayout() {
   const nw = budget.filter((t) => t.widget === 'networth')[0];
   assert(nw && nw.x === 0 && nw.y === 0 && nw.w === 4 && nw.h === 3, 'networth: ' + JSON.stringify(nw));
   assert(!budget.some((t) => t.widget === 'budget-room'), 'Daily room is still on the Budget layout');
-  // Spending on top beside Net worth; Card day and Goals moved down beside the lab.
+  // Spending and Checking by month on top beside Net worth; Card day and Goals moved down beside the lab.
   const sp = budget.filter((t) => t.widget === 'spending')[0];
-  assert(sp && sp.x === 4 && sp.y === 0 && sp.w === 8 && sp.h === 3, 'spending: ' + JSON.stringify(sp));
+  assert(sp && sp.x === 4 && sp.y === 0 && sp.w === 4 && sp.h === 3, 'spending: ' + JSON.stringify(sp));
+  const chk = budget.filter((t) => t.widget === 'checking')[0];
+  assert(chk && chk.x === 8 && chk.y === 0 && chk.w === 4 && chk.h === 3, 'checking: ' + JSON.stringify(chk));
   const context = await newContext();
   const page = await openHub(context, liveQuery());
   await until(async () => (await look.live(page)) === 'live', 8000, 'the hub did not go live');
@@ -595,7 +597,7 @@ async function main() {
   await check('4. A layout waits while a panel is open, then applies', checkWaitsForPanel);
   await check('5. A new set of widgets reloads once; the reset reloads once more', checkReload);
   await check('6. A layout that cannot be saved does not reload in a loop', checkNoLoop);
-  await check('7. config.js\'s Budget layout: Budget lab at 4 x 3 under Net worth, Goals 4 x 3, Spending 8 x 3 on top, no gaps, OK opens it full screen', checkBudgetLayout);
+  await check('7. config.js\'s Budget layout: Budget lab at 4 x 3 under Net worth, Goals 4 x 3, Spending and Checking by month 4 x 3 on top, no gaps, OK opens it full screen', checkBudgetLayout);
   await check('8b. The bar\'s Main follows the Pi; another layout stays put; Guest mode on/off never changes either', checkMainFollowsPi);
   await check('8. Focus starts on the top-left tile; a layout arriving refocuses it unless the remote was just used', checkTopLeftFocus);
 }
