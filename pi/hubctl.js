@@ -34,6 +34,7 @@
  *   ./hub awws show                  the A World Worth Saving snapshot: when sent, size, sections
  *   ./hub awws set <file.json|->     store one (the snapshot, or { snapshot: {...} })
  *   ./hub awws clear                 remove it; the TV tiles say "Not synced yet"
+ *   ./hub awws reach                 read Reach from the site's database now
  *   ./hub budget show                the budget snapshot: when sent, size, sections (no amounts)
  *   ./hub budget set <file.json|->   store one (the snapshot, or { snapshot: {...} })
  *   ./hub budget clear               remove it; the TV tiles say "Waiting for the budget app"
@@ -691,7 +692,13 @@ async function awwsCommand(args) {
     say(awws.resyncText(await call('POST', '/api/awws/resync', {})));
     return;
   }
-  stop('Use one of: awws show, awws set <file.json|->, awws clear, awws resync. Run ./hub help for examples.');
+  if (sub === 'reach') {
+    const r = await call('POST', '/api/awws/reach', {});
+    if (r.read !== true) stop(r.message);
+    say(r.message);
+    return;
+  }
+  stop('Use one of: awws show, awws set <file.json|->, awws clear, awws resync, awws reach. Run ./hub help for examples.');
 }
 
 /* ---------- Guest mode PIN ---------- */
@@ -1966,6 +1973,7 @@ const HELP = [
   '  ./hub awws show             the A World Worth Saving snapshot: when sent, size, sections',
   '  ./hub awws set file.json    store a snapshot (- reads it from input; see docs/awws-snapshot.md)',
   '  ./hub awws resync           ask for a sync now (the routine that reads the board picks it up)',
+  '  ./hub awws reach            read Reach from the site database now (the Pi does it every 30 minutes)',
   '  ./hub awws clear            remove it; the TV tiles say "Not synced yet"',
   '  ./hub budget show           the budget snapshot: when sent, size, sections (no amounts)',
   '  ./hub budget set file.json  store a budget snapshot (- reads it from input; see docs/budget-snapshot.md)',

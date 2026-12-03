@@ -448,6 +448,384 @@
         "school": "Río Niño Academy",
         "count": 6
       }
-    ]
+    ],
+    "timeline": {
+      "start": "2026-11-03",
+      "end": "2026-11-16",
+      "days": [
+        {
+          "day": "2026-11-03",
+          "visits": 41,
+          "buyClicks": 2,
+          "scans": 0,
+          "from": [
+            {
+              "kind": "visits",
+              "what": "direct",
+              "n": 28
+            },
+            {
+              "kind": "visits",
+              "what": "Google",
+              "n": 13
+            },
+            {
+              "kind": "buyClicks",
+              "what": "The Otter Who Wondered",
+              "n": 2
+            }
+          ]
+        },
+        {
+          "day": "2026-11-04",
+          "visits": 52,
+          "buyClicks": 4,
+          "scans": 3,
+          "from": [
+            {
+              "kind": "visits",
+              "what": "direct",
+              "n": 35
+            },
+            {
+              "kind": "visits",
+              "what": "Google",
+              "n": 17
+            },
+            {
+              "kind": "buyClicks",
+              "what": "The Otter Who Wondered",
+              "n": 4
+            },
+            {
+              "kind": "scans",
+              "what": "Maple Grove flier",
+              "n": 2
+            },
+            {
+              "kind": "scans",
+              "what": "Río Niño flier",
+              "n": 1
+            }
+          ]
+        },
+        {
+          "day": "2026-11-05",
+          "visits": 48,
+          "buyClicks": 3,
+          "scans": 0,
+          "from": [
+            {
+              "kind": "visits",
+              "what": "direct",
+              "n": 32
+            },
+            {
+              "kind": "visits",
+              "what": "Google",
+              "n": 16
+            },
+            {
+              "kind": "buyClicks",
+              "what": "The Otter Who Wondered",
+              "n": 3
+            }
+          ]
+        },
+        {
+          "day": "2026-11-06",
+          "visits": 61,
+          "buyClicks": 1,
+          "scans": 0,
+          "from": [
+            {
+              "kind": "visits",
+              "what": "direct",
+              "n": 41
+            },
+            {
+              "kind": "visits",
+              "what": "Google",
+              "n": 20
+            },
+            {
+              "kind": "buyClicks",
+              "what": "The Otter Who Wondered",
+              "n": 1
+            }
+          ]
+        },
+        {
+          "day": "2026-11-07",
+          "visits": 57,
+          "buyClicks": 0,
+          "scans": 5,
+          "from": [
+            {
+              "kind": "visits",
+              "what": "direct",
+              "n": 38
+            },
+            {
+              "kind": "visits",
+              "what": "Google",
+              "n": 19
+            },
+            {
+              "kind": "scans",
+              "what": "Maple Grove flier",
+              "n": 3
+            },
+            {
+              "kind": "scans",
+              "what": "Río Niño flier",
+              "n": 2
+            }
+          ]
+        },
+        {
+          "day": "2026-11-08",
+          "visits": 70,
+          "buyClicks": 5,
+          "scans": 0,
+          "from": [
+            {
+              "kind": "visits",
+              "what": "direct",
+              "n": 47
+            },
+            {
+              "kind": "visits",
+              "what": "Google",
+              "n": 23
+            },
+            {
+              "kind": "buyClicks",
+              "what": "The Otter Who Wondered",
+              "n": 5
+            }
+          ]
+        },
+        {
+          "day": "2026-11-09",
+          "visits": 59,
+          "buyClicks": 2,
+          "scans": 1,
+          "from": [
+            {
+              "kind": "visits",
+              "what": "direct",
+              "n": 40
+            },
+            {
+              "kind": "visits",
+              "what": "Google",
+              "n": 19
+            },
+            {
+              "kind": "buyClicks",
+              "what": "The Otter Who Wondered",
+              "n": 2
+            },
+            {
+              "kind": "scans",
+              "what": "Maple Grove flier",
+              "n": 1
+            }
+          ]
+        },
+        {
+          "day": "2026-11-10",
+          "visits": 44,
+          "buyClicks": 3,
+          "scans": 0,
+          "from": [
+            {
+              "kind": "visits",
+              "what": "direct",
+              "n": 30
+            },
+            {
+              "kind": "visits",
+              "what": "Google",
+              "n": 14
+            },
+            {
+              "kind": "buyClicks",
+              "what": "The Otter Who Wondered",
+              "n": 3
+            }
+          ]
+        },
+        {
+          "day": "2026-11-11",
+          "visits": 55,
+          "buyClicks": 4,
+          "scans": 9,
+          "from": [
+            {
+              "kind": "visits",
+              "what": "direct",
+              "n": 37
+            },
+            {
+              "kind": "visits",
+              "what": "Google",
+              "n": 18
+            },
+            {
+              "kind": "buyClicks",
+              "what": "The Otter Who Wondered",
+              "n": 4
+            },
+            {
+              "kind": "scans",
+              "what": "Maple Grove flier",
+              "n": 5
+            },
+            {
+              "kind": "scans",
+              "what": "Río Niño flier",
+              "n": 4
+            }
+          ]
+        },
+        {
+          "day": "2026-11-12",
+          "visits": 63,
+          "buyClicks": 6,
+          "scans": 0,
+          "from": [
+            {
+              "kind": "visits",
+              "what": "direct",
+              "n": 42
+            },
+            {
+              "kind": "visits",
+              "what": "Google",
+              "n": 21
+            },
+            {
+              "kind": "buyClicks",
+              "what": "The Otter Who Wondered",
+              "n": 6
+            }
+          ]
+        },
+        {
+          "day": "2026-11-13",
+          "visits": 58,
+          "buyClicks": 2,
+          "scans": 0,
+          "from": [
+            {
+              "kind": "visits",
+              "what": "direct",
+              "n": 39
+            },
+            {
+              "kind": "visits",
+              "what": "Google",
+              "n": 19
+            },
+            {
+              "kind": "buyClicks",
+              "what": "The Otter Who Wondered",
+              "n": 2
+            }
+          ]
+        },
+        {
+          "day": "2026-11-14",
+          "visits": 66,
+          "buyClicks": 3,
+          "scans": 2,
+          "from": [
+            {
+              "kind": "visits",
+              "what": "direct",
+              "n": 44
+            },
+            {
+              "kind": "visits",
+              "what": "Google",
+              "n": 22
+            },
+            {
+              "kind": "buyClicks",
+              "what": "The Otter Who Wondered",
+              "n": 3
+            },
+            {
+              "kind": "scans",
+              "what": "Maple Grove flier",
+              "n": 1
+            },
+            {
+              "kind": "scans",
+              "what": "Río Niño flier",
+              "n": 1
+            }
+          ]
+        },
+        {
+          "day": "2026-11-15",
+          "visits": 72,
+          "buyClicks": 4,
+          "scans": 0,
+          "from": [
+            {
+              "kind": "visits",
+              "what": "direct",
+              "n": 48
+            },
+            {
+              "kind": "visits",
+              "what": "Google",
+              "n": 24
+            },
+            {
+              "kind": "buyClicks",
+              "what": "The Otter Who Wondered",
+              "n": 4
+            }
+          ]
+        },
+        {
+          "day": "2026-11-16",
+          "visits": 54,
+          "buyClicks": 1,
+          "scans": 8,
+          "from": [
+            {
+              "kind": "visits",
+              "what": "direct",
+              "n": 36
+            },
+            {
+              "kind": "visits",
+              "what": "Google",
+              "n": 18
+            },
+            {
+              "kind": "buyClicks",
+              "what": "The Otter Who Wondered",
+              "n": 1
+            },
+            {
+              "kind": "scans",
+              "what": "Maple Grove flier",
+              "n": 4
+            },
+            {
+              "kind": "scans",
+              "what": "Río Niño flier",
+              "n": 4
+            }
+          ]
+        }
+      ]
+    }
   }
 }

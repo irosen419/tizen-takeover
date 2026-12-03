@@ -190,6 +190,7 @@ const calendar = require('./calendar');
 const todoconvert = require('./todoconvert');
 const gcal = require('./gcal');
 const awws = require('./awws');
+const reachLib = require('./reach');
 const budget = require('./budget');
 const mailbox = require('./mailbox');
 const spotify = require('./spotify');
@@ -1608,7 +1609,25 @@ function start(options) {
   function awwsResync() {
     const r = awws.requestResync(state.resources.awws.data, Date.now());
     if (r.changed) changeResource('awws', r.data);
+    // Reach needs no routine: read the site now too (pi/reach.js).
+    if (reachSync) reachSync.refresh();
     return r;
+  }
+
+  // The reach section the Pi built from the site (pi/reach.js), stored the
+  // way awws.set would, but keeping the board's sentAt: Reach being fresh
+  // must not hide a board that is not. Pushed only when a number changed.
+  function storeReach(section) {
+    const cur = state.resources.awws.data;
+    if (reachLib.sameFigures(cur && cur.reach, section)) return { changed: false };
+    const t = Date.now();
+    const sentAt = new Date(t).toISOString().replace(/\.\d+Z$/, 'Z');
+    const n = awws.normalizeSnapshot({ v: 1, sentAt: sentAt, reach: section }, t);
+    if (n.rejected.length) throw new Error('the Pi built a reach section it then refused: ' + n.rejected[0].error);
+    const m = awws.merge(cur, n, t);
+    if (cur && cur.sentAt) m.data.sentAt = cur.sentAt;
+    changeResource('awws', m.data);
+    return { changed: true };
   }
 
   function opsAndReply(res, body, extra) {
@@ -2030,6 +2049,7 @@ function start(options) {
     '/api/layout': ['GET', 'POST'],
     '/api/awws': ['GET', 'POST'],
     '/api/awws/resync': ['POST'],
+    '/api/awws/reach': ['POST'],
     '/api/budget': ['GET', 'POST'],
     '/api/budget/goal': ['GET', 'POST'],
     '/api/prefs': ['GET'],
@@ -2253,6 +2273,12 @@ function start(options) {
         if (route === '/api/awws/resync') {
           const r = awwsResync();
           return reply(200, { ok: true, requestedAt: r.requestedAt, already: r.already, changed: r.changed }, r.already ? 'sync already asked for' : 'sync asked for');
+        }
+        if (route === '/api/awws/reach') {
+          if (!reachSync) return reply(200, { ok: true, read: false, configured: false, message: 'Reach from the site is off: ' + reachCfg.problem }, 'reach off');
+          reachSync.refresh().then((r) => reply(200, { ok: true, read: r.ok, configured: true, message: r.message, changed: !!r.changed, days: r.days },
+            r.ok ? (r.changed ? 'reach read, new counts' : 'reach read, nothing new') : 'reach read failed'), failed);
+          return undefined;
         }
         if (route === '/api/awws') {
           const answer = postSnapshot('awws', awws, body);
@@ -3118,6 +3144,22 @@ function start(options) {
     log('Claude mailbox: off' + (mailboxCfg.problem ? ' (' + mailboxCfg.problem + ')' : ' (no HUB_MAILBOX_ settings in .env)'));
   }
 
+  /* --- AWWS Reach from the site's database (reach.js) --- */
+
+  // opt.reachEnv is the .env settings (AWWS_D1_...). Off without a token.
+  const reachCfg = reachLib.configFromEnv(opt.reachEnv || {});
+  let reachSync = null;
+  if (reachCfg.configured) {
+    reachSync = reachLib.createReach({
+      config: reachCfg, log: log, query: opt.reachQuery, firstDelayMs: opt.reachFirstDelayMs,
+      current: () => (state.resources.awws.data || {}).reach,
+      store: storeReach
+    });
+    reachSync.start();
+  } else {
+    log('AWWS reach: off (' + reachCfg.problem + ')');
+  }
+
   const servers = [];
   function makeServer(door) {
     const s = http.createServer(handler(door));
@@ -3211,6 +3253,7 @@ function start(options) {
     if (pantry) pantry.close();
     if (spanishDb) spanishDb.close();
     if (mbox) mbox.close();
+    if (reachSync) reachSync.close();
     Array.from(sse).forEach((c) => dropSse(c, 'server stopping'));
     Array.from(polls).forEach((p) => finishPoll(p, pollAnswer(p, true)));
     if (pingTimer) { clearInterval(pingTimer); pingTimer = null; }
@@ -3266,6 +3309,7 @@ if (require.main === module) {
     timezone: env.HUB_TIMEZONE || '',
     refreshMinutes: env.CALENDAR_REFRESH_MINUTES || '',
     mailboxEnv: env,
+    reachEnv: env,
     translateKey: env.HUB_TRANSLATE_KEY || env.GEMINI_VIDEO_GEN_KEY || '',
     spotifyEnv: env,
     // TVmaze for the show schedule. HUB_SHOWS=off stops the lookups;

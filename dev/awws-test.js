@@ -335,6 +335,53 @@ async function main() {
       });
     }
 
+    /* ---------- Reach, day by day ---------- */
+    for (const es of [false, true]) {
+      const lang = es ? 'Spanish' : 'English';
+      await check(lang + ': Reach opens day by day, the tabs switch figure, Back returns', async () => {
+        const page = await env.newPage({ layout: REACH_DESK, spanish: es });
+        try {
+          await H.openPanel(page, 'awws-reach');
+          const S = await page.evaluate(() => window.HUB_AWWS_TEST.STRINGS);
+          const more = await page.evaluate(() => document.querySelectorAll('#panel .aw-rsec .aw-rmore').length);
+          assert(more === 3, 'See day by day lines: ' + more);
+          await H.key(page, 'Enter'); // the first part, Site visits, has focus
+          await H.idle(page);
+          const v = await page.evaluate(() => ({
+            tabs: Array.prototype.map.call(document.querySelectorAll('#panel .aw-dtab'), (n) => n.getAttribute('data-key') + (n.className.indexOf('is-on') >= 0 ? '*' : '')).join(),
+            bars: document.querySelectorAll('#panel .aw-dcol').length,
+            rows: document.querySelectorAll('#panel .aw-drow').length,
+            first: (document.querySelector('#panel .aw-drow .aw-drow-day') || {}).textContent,
+            from: (document.querySelector('#panel .aw-drow .aw-drow-from') || {}).textContent,
+            sub: (document.querySelector('#panel .panel-sub') || document.querySelector('#panel .panel-head') || {}).textContent || ''
+          }));
+          assert(v.tabs === 'm-visits*,m-clicks,m-scans', 'tabs: ' + v.tabs);
+          assert(v.bars === 14, 'bars: ' + v.bars);
+          assert(v.rows === 14, 'day rows: ' + v.rows);
+          assert(v.from.indexOf(S.fromWords.direct) === 0, 'where from: ' + v.from);
+          assert(v.sub.indexOf(S.dayByDay) >= 0, 'panel head: ' + v.sub);
+          let p = await panelProblems(page);
+          assert(!p.length, 'day by day: ' + p.slice(0, 4).join('; '));
+          await H.key(page, 'ArrowRight', 2);
+          await H.key(page, 'Enter');
+          await H.idle(page);
+          const scans = await page.evaluate(() => ({
+            on: (document.querySelector('#panel .aw-dtab.is-on') || {}).getAttribute('data-key'),
+            rows: document.querySelectorAll('#panel .aw-drow').length
+          }));
+          assert(scans.on === 'm-scans' && scans.rows === 6, 'scans: ' + JSON.stringify(scans));
+          await H.fullScreen(page);
+          p = await panelProblems(page);
+          assert(!p.length, 'day by day, full screen: ' + p.slice(0, 4).join('; '));
+          await H.key(page, 'Escape');
+          await H.idle(page);
+          const back = await page.evaluate(() => ({ open: window.HUB_TEST.open(), parts: document.querySelectorAll('#panel .aw-rsec').length }));
+          assert(back.open === 'awws-reach' && back.parts === 4, 'after Back: ' + JSON.stringify(back));
+          noErrors(page);
+        } finally { await page.ctx.close(); }
+      });
+    }
+
     // The other two shapes at every size, one page per size (a layout holds a widget once).
     const SHAPES = [
       ['subscribers alone', 'subscribers', (t, S) => /(^|\D)2(\D|$)/.test(t) && t.indexOf('412') < 0 && (t.indexOf(S.subsWord) >= 0 || t.indexOf(S.subsWordShort) >= 0)],

@@ -183,7 +183,18 @@
     lastCheckShort: 'checked {d}',
     lastDays: 'Last {n} days',
     scansHead: 'Flier scans',
-    reachHeads: { visits: 'Site visits', clicks: 'Buy clicks', scans: 'Flier scans at schools', subs: 'Newsletter subscribers' },
+    reachHeads: { visits: 'Site visits', clicks: 'Buy clicks', scans: 'Flier and QR scans', subs: 'Newsletter subscribers' },
+    // Day by day (reach.timeline from the Pi, pi/reach.js)
+    dayByDay: 'Day by day',
+    seeDays: 'See day by day',
+    daysTabs: { visits: 'Site visits', clicks: 'Buy clicks', scans: 'Scans' },
+    daysHeads: { visits: 'Days with visits', clicks: 'Days with buy clicks', scans: 'Days with scans' },
+    daysNone: { visits: 'No visits in these days yet', clicks: 'No buy clicks in these days yet', scans: 'No scans in these days yet' },
+    daysRange: '{a} to {b}',
+    daysUtc: 'Days follow the site’s clock (UTC), so a late evening here can count as the next day.',
+    scanWord: 'scans',
+    scanWord1: 'scan',
+    fromWords: { direct: 'Direct', other: 'Other' },
     trafficLater: 'Site visits and buy clicks show here once the sync sends them.',
     states: {
       off: { head: 'Needs the Pi',
@@ -1793,8 +1804,34 @@
       if (s && typeof s === 'object' && clean(s.school) && count(s.count) !== null) r.scans.push({ school: clean(s.school), n: count(s.count) });
     }
     r.scans.sort(function (p, q) { return q.n - p.n; });
+    r.tl = timelineOf(sec.timeline);
     if (!r.visits && !r.clicks && r.subs === null && !r.scans.length) return null;
     return r;
+  }
+
+  // The Pi's day-by-day counts (pi/reach.js), or null: { start, end (day
+  // numbers), by { day number: { visits, clicks, scans, from [{ kind, what, n }] } } }.
+  // Only days with a count are sent; every other day in start..end is 0.
+  var TL_KIND = { visits: 'visits', buyClicks: 'clicks', scans: 'scans' };
+  function timelineOf(t) {
+    if (!t || typeof t !== 'object' || !isArr(t.days)) return null;
+    var start = dayFromText(t.start);
+    var end = dayFromText(t.end);
+    if (start === null || end === null || start > end) return null;
+    var by = {};
+    for (var i = 0; i < t.days.length; i++) {
+      var d = t.days[i];
+      var n = d && dayFromText(d.day);
+      if (n === null || n === undefined || n < start || n > end) continue;
+      var o = { visits: count(d.visits) || 0, clicks: count(d.buyClicks) || 0, scans: count(d.scans) || 0, from: [] };
+      var from = isArr(d.from) ? d.from : [];
+      for (var j = 0; j < from.length; j++) {
+        var f = from[j];
+        if (f && TL_KIND[f.kind] && clean(f.what) && count(f.n)) o.from.push({ kind: TL_KIND[f.kind], what: clean(f.what), n: count(f.n) });
+      }
+      by[n] = o;
+    }
+    return { start: start, end: end, by: by };
   }
 
   // The one figure a tile leads with: visits this week when the sync sends
@@ -2116,11 +2153,24 @@
         var sb = el('div', 'aw-spark is-panel', box);
         sparks.push({ box: sb, days: days, cap: el('div', 'aw-rspark-cap', box, fill(STRINGS.lastDays, { n: days.length })) });
       }
+      seeDays(box);
+    }
+    // "See day by day ›" on a figure the Pi sends day by day: OK opens it.
+    function seeDays(box) {
+      if (!r.tl) return;
+      var more = el('div', 'aw-rmore', box);
+      el('span', '', more, STRINGS.seeDays);
+      el('span', 'aw-rmore-chev', more, '›');
+      box.className += ' is-more';
     }
     if (r.visits) trendSect('visits', r.visits, STRINGS.reachHeads.visits, STRINGS.visitsWeek1, STRINGS.visitsWeek);
     if (r.clicks) trendSect('clicks', r.clicks, STRINGS.reachHeads.clicks, STRINGS.clicksWeek1, STRINGS.clicksWeek);
     var side = cols[cols.length - 1];
-    if (r.scans.length) scanBars(el('div', 'aw-rbars', sect('scans', side, STRINGS.reachHeads.scans)), r.scans, 10);
+    if (r.scans.length) {
+      var sc = sect('scans', side, STRINGS.reachHeads.scans);
+      scanBars(el('div', 'aw-rbars', sc), r.scans, 10);
+      seeDays(sc);
+    }
     if (r.subs !== null) {
       var subs = sect('subs', side, STRINGS.reachHeads.subs);
       bigFigure(subs, r.subs, r.subs === 1 ? STRINGS.subsWord1 : STRINGS.subsWord);
@@ -2134,6 +2184,107 @@
         sparks[j].box.parentNode.removeChild(sparks[j].box);
       }
     }
+  }
+
+  /* ---------- Reach, day by day ---------- */
+
+  var METRICS = ['visits', 'clicks', 'scans'];
+
+  function metricWords(m, n) {
+    if (m === 'visits') return plural(n, '{n} ' + STRINGS.visitsWord1, '{n} ' + STRINGS.visitsWord);
+    if (m === 'clicks') return plural(n, '{n} ' + STRINGS.clicksWord1, '{n} ' + STRINGS.clicksWord);
+    return plural(n, '{n} ' + STRINGS.scanWord1, '{n} ' + STRINGS.scanWord);
+  }
+
+  function fromWord(what) { return STRINGS.fromWords[what] || what; }
+
+  // The days the chart shows: up to six weeks back from the last day, never
+  // before the first day with a count, and never fewer than two weeks.
+  function daysWindow(tl) {
+    var end = tl.end;
+    var from = Math.max(tl.start, end - 41);
+    if (end - from < 13) from = end - 13;
+    return { from: from, end: end };
+  }
+
+  // Bars, one per day, drawn to the box's measured height in pixels (no
+  // percentage heights on the TV). A count sits on each bar that has one when
+  // the columns are wide enough; a day with none is a short quiet tick.
+  // Dates under the first day, each Monday and the last day.
+  function dayBars(box, cells) {
+    var h = box.clientHeight;
+    var w = box.clientWidth;
+    var rem = remPx();
+    if (!cells.length || !w || h < rem * 4) return false;
+    var most = 1;
+    var i;
+    for (i = 0; i < cells.length; i++) most = Math.max(most, cells[i].n);
+    var colW = w / cells.length;
+    var ticks = el('div', 'aw-dticks', box);
+    var room = Math.floor(h - rem * 1.9 - (colW >= rem * 1.4 ? rem * 1.5 : 0));
+    var plot = el('div', 'aw-dplot', box);
+    box.insertBefore(plot, ticks);
+    plot.style.height = Math.floor(h - rem * 1.9) + 'px';
+    var lastTick = -99;
+    for (i = 0; i < cells.length; i++) {
+      var c = cells[i];
+      var col = el('div', 'aw-dcol' + (c.n ? ' has-n' : ''), plot);
+      if (c.n && colW >= rem * 1.4) el('span', 'aw-dnum', col, fmtNum(c.n));
+      el('span', 'aw-dbar', col).style.height = (c.n ? Math.max(4, Math.round(c.n / most * room)) : 2) + 'px';
+      var edge = i === 0 || i === cells.length - 1;
+      // Room for a label (Spanish "30 nov" is the longest) before the next one.
+      if ((edge || weekday(c.day) === 1) && (i - lastTick) * colW >= rem * 4.6 && (i === cells.length - 1 || (cells.length - 1 - i) * colW >= rem * 4.6)) {
+        var t = el('span', 'aw-dtick', ticks, dateText(c.day, 'short'));
+        if (i === cells.length - 1) { t.className += ' is-end'; t.style.right = '0'; }
+        else t.style.left = Math.round(i * colW) + 'px';
+        lastTick = i;
+      }
+    }
+    return true;
+  }
+
+  function daysPanel(root, ctx, opts, metric) {
+    var r = reachData();
+    var st = snapState();
+    if (!r || !r.tl) return panelMessage(root, message(st === 'data' ? 'notsetup' : st));
+    var tl = r.tl;
+    var win = daysWindow(tl);
+    var wrap = el('div', 'aw-days' + (opts.full ? ' is-full' : ''), root);
+    if (snapStale()) wrap.className += ' is-stale';
+    var tabs = el('div', 'aw-dtabs', wrap);
+    var cells = [];
+    var d;
+    for (d = win.from; d <= win.end; d++) cells.push({ day: d, n: tl.by[d] ? tl.by[d][metric] : 0 });
+    for (var m = 0; m < METRICS.length; m++) {
+      var total = 0;
+      for (d = win.from; d <= win.end; d++) if (tl.by[d]) total += tl.by[d][METRICS[m]];
+      var tab = el('div', 'aw-dtab f' + (METRICS[m] === metric ? ' is-on' : ''), tabs);
+      tab.setAttribute('data-key', 'm-' + METRICS[m]);
+      if (METRICS[m] === metric) tab.setAttribute('data-autofocus', '');
+      el('span', 'aw-dtab-name', tab, STRINGS.daysTabs[METRICS[m]]);
+      el('span', 'aw-dtab-n', tab, fmtNum(total));
+    }
+    var chart = el('div', 'aw-dchart', wrap);
+    label(wrap, STRINGS.daysHeads[metric], 'aw-dhead');
+    var list = el('div', 'aw-dlist', wrap);
+    var any = false;
+    for (d = win.end; d >= win.from; d--) {
+      var o = tl.by[d];
+      if (!o || !o[metric]) continue;
+      any = true;
+      var row = el('div', 'aw-drow f', list);
+      row.setAttribute('data-key', 'd-' + d);
+      el('span', 'aw-drow-day', row, dateText(d, 'long'));
+      el('span', 'aw-drow-n', row, metricWords(metric, o[metric]));
+      var src = [];
+      for (var k = 0; k < o.from.length; k++) {
+        if (o.from[k].kind === metric) src.push(fromWord(o.from[k].what) + (o.from[k].n !== o[metric] ? ' ' + fmtNum(o.from[k].n) : ''));
+      }
+      el('span', 'aw-drow-from aw-cut', row, src.join(STRINGS.sep));
+    }
+    if (!any) el('div', 'aw-pnote', list, STRINGS.daysNone[metric]);
+    el('div', 'aw-pnote aw-dnote', wrap, STRINGS.daysUtc);
+    if (!dayBars(chart, cells)) chart.parentNode.removeChild(chart);
   }
 
   /* ---------- Earned vs spent ---------- */
@@ -2707,7 +2858,7 @@
   /* ---------- panels: which view, focus, keys ---------- */
 
   function pstate(id) {
-    if (!S.panel[id]) S.panel[id] = { view: id === 'awws' ? 'launcher' : id.replace('awws-', ''), filter: 'all', from: '' };
+    if (!S.panel[id]) S.panel[id] = { view: id === 'awws' ? 'launcher' : id.replace('awws-', ''), filter: 'all', from: '', metric: 'visits' };
     return S.panel[id];
   }
 
@@ -2736,6 +2887,11 @@
     else if (view === 'agenda') { ctx.setSub(subText(ctx, view, true, true)); agendaPanel(root, ctx, opts); }
     else if (view === 'todo') { ctx.setSub(subText(ctx, view, false, true)); todoPanel(root, ctx, opts); }
     else if (view === 'reach') { ctx.setSub(subText(ctx, view, false, true)); reachPanel(root, ctx, opts); }
+    else if (view === 'days') {
+      var stl = staleText(false, true);
+      ctx.setSub(STRINGS.dayByDay + (stl ? STRINGS.sep + stl : ''));
+      daysPanel(root, ctx, opts, ps.metric);
+    }
     else if (view === 'money') { ctx.setSub(showMoney() ? subText(ctx, view, false, true) : ''); moneyPanel(root, ctx, opts); }
     else if (view === 'dash') {
       ctx.setSub(subText(ctx, view, true, true));
@@ -2757,6 +2913,16 @@
         var ps = pstate(ctx.id);
         var key = (target && target.getAttribute('data-key')) || '';
         if (key === 'sync' && ctx.id === 'awws') { askSync(ctx); return; }
+        // Reach: a figure opens it day by day; the tabs there switch figure.
+        var rm = /^(?:r|m)-(visits|clicks|scans)$/.exec(key);
+        if (rm && (ps.view === 'reach' || ps.view === 'days')) {
+          var rd = reachData();
+          if (!rd || !rd.tl) return;
+          ps.view = 'days';
+          ps.metric = rm[1];
+          ctx.redrawPanel();
+          return;
+        }
         var m = /^(?:go|q)-(visits|agenda|todo|reach)$/.exec(key);
         if (m && ctx.id === 'awws') {
           ps.view = m[1];
@@ -2766,6 +2932,11 @@
       },
       onBack: function (ctx) {
         var ps = pstate(ctx.id);
+        if (ps.view === 'days') {
+          ps.view = 'reach';
+          ctx.redrawPanel();
+          return true;
+        }
         if (ctx.id === 'awws' && ps.view !== 'launcher') {
           ps.view = 'launcher';
           ctx.redrawPanel();
@@ -2787,7 +2958,8 @@
       onMode: function (mode, ctx) { ctx.redrawPanel(); },
       onClose: function (ctx) {
         var ps = pstate(ctx.id);
-        ps.view = ctx.id === 'awws' ? 'launcher' : ps.view;
+        ps.view = ctx.id === 'awws' ? 'launcher' : ctx.id.replace('awws-', '');
+        ps.metric = 'visits';
         ps.filter = 'all';
         ps.from = '';
       },

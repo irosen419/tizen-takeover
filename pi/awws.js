@@ -24,6 +24,7 @@ const OWNERS = ['ian', 'claude', 'both'];
 const TODO_SECTIONS = ['now', 'next', 'later'];
 const SCHOOL_STATES = ['waiting-ian', 'waiting-them', 'booked', 'visited'];
 const REACH_FIGURES = ['visits', 'buyClicks', 'subscribers', 'scans'];
+const TIMELINE_DAYS = 120; // reach.timeline.days (pi/reach.js WINDOW_DAYS)
 const ID_RE = /^[A-Za-z0-9_-]{1,40}$/;
 const TIME_RE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d{1,9})?Z$/;
 const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -407,6 +408,36 @@ const CHECK = {
         count: wholeOf(e, 'count', where, true)
       }));
     }
+    // Day by day (pi/reach.js): only days with a count, oldest first.
+    const tl = objectOf(s, 'timeline', '', false);
+    if (tl !== undefined) {
+      const start = dateOf(tl, 'start', '', true, 'timeline.start');
+      const end = dateOf(tl, 'end', '', true, 'timeline.end');
+      if (start > end) throw wrong('"timeline.start" must not be after "timeline.end"');
+      out.timeline = {
+        start: start,
+        end: end,
+        days: eachEntry(listOf(tl, 'days', TIMELINE_DAYS, '', true, 'timeline.days'), 'timeline day', (e, where) => {
+          const day = dateOf(e, 'day', where, true);
+          if (day < start || day > end) throw wrong('"day" must be between "timeline.start" and "timeline.end"', where);
+          const d = {
+            day: day,
+            visits: wholeOf(e, 'visits', where, true),
+            buyClicks: wholeOf(e, 'buyClicks', where, true),
+            scans: wholeOf(e, 'scans', where, true)
+          };
+          const from = listOf(e, 'from', 8, where);
+          if (from !== undefined) {
+            d.from = eachEntry(from, 'source', (f, w) => ({
+              kind: choiceOf(f, 'kind', ['visits', 'buyClicks', 'scans'], where + ', ' + w),
+              what: textOf(f, 'what', 40, where + ', ' + w, true),
+              n: wholeOf(f, 'n', where + ', ' + w, true)
+            }));
+          }
+          return d;
+        })
+      };
+    }
     // Traffic figures come later than the hand-counted subscribers, so any
     // one of them will do, but a reach section with none says nothing.
     if (!REACH_FIGURES.some((k) => has(out, k))) {
@@ -580,6 +611,7 @@ function sectionCounts(name, s) {
   if (s.subscribers !== undefined) c.subscribers = s.subscribers;
   if (s.subscribersAsOf !== undefined) c.subscribersAsOf = s.subscribersAsOf;
   c.scans = (s.scans || []).length;
+  if (s.timeline) c.timelineDays = s.timeline.days.length;
   return c;
 }
 
@@ -615,7 +647,8 @@ function sectionLine(name, s) {
   if (c.subscribers !== undefined) {
     parts.push(plural(c.subscribers, 'subscriber') + (c.subscribersAsOf ? ' at last check ' + c.subscribersAsOf.slice(0, 10) : ''));
   }
-  if (c.scans) parts.push(plural(c.scans, 'school') + ' with flier scans');
+  if (c.scans) parts.push(plural(c.scans, 'flier or code') + ' with scans');
+  if (c.timelineDays !== undefined) parts.push(plural(c.timelineDays, 'day') + ' with counts, day by day');
   return parts.join('; ');
 }
 

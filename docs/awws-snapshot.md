@@ -136,7 +136,11 @@ Stored like any other section. Ian said yes to money figures on the living room 
 
 ### `reach`
 
-Newsletter subscribers are counted by hand for now, and the site traffic figures come later, so every field here is optional. The section must hold at least one of `visits`, `buyClicks`, `subscribers` and `scans`; a reach section with none of them is refused and the Pi says which fields it may hold.
+Since 2026-12-03 the Pi builds this section itself (`pi/reach.js`): every 30 minutes, and on Sync now, it reads the site's own counts from the Cloudflare D1 database `awws` with a read-only token (`AWWS_D1_TOKEN` in `pi/.env`) and stores the section like `awws.set` would, keeping the board's `sentAt` and the hand-counted subscribers it already holds. The TV hears about it only when a number changed. `./hub awws reach` (mailbox `awws.reach`) reads it now. No Claude routine sends reach any more. Without the token the Pi logs `AWWS reach: off (no AWWS_D1_TOKEN in .env)` once and keeps whatever reach it has.
+
+What the site counts: a landing with its referrer (`direct` when there is none), a buy click by book, and a visit that carried a flier or book QR code (`?src=`). Codes starting with `test` are left out. Days are the site's: UTC dates, so a late evening in Chicago counts as the next day.
+
+Newsletter subscribers are still counted by hand; to change them send a reach section with only `subscribers` and `subscribersAsOf`, and the next read keeps them. Every field here is optional. The section must hold at least one of `visits`, `buyClicks`, `subscribers` and `scans`; a reach section with none of them is refused and the Pi says which fields it may hold.
 
 | Field | Type | Notes |
 |---|---|---|
@@ -144,7 +148,10 @@ Newsletter subscribers are counted by hand for now, and the site traffic figures
 | `buyClicks` | object | optional, same shape as `visits` |
 | `subscribers` | whole number | optional: newsletter subscribers |
 | `subscribersAsOf` | date or time | optional: when the subscribers were last counted by hand, `2026-11-16` or `2026-11-16T15:10:00Z`. Left out, the TV uses the section's `asOf` |
-| `scans` | list, at most 10 | optional: `{ "school": "...", "count": 14 }`; `school` is text, 40 |
+| `scans` | list, at most 10 | optional: `{ "school": "...", "count": 14 }`; `school` is text, 40: the flier or code ("Maple Grove flier", "Otter QR") |
+| `timeline` | object | optional: day by day. `{ "start": "2026-11-03", "end": "2026-12-02", "days": [ ... ] }`; `start` and `end` are dates, `start` not after `end` |
+| `timeline.days` | list, at most 120 | required: only days with a count, oldest first: `{ "day": "2026-12-01", "visits": 1, "buyClicks": 0, "scans": 0, "from": [ ... ] }`; `day` between `start` and `end`, the three counts whole numbers. Every other day from `start` to `end` counts 0 |
+| `timeline.days[].from` | list, at most 8 | optional: where that day's counts came from, most first: `{ "kind": "visits", "what": "Google", "n": 3 }`; `kind` is `visits`, `buyClicks` or `scans`, `what` is text, 40 (`direct` and `other` are words the TV says in its language) |
 
 ## What the Pi keeps
 
@@ -185,7 +192,7 @@ From the cloud, through the Claude mailbox (`pi/CLAUDE.md`): `awws.set {"snapsho
 - `awws` (Glance): counts from `todos`, the first Now items for Ian, and one-line figures from `handoffs`, `outreach`, `pipeline` and `khaya` when they are there.
 - `awws-todo`: the board, by section and owner, with overdue items in amber (`dueISO` before today) and open items per workstream.
 - `awws-agenda`: items with a `dueISO` join the calendar events on their day.
-- `awws-reach`: site visits this week as the big figure, with the change from last week and a line of the last 14 days, then buy clicks, flier scans by school and subscribers with the day they were last counted. With only `subscribers` (as today) it leads with them: "2 subscribers, at last check Nov 16". Every size works with subscribers alone, traffic alone, or both. The Glance's launcher opens it too. It is on no layout yet; place it with the Layout Studio or `./hub layout set`.
+- `awws-reach`: site visits this week as the big figure, with the change from last week and a line of the last 14 days, then buy clicks, flier and QR scans by code and subscribers with the day they were last counted. With a `timeline`, each figure in its panel says "See day by day ›": OK opens Day by day, one bar per day (up to six weeks back, never before the first day with a count), then every day with a count, newest first, with where it came from. Tabs switch between site visits, buy clicks and scans; Back returns to the panel. With only `subscribers` (as today) it leads with them: "2 subscribers, at last check Nov 16". Every size works with subscribers alone, traffic alone, or both. The Glance's launcher opens it too. It is on no layout yet; place it with the Layout Studio or `./hub layout set`.
 - `money`: the Glance's money line and the Earned vs spent tile (`awws-money`), while `showMoney` is `true` (above).
 - `awws-outreach` and `awws-pipeline` are placeholders for now. Their sections are already checked and stored, so the tiles can be built without touching the Pi again.
 

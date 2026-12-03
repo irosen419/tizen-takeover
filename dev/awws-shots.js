@@ -7,7 +7,7 @@
  * 16 November 2026, 10:40 AM in Chicago. Writes docs/screenshots/awws-*.jpg:
  * the two AWWS layouts, the Main layout, a size sheet for each tile size,
  * the placeholders, Reach at every size (two sheets with all its figures,
- * one with the hand-counted subscribers alone), the panels and full
+ * one with the hand-counted subscribers alone), Reach day by day, the panels and full
  * screens, and the states. Every shot
  * is taken in English and again with the Spanish words (-es), which are
  * longer and carry accents.
@@ -215,6 +215,20 @@ async function panels() {
     const page = await env.newPage({ layout: REACH_DESK, spanish: es, scale: SCALE });
     await H.openPanel(page, 'awws-reach');
     await shot(page, full);
+    await H.fullScreen(page);
+    await shot(page, nm('-full'));
+    await done(page, full);
+  });
+  // Reach, day by day: visits in the panel, then scans at full screen.
+  await both('panel-reach-days', async (full, es, nm) => {
+    const page = await env.newPage({ layout: REACH_DESK, spanish: es, scale: SCALE });
+    await H.openPanel(page, 'awws-reach');
+    await H.key(page, 'Enter');
+    await H.idle(page);
+    await shot(page, full);
+    await H.key(page, 'ArrowRight', 2);
+    await H.key(page, 'Enter');
+    await H.idle(page);
     await H.fullScreen(page);
     await shot(page, nm('-full'));
     await done(page, full);
