@@ -65,6 +65,8 @@
     chkLineShort: '{from} → {to}',
     chkTitle: 'Checking by month',
     chkFirst: 'First month saved. The change shows after {date}.',
+    chkWait: 'This month waits until every card is paid.',
+    chkPart: '{paid} of {of} paid',
     states: {
       off: { head: 'Needs the Pi',
         line: 'Net worth comes from the hub server on the Raspberry Pi. Live updates are off on this TV: set live.server in config.js to the Pi’s address.',
@@ -592,12 +594,15 @@
       var r = c.months[i];
       var row = el('div', 'nw-pchk-row nw-psec f', box);
       row.setAttribute('data-key', 'chk-' + r.date);
-      el('span', 'nw-pchk-date nw-cut', row, dayText(r.day));
+      var dt = el('span', 'nw-pchk-date nw-cut', row, dayText(r.day));
+      if (r.partial) el('span', 'nw-pchk-tag', dt, fill(STRINGS.chkPart, r.partial));
       el('span', 'nw-pchk-bal', row, cash(r.balance));
       var t = r.change === null ? '' : toneOf(r.change);
       el('span', 'nw-pchk-chg' + (t ? ' ' + t : ''), row, r.change === null ? '' : signedCash(r.change));
     }
-    if (!c.latest) {
+    if (c.waiting) {
+      el('div', 'nw-pnote', box, STRINGS.chkWait);
+    } else if (!c.latest) {
       var x = CHK();
       if (x) el('div', 'nw-pnote', box, fill(STRINGS.chkFirst, { date: dayText(x.nextDay(Math.max(c.months[0].day + 1, todayNum()))) }));
     }

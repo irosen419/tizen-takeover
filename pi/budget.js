@@ -73,6 +73,8 @@ const NET_KINDS = ['checking', 'savings', 'investment', 'card', 'loan'];
 const MAX_NET_ROWS = 20;
 // checkingMonths: one checking balance a month, newest first (this one and a year back).
 const MAX_CHECKING_MONTHS = 13;
+// Cards the checking snapshot waits on.
+const MAX_CARDS = 8;
 // trends (the Spending widget's Where it goes page): rows per list, weekdays.
 const MAX_TREND_ROWS = 8;
 const WEEKDAYS = 7;
@@ -460,9 +462,41 @@ const CHECK = {
       if (last !== null && d.date >= last) throw wrong('"date" must come before the one above it (newest first, each date once)', where);
       last = d.date;
       d.balance = amountOf(e, 'balance', where, true, { max: MAX_INVEST, signed: true });
+      // Saved anyway on the cap day before every card was paid (2026-12-03):
+      // how many were paid of how many. Left out means every card was paid.
+      const paid = F.wholeOf(e, 'paid', where, false, { max: MAX_CARDS });
+      const cards = F.wholeOf(e, 'cards', where, false, { min: 1, max: MAX_CARDS });
+      if ((paid === undefined) !== (cards === undefined)) throw wrong('"paid" and "cards" go together', where);
+      if (paid !== undefined) {
+        if (paid > cards) throw wrong('"paid" must not be more than "cards"', where);
+        if (paid < cards) { d.paid = paid; d.cards = cards; }
+      }
       return d;
     });
-    return { months: months };
+    const out = { months: months };
+    // This month's snapshot waits until every card is paid (the owner,
+    // 2026-12-03): from its first check day, the cards not paid yet, and the
+    // day it saves anyway. Only while it is newer than the newest month.
+    const w = F.objectOf(s, 'waiting', '');
+    if (w) {
+      const since = F.dateOf(w, 'since', 'waiting', true);
+      const missing = F.listOf(w, 'missing', MAX_CARDS, 'waiting', true);
+      if (!missing.length) throw wrong('"missing" must have at least 1 card', 'waiting');
+      const names = missing.map((m, i) => {
+        const where = 'waiting.missing[' + i + ']';
+        if (typeof m === 'string' && Array.from(m.trim()).length > 24) throw wrong('"missing" names a card in more than 24 characters', where);
+        return F.textOf({ v: m }, 'v', 24, where, true, 'missing');
+      });
+      if (new Set(names).size !== names.length) throw wrong('"missing" names a card twice', 'waiting');
+      const cap = F.dateOf(w, 'cap', 'waiting');
+      if (cap && cap < since) throw wrong('"cap" must not come before "since"', 'waiting');
+      // Left over from a month already saved: dropped, as the TV would.
+      if (since > months[0].date) {
+        out.waiting = { since: since, missing: names };
+        F.put(out.waiting, 'cap', cap);
+      }
+    }
+    return out;
   },
 
   // The portfolio: the owner approved dollar figures on the TV on 2026-11-19
@@ -697,7 +731,8 @@ function sectionCounts(name, s) {
   }
   if (name === 'checkingMonths') {
     const n = s.months.length;
-    return { months: n, newest: s.months[0].date, oldest: s.months[n - 1].date };
+    return { months: n, partial: s.months.filter((m) => m.paid !== undefined).length, newest: s.months[0].date, oldest: s.months[n - 1].date,
+      waiting: s.waiting ? s.waiting.missing.length : 0, waitingSince: s.waiting ? s.waiting.since : null };
   }
   if (name === 'networth') {
     const c = { accounts: s.accounts.length };
@@ -757,7 +792,9 @@ function sectionLine(name, s) {
       (c.weekdays ? c.weekdays + ' of 7 weekdays' : 'no weekdays') + ' in ' + c.month;
   }
   if (name === 'checkingMonths') {
-    return plural(c.months, 'month') + (c.months > 1 ? ', ' + c.oldest + ' to ' + c.newest : ', ' + c.newest);
+    return plural(c.months, 'month') + (c.partial ? ' (' + c.partial + ' saved before every card was paid)' : '') +
+      (c.months > 1 ? ', ' + c.oldest + ' to ' + c.newest : ', ' + c.newest) +
+      (c.waiting ? ', waiting since ' + c.waitingSince + ' on ' + plural(c.waiting, 'card') : '');
   }
   if (name === 'networth') {
     const parts = NET_KINDS.filter((k) => c[k]).map((k) => c[k] + ' ' + k);

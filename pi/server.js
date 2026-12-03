@@ -220,7 +220,7 @@ const prefs = require('./prefs');
 const screenreport = require('./screenreport');
 const moodsLib = require('./moods/controller');
 
-const SERVER_VERSION = '0.63.0';
+const SERVER_VERSION = '0.64.0';
 const PROTOCOL = 1;
 
 const DEFAULT_PORT = 8097;

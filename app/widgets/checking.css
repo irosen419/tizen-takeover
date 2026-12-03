@@ -58,6 +58,25 @@
   color: var(--text-2);
 }
 
+/* While this month waits on card payments: a hollow ring, then the cards. */
+.ck-wait {
+  flex: 0 0 auto;
+  margin-top: 0.35rem;
+  font-size: 1rem;
+  line-height: 1.4;
+  color: var(--text-2);
+}
+.ck-wait:before {
+  content: '';
+  display: inline-block;
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-right: 0.45rem;
+  vertical-align: 0.08rem;
+  border: 0.12rem solid var(--ck-bar);
+  border-radius: 50%;
+}
+
 /* The bars: a plot that takes the room left, labels under it. */
 .ck-chart {
   position: relative;
@@ -200,6 +219,20 @@
 .ck-prow-date { flex: 1 1 auto; min-width: 0; color: var(--text-2); }
 .ck-prow-bal, .ck-prow-chg { flex: 0 0 auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .ck-prow-bal { margin-left: 0.8rem; color: var(--text); }
+/* "3 of 4 paid": a month saved before every card was paid. */
+.ck-prow-tag {
+  display: inline-block;
+  margin-left: 0.5rem;
+  padding: 0 0.45rem;
+  border: 0.08rem solid var(--ck-hair);
+  border-radius: 0.4rem;
+  font-size: 1rem;
+  line-height: 1.4;
+  color: var(--text-2);
+  vertical-align: 0.05rem;
+}
+/* While this month waits on card payments. */
+.ck-pwait { font-size: 1.1rem; line-height: 1.45; color: var(--text); word-wrap: break-word; }
 .ck-prow-chg { width: 7rem; margin-left: 0.8rem; text-align: right; font-weight: 600; }
 .ck-pnote {
   margin: 0.7rem 0.9rem 0;

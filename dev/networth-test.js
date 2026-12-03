@@ -325,8 +325,25 @@ async function main() {
         await H.openPanel(page, 'networth');
         const p = await text(page, '#panel .panel-body');
         assert(/Jan 5\s*\$1,362\s*\+\$212/.test(p) && /Dec 3\s*\$1,150/.test(p), 'panel: ' + p);
+        assert(!/of \d paid/.test(p), 'a full month tagged: ' + p);
         noErrors(page);
       } finally { await page.ctx.close(); }
+      // Saved before every card was paid: tagged. One month waiting: no "after" date.
+      await env.setBudget(snap((n, s) => { s.checkingMonths.months[0].paid = 3; s.checkingMonths.months[0].cards = 4; }));
+      page = await open(env, { w: 4, h: 3 });
+      try {
+        await H.openPanel(page, 'networth');
+        const p = (await text(page, '#panel .panel-body')).replace(/\s+/g, ' ');
+        assert(/Jan 5\s*3 of 4 paid\s*\$1,362/.test(p), 'partial: ' + p);
+      } finally { await page.ctx.close(); }
+      await env.setBudget(snap((n, s) => { s.checkingMonths.months.shift(); s.checkingMonths.waiting = { since: '2027-01-05', missing: ['Prime Visa'] }; }));
+      page = await open(env, { w: 4, h: 3 });
+      try {
+        await H.openPanel(page, 'networth');
+        const p = (await text(page, '#panel .panel-body')).replace(/\s+/g, ' ');
+        assert(/waits until every card is paid/.test(p) && !/after Jan 5/.test(p), 'waiting: ' + p);
+        noErrors(page);
+      } finally { await page.ctx.close(); await env.setBudget(snap()); }
     });
 
     await check('old data (3 hours) dims and says "as of"', async () => {

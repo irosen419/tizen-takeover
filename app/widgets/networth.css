@@ -322,6 +322,17 @@
 }
 .nw-pchk-date { flex: 1 1 auto; min-width: 0; color: var(--text-2); }
 .nw-pchk-bal, .nw-pchk-chg { flex: 0 0 auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.nw-pchk-tag {
+  display: inline-block;
+  margin-left: 0.5rem;
+  padding: 0 0.45rem;
+  border: 0.08rem solid var(--text-3);
+  border-radius: 0.4rem;
+  font-size: 1rem;
+  line-height: 1.4;
+  color: var(--text-2);
+  vertical-align: 0.05rem;
+}
 .nw-pchk-bal { color: var(--text); margin-left: 0.6rem; }
 .nw-pchk-chg { width: 6.5rem; text-align: right; font-weight: 600; margin-left: 0.6rem; }
 

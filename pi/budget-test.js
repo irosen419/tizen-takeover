@@ -699,6 +699,27 @@ async function main() {
     assert.deepStrictEqual(one('checkingMonths', neg).clean.months, [{ date: '2027-01-05', balance: -20.56 }]);
   });
 
+  await check('checkingMonths: a month saved before every card was paid, and a month still waiting', () => {
+    const err = (v) => one('checkingMonths', v).error;
+    const part = { months: [{ date: '2027-01-05', balance: 5, paid: 3, cards: 4 }, { date: '2026-12-03', balance: 4, paid: 4, cards: 4 }],
+      waiting: { since: '2027-02-02', missing: [' Prime Visa ', 'Freedom'], cap: '2027-02-10' } };
+    const c = one('checkingMonths', part).clean;
+    assert.deepStrictEqual(c.months, [{ date: '2027-01-05', balance: 5, paid: 3, cards: 4 }, { date: '2026-12-03', balance: 4 }]);
+    assert.deepStrictEqual(c.waiting, { since: '2027-02-02', missing: ['Prime Visa', 'Freedom'], cap: '2027-02-10' });
+    assert.deepStrictEqual(one('checkingMonths', { months: CHK.months, waiting: { since: '2027-02-02', missing: ['Reserve'] } }).clean.waiting,
+      { since: '2027-02-02', missing: ['Reserve'] });
+    assert.ok(/go together/.test(err({ months: [{ date: '2027-01-05', balance: 5, paid: 3 }] })));
+    assert.ok(/not be more/.test(err({ months: [{ date: '2027-01-05', balance: 5, paid: 5, cards: 4 }] })));
+    assert.ok(/whole number/.test(err({ months: [{ date: '2027-01-05', balance: 5, paid: 1.5, cards: 4 }] })));
+    const stale = one('checkingMonths', { months: CHK.months, waiting: { since: '2027-01-05', missing: ['A'] } });
+    assert.ok(!stale.error && stale.clean.waiting === undefined && stale.clean.months.length === 2, 'a stale waiting is dropped');
+    assert.ok(/more than 24/.test(err({ months: CHK.months, waiting: { since: '2027-02-02', missing: ['A card with a very long name'] } })));
+    assert.ok(/twice/.test(err({ months: CHK.months, waiting: { since: '2027-02-02', missing: ['Prime Visa', 'Prime Visa'] } })));
+    assert.ok(/at least 1 card/.test(err({ months: CHK.months, waiting: { since: '2027-02-02', missing: [] } })));
+    assert.ok(/"cap" must not/.test(err({ months: CHK.months, waiting: { since: '2027-02-02', missing: ['A'], cap: '2027-02-01' } })));
+    assert.ok(/link/.test(err({ months: CHK.months, waiting: { since: '2027-02-02', missing: ['https://x.example'] } })));
+  });
+
   await check('checkingMonths: order, dates, limits', () => {
     const err = (v) => one('checkingMonths', v).error;
     assert.ok(/newest first/.test(err({ months: CHK.months.slice().reverse() })));
@@ -717,6 +738,11 @@ async function main() {
     const data = budget.merge(null, budget.normalizeSnapshot(snap({ checkingMonths: CHK }), NOW), NOW).data;
     const lines = budget.summaryLines(data);
     assert.strictEqual(lines[1], '  checkingMonths  2 months, 2026-12-03 to 2027-01-05, as of 2026-11-16 15:10 UTC');
+    const w = { months: [Object.assign({ paid: 3, cards: 4 }, CHK.months[0]), CHK.months[1]], waiting: { since: '2027-02-02', missing: ['Prime Visa'] } };
+    const d2 = budget.merge(null, budget.normalizeSnapshot(snap({ checkingMonths: w }), NOW), NOW).data;
+    const l2 = budget.summaryLines(d2)[1];
+    assert.strictEqual(l2, '  checkingMonths  2 months (1 saved before every card was paid), 2026-12-03 to 2027-01-05, waiting since 2027-02-02 on 1 card, as of 2026-11-16 15:10 UTC');
+    assert.ok(JSON.stringify(budget.summaryData(d2)).indexOf('Prime') < 0, 'names a card');
     const all = JSON.stringify(lines) + JSON.stringify(budget.summaryData(data));
     ['1362', '1150'].forEach((w) => assert.ok(all.indexOf(w) < 0, 'shows ' + w));
   });
