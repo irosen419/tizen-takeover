@@ -17,7 +17,8 @@
  * by category and by merchant against the usual, and an average per weekday
  * (blurred in guest mode too), and a fourth on 2026-11-29: the networth
  * section, checking, savings, investments, what the cards and any loan owe,
- * the net and each account by name (hidden in guest mode).
+ * the net and each account by name (hidden in guest mode), and a fifth on
+ * 2026-12-03: checkingMonths, one checking balance a month (hidden in guest mode).
  * The budget app talks to the server on the Pi itself, so none of it goes
  * through the cloud.
  *
@@ -41,7 +42,7 @@ const MAX_BYTES = 48 * 1024; // 49,152 bytes of JSON
 const MAX_FUTURE_MS = 10 * 60 * 1000;
 const MAX_AMOUNT = 1000000;
 const MAX_DAYS = 366;
-const SECTIONS = ['room', 'cardDay', 'goals', 'alerts', 'lab', 'merchants', 'pace', 'runway', 'investments', 'trends', 'planned', 'networth'];
+const SECTIONS = ['room', 'cardDay', 'goals', 'alerts', 'lab', 'merchants', 'pace', 'runway', 'investments', 'trends', 'planned', 'networth', 'checkingMonths'];
 const GOAL_STATES = ['clean', 'on-pace', 'over', 'under'];
 // Budget lab: where spare money on card day goes, and the runway's steps.
 const SPLIT_KEYS = ['savings', 'awws', 'buffer', 'extra'];
@@ -70,6 +71,8 @@ const MAX_INVEST_HISTORY = 92;
 // networth: balances by kind; rows per kind (the budget app folds the rest).
 const NET_KINDS = ['checking', 'savings', 'investment', 'card', 'loan'];
 const MAX_NET_ROWS = 20;
+// checkingMonths: one checking balance a month, newest first (this one and a year back).
+const MAX_CHECKING_MONTHS = 13;
 // trends (the Spending widget's Where it goes page): rows per list, weekdays.
 const MAX_TREND_ROWS = 8;
 const WEEKDAYS = 7;
@@ -444,6 +447,24 @@ const CHECK = {
     return out;
   },
 
+  // Checking by month: one checking balance a month, taken after the card
+  // payments post (the budget app's checking_months.py). The owner asked for
+  // it on the TV on 2026-12-03 (guest mode hides the figures there). Newest
+  // first, each date once; the TV works the change between them.
+  checkingMonths: (s) => {
+    const rows = F.listOf(s, 'months', MAX_CHECKING_MONTHS, '', true);
+    if (!rows.length) throw wrong('"months" must have at least 1 entry');
+    let last = null;
+    const months = F.eachEntry(rows, 'month', (e, where) => {
+      const d = { date: F.dateOf(e, 'date', where, true) };
+      if (last !== null && d.date >= last) throw wrong('"date" must come before the one above it (newest first, each date once)', where);
+      last = d.date;
+      d.balance = amountOf(e, 'balance', where, true, { max: MAX_INVEST, signed: true });
+      return d;
+    });
+    return { months: months };
+  },
+
   // The portfolio: the owner approved dollar figures on the TV on 2026-11-19
   // (guest mode hides them there). Totals, accounts and top holdings, plus one
   // total per date so the TV can draw a trend. No quantities, no account
@@ -674,6 +695,10 @@ function sectionCounts(name, s) {
     return { month: s.month, categories: (s.categories || []).length, merchants: (s.merchants || []).length,
       weekdays: (s.weekdays || []).filter((v) => v !== null).length };
   }
+  if (name === 'checkingMonths') {
+    const n = s.months.length;
+    return { months: n, newest: s.months[0].date, oldest: s.months[n - 1].date };
+  }
   if (name === 'networth') {
     const c = { accounts: s.accounts.length };
     NET_KINDS.forEach((k) => { c[k] = s.accounts.filter((a) => a.kind === k).length; });
@@ -730,6 +755,9 @@ function sectionLine(name, s) {
   if (name === 'trends') {
     return plural(c.categories, 'category', 'categories') + ', ' + plural(c.merchants, 'merchant') + ', ' +
       (c.weekdays ? c.weekdays + ' of 7 weekdays' : 'no weekdays') + ' in ' + c.month;
+  }
+  if (name === 'checkingMonths') {
+    return plural(c.months, 'month') + (c.months > 1 ? ', ' + c.oldest + ' to ' + c.newest : ', ' + c.newest);
   }
   if (name === 'networth') {
     const parts = NET_KINDS.filter((k) => c[k]).map((k) => c[k] + ' ' + k);

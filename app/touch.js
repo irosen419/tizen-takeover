@@ -46,7 +46,7 @@
     'budget-goals': ['budget.titles.goals', 'Goals'], 'budget-lab': ['budgetLab.titles.lab', 'Budget lab'],
     soundctl: ['soundctl.title', 'Sound control'],
     sunpath: ['sunpath.title', 'Plant sun'], plantwall: ['plantwall.title', 'Plant wall lights'], moods: ['moods.title', 'Moods'], list: ['pantry.listTitle', 'List'], architecture: ['touch.name.architecture', 'Architecture'],
-    investments: ['investments.title', 'Investments'], networth: ['networth.title', 'Net worth'], spending: ['spending.title', 'Spending'], shows: ['shows.title', 'Schedule'],
+    investments: ['investments.title', 'Investments'], networth: ['networth.title', 'Net worth'], checking: ['checking.title', 'Checking by month'], spending: ['spending.title', 'Spending'], shows: ['shows.title', 'Schedule'],
     photos: ['photos.title', 'Photo album']
   };
 

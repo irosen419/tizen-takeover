@@ -690,6 +690,37 @@ async function main() {
     ['Checking', 'Sapphire', 'Roth', '39095', '1400', '8000', '425'].forEach((w) => assert.ok(all.indexOf(w) < 0, 'shows ' + w));
   });
 
+  const CHK = { months: [{ date: '2027-01-05', balance: 1362.40 }, { date: '2026-12-03', balance: 1150.40 }] };
+
+  await check('checkingMonths: the clean copy, signed figures, newest first, unknown fields dropped', () => {
+    const c = Object.assign({}, one('checkingMonths', CHK).clean); delete c.asOf;
+    assert.deepStrictEqual(c, CHK);
+    const neg = { months: [{ date: '2027-01-05', balance: -20.555, how: 'auto' }] };
+    assert.deepStrictEqual(one('checkingMonths', neg).clean.months, [{ date: '2027-01-05', balance: -20.56 }]);
+  });
+
+  await check('checkingMonths: order, dates, limits', () => {
+    const err = (v) => one('checkingMonths', v).error;
+    assert.ok(/newest first/.test(err({ months: CHK.months.slice().reverse() })));
+    assert.ok(/newest first/.test(err({ months: [CHK.months[0], CHK.months[0]] })));
+    assert.ok(/at least 1/.test(err({ months: [] })));
+    assert.ok(/"months" is missing/.test(err({})));
+    assert.ok(err({ months: [{ date: '2027-13-05', balance: 1 }] }));
+    assert.ok(/"balance" is missing/.test(err({ months: [{ date: '2027-01-05' }] })));
+    assert.ok(/from -10,000,000/.test(err({ months: [{ date: '2027-01-05', balance: 10000001 }] })));
+    const many = []; for (let i = 0; i < 14; i++) many.push({ date: (2030 - i) + '-01-02', balance: 1 });
+    assert.ok(err({ months: many }));
+    assert.strictEqual(one('checkingMonths', { months: many.slice(0, 13) }).clean.months.length, 13);
+  });
+
+  await check('./hub budget show for checkingMonths: counts and dates only, never an amount', () => {
+    const data = budget.merge(null, budget.normalizeSnapshot(snap({ checkingMonths: CHK }), NOW), NOW).data;
+    const lines = budget.summaryLines(data);
+    assert.strictEqual(lines[1], '  checkingMonths  2 months, 2026-12-03 to 2027-01-05, as of 2026-11-16 15:10 UTC');
+    const all = JSON.stringify(lines) + JSON.stringify(budget.summaryData(data));
+    ['1362', '1150'].forEach((w) => assert.ok(all.indexOf(w) < 0, 'shows ' + w));
+  });
+
   await check('./hub budget show for investments: counts and dates only, never a name or an amount', () => {
     const n = budget.normalizeSnapshot(snap({ investments: INVEST }), NOW);
     const data = budget.merge(null, n, NOW).data;

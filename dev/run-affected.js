@@ -74,6 +74,7 @@ const RULES = [
   [/^app\/widgets\/wotd\.(js|css)$|^app\/wotd-data\.js$/, ['dev/wotd-test.js']],
   [/^app\/widgets\/investments\.(js|css)$/, ['dev/investments-test.js']],
   [/^app\/widgets\/networth\.(js|css)$/, ['dev/networth-test.js']],
+  [/^app\/checking-math\.js$|^app\/widgets\/checking\.(js|css)$/, ['dev/checking-test.js', 'dev/networth-test.js']],
   [/^app\/spending-math\.js$/, ['dev/spending-math-test.js', 'dev/spending-test.js']],
   [/^app\/widgets\/spending\.(js|css)$/, ['dev/spending-test.js']],
   [/^studio\//, ['dev/studio-sync-test.js', 'dev/architecture-test.js']],

@@ -1308,11 +1308,13 @@ async function main() {
         assert(Object.keys(cells).length === 72, 'gaps: ' + Object.keys(cells).length + ' of 72 cells');
         if (id === 'awws-money') assert(preset.layout.some((t) => t.widget === 'entertainment'), 'no Entertainment on it');
         if (id === 'budget') {
-          // Ian's call: Spending's trend on top (8 x 3), Card day and Goals (4 x 3 each) below.
+          // Ian's call: Spending's trend and Checking by month on top (4 x 3 each), Card day and Goals (4 x 3 each) below.
           const goals = preset.layout.filter((t) => t.widget === 'budget-goals')[0];
           assert(goals && goals.w === 4 && goals.h === 3, 'budget-goals: ' + JSON.stringify(goals));
           const sp = preset.layout.filter((t) => t.widget === 'spending')[0];
-          assert(sp && sp.x === 4 && sp.y === 0 && sp.w === 8 && sp.h === 3, 'spending: ' + JSON.stringify(sp));
+          assert(sp && sp.x === 4 && sp.y === 0 && sp.w === 4 && sp.h === 3, 'spending: ' + JSON.stringify(sp));
+          const chk = preset.layout.filter((t) => t.widget === 'checking')[0];
+          assert(chk && chk.x === 8 && chk.y === 0 && chk.w === 4 && chk.h === 3, 'checking: ' + JSON.stringify(chk));
         }
         for (const es of [false, true]) {
           const page = await env.newPage({ layout: preset.layout, spanish: es, storage: { 'homeHub.budget.seen.v1': '["a-1042"]' } });

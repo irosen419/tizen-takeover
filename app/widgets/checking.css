@@ -1,0 +1,216 @@
+/* Checking by month tile and panel (app/widgets/checking.js). Every class
+   starts with ck-.
+
+   Same rules as networth.css: no grid, no flex gap, only opacity and
+   transform ever animate (nothing here does). Every line that can be cut has
+   a line-height of 1.25 or more. Nothing under 0.85rem on a tile or 1rem in
+   a panel. The bars are placed absolutely (left and width in %), so old
+   flexbox never has to size them. */
+
+.ck-tile,
+.ck-panel {
+  --ck-up: var(--ok-passive, #5ac576);
+  --ck-down: #ff8a80;
+  --ck-bar: #7cc4ff;
+  --ck-hair: rgba(255, 255, 255, 0.12);
+}
+
+.ck-cut {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ck-tile .is-up, .ck-panel .is-up { color: var(--ck-up); }
+.ck-tile .is-down, .ck-panel .is-down { color: var(--ck-down); }
+
+/* ---------- tile ---------- */
+
+.ck-tile {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding-top: 0.35rem;
+}
+.ck-tile.is-stale,
+.ck-pwrap.is-stale { opacity: 0.55; }
+
+.ck-hero { flex: 0 0 auto; min-width: 0; }
+.ck-hero-num {
+  max-width: 100%;
+  font-size: 3.2rem;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+}
+.ck-hero-cap {
+  margin-top: 0.05rem;
+  font-size: 1.05rem;
+  line-height: 1.35;
+  color: var(--text-2);
+}
+
+/* The bars: a plot that takes the room left, labels under it. */
+.ck-chart {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 5rem;
+  margin-top: 0.7rem;
+  padding-bottom: 1.6rem;
+}
+.ck-plot {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 1.7rem;
+  bottom: 1.6rem;
+  border-bottom: 0.08rem solid var(--ck-hair);
+}
+.ck-col { position: absolute; top: 0; bottom: 0; }
+.ck-bar {
+  position: absolute;
+  left: 18%;
+  right: 18%;
+  bottom: 0;
+  border-radius: 0.3rem 0.3rem 0 0;
+  background: var(--ck-bar);
+  opacity: 0.35;
+}
+.ck-col.is-last .ck-bar { opacity: 1; }
+.ck-bar.is-below { background: var(--ck-down); }
+.ck-bar-val {
+  position: absolute;
+  left: -60%;
+  right: -60%;
+  margin-bottom: 0.2rem;
+  text-align: center;
+  font-size: 1rem;
+  line-height: 1.3;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+/* The newest bar is the right-most: its figure ends at the tile's edge. */
+.ck-col.is-last .ck-bar-val { left: auto; right: 0; text-align: right; }
+.ck-col-label {
+  position: absolute;
+  bottom: 0;
+  text-align: center;
+  font-size: 0.9rem;
+  line-height: 1.35;
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+}
+.ck-col-label.is-last { color: var(--text); font-weight: 600; }
+
+/* ---------- strip: one line ---------- */
+
+.ck-tile.ck-strip { flex-direction: row; align-items: center; padding-top: 0; }
+.ck-strip-line {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  font-size: 1.05rem;
+  line-height: 1.4;
+}
+.ck-strip-num {
+  flex: 0 0 auto;
+  margin-right: 0.7rem;
+  font-size: 2.2rem;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.ck-strip-rest { flex: 1 1 auto; min-width: 0; color: var(--text-2); }
+.ck-strip-text { flex: 1 1 auto; min-width: 0; font-size: 1.05rem; line-height: 1.4; color: var(--text-2); }
+
+/* ---------- one column ---------- */
+
+.ck-tile.ck-solo { justify-content: center; align-items: center; text-align: center; padding-top: 0; }
+.ck-solo-num {
+  max-width: 100%;
+  font-size: 2.2rem;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+/* ---------- waiting and trouble ---------- */
+
+.ck-msg { position: relative; z-index: 1; padding-top: 0.2rem; }
+.ck-msg-head { font-size: 1.3rem; line-height: 1.3; color: var(--text); word-wrap: break-word; }
+.ck-msg-line {
+  margin-top: 0.4rem;
+  max-width: 92%;
+  font-size: 0.9rem;
+  line-height: 1.4;
+  color: var(--text-2);
+  word-wrap: break-word;
+}
+.ck-mark {
+  position: absolute;
+  right: -0.4rem;
+  bottom: -0.4rem;
+  width: 5rem;
+  height: 5rem;
+  opacity: 0.06;
+  color: #fff;
+}
+.ck-mark svg { display: block; width: 100%; height: 100%; }
+.ck-mark.is-solo { position: static; width: 2rem; height: 2rem; margin: auto; opacity: 0.45; }
+.ck-mark.is-panel { width: 10rem; height: 10rem; right: 0; bottom: 0; }
+
+/* ---------- panel ---------- */
+
+.ck-panel { position: relative; padding: 0.2rem 0 0.8rem; }
+.ck-pwrap { max-width: 44rem; }
+.ck-pmsg { position: relative; z-index: 1; max-width: 34rem; padding-top: 0.6rem; }
+.ck-pmsg-head { font-size: 1.5rem; line-height: 1.35; color: var(--text); word-wrap: break-word; }
+.ck-pmsg-line { margin-top: 0.7rem; font-size: 1rem; line-height: 1.45; color: var(--text-2); word-wrap: break-word; }
+.ck-psec {
+  padding: 0.5rem 0.9rem 0.55rem;
+  margin: 0.1rem 0;
+  border-radius: 0.7rem;
+  border: var(--edge) solid transparent;
+}
+.ck-psec.is-focused { background: var(--card-2); border-color: var(--focus); }
+.ck-ptop { padding-bottom: 0.8rem; }
+.ck-prow {
+  display: flex;
+  align-items: center;
+  font-size: 1.2rem;
+  line-height: 1.4;
+}
+.ck-prow-date { flex: 1 1 auto; min-width: 0; color: var(--text-2); }
+.ck-prow-bal, .ck-prow-chg { flex: 0 0 auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ck-prow-bal { margin-left: 0.8rem; color: var(--text); }
+.ck-prow-chg { width: 7rem; margin-left: 0.8rem; text-align: right; font-weight: 600; }
+.ck-pnote {
+  margin: 0.7rem 0.9rem 0;
+  font-size: 1rem;
+  line-height: 1.45;
+  color: var(--text-2);
+  word-wrap: break-word;
+}
+
+/* Day glass: the night coral and sky wash out on the light tile, so they
+   take deeper shades there. */
+.theme-day.is-glass .tile:not(.is-lifted) .ck-tile { --ck-down: #b3261e; --ck-bar: #2f7fc1; --ck-hair: rgba(0, 0, 0, 0.12); }
+
+.css-end { top: 0; }

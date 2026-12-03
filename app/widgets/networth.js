@@ -17,6 +17,12 @@
  * under it is what you owe, drawn on the same scale, so its length is the
  * share of what you have that is spoken for (left out under 2%).
  *
+ * Checking by month (the snapshot's checkingMonths, app/checking-math.js):
+ * on a tile of 3 rows or more, one line under the kinds, "Checking, Dec 3 →
+ * Jan 5  +$212", the change between the last two monthly checking figures,
+ * green up and coral down, always signed. The panel lists the months. The
+ * owner asked for it on 2026-12-03.
+ *
  * The owner asked for these balances on the TV on 2026-11-29. Guest mode
  * (guest.js) blurs every dollar amount; names and the bars' shapes stay.
  * With no networth section it says "Waiting for the budget app"; data over
@@ -54,6 +60,11 @@
     rowsMore: '+{n} more',
     nothingOwed: 'Nothing owed',
     notePending: 'Cards include pending charges. Checking is what’s available now.',
+    plus: '+',
+    chkLine: 'Checking, {from} → {to}',
+    chkLineShort: '{from} → {to}',
+    chkTitle: 'Checking by month',
+    chkFirst: 'First month saved. The change shows after {date}.',
     states: {
       off: { head: 'Needs the Pi',
         line: 'Net worth comes from the hub server on the Raspberry Pi. Live updates are off on this TV: set live.server in config.js to the Pi’s address.',
@@ -212,7 +223,19 @@
 
   /* ---------- the data ---------- */
 
-  var S = { ctx: null, m: null, sentAt: NaN, bound: false, sig: '', timer: null };
+  var S = { ctx: null, m: null, chk: null, sentAt: NaN, bound: false, sig: '', timer: null };
+
+  function CHK() { return window.HUB_CHECKING || null; }
+
+  function deriveChk(sec) {
+    var c = CHK();
+    try { return c ? c.derive(sec) : null; } catch (e) { return null; }
+  }
+
+  // "+$212", "−$148", "$0": always signed, so colour never carries it alone.
+  function signedCash(n) { return (Math.round(n) > 0 ? STRINGS.plus : '') + cash(n); }
+
+  function toneOf(n) { return Math.round(n) > 0 ? 'is-up' : Math.round(n) < 0 ? 'is-neg' : ''; }
 
   // The section as the TV uses it, or null when it has no usable total.
   function derive(sec) {
@@ -291,14 +314,17 @@
       if (!raw) return;
       var c = JSON.parse(raw);
       var m = c ? derive(c.section) : null;
-      if (m && !isNaN(parseIso(c.sentAt))) setModel(m, parseIso(c.sentAt));
+      if (m && !isNaN(parseIso(c.sentAt))) {
+        setModel(m, parseIso(c.sentAt));
+        S.chk = deriveChk(c.chk);
+      }
     } catch (e) { /* start without it */ }
   }
 
-  function saveCache(section, sentAt) {
+  function saveCache(section, sentAt, chk) {
     try {
       if (!window.localStorage) return;
-      if (section) window.localStorage.setItem(CACHE_KEY, JSON.stringify({ v: 1, at: now(), sentAt: sentAt, section: section }));
+      if (section) window.localStorage.setItem(CACHE_KEY, JSON.stringify({ v: 1, at: now(), sentAt: sentAt, section: section, chk: chk || null }));
       else window.localStorage.removeItem(CACHE_KEY);
     } catch (e) { /* the copy in memory still works */ }
   }
@@ -315,13 +341,15 @@
     var sec = isNaN(sent) ? null : d.networth;
     var m = derive(sec);
     setModel(m, sent);
-    saveCache(m ? sec : null, d.sentAt);
+    var chk = isNaN(sent) ? null : d.checkingMonths;
+    S.chk = m ? deriveChk(chk) : null;
+    saveCache(m ? sec : null, d.sentAt, chk);
     refresh();
   }
 
   function signature() {
     var key;
-    try { key = JSON.stringify(S.m); } catch (e) { key = String(now()); }
+    try { key = JSON.stringify([S.m, S.chk]); } catch (e) { key = String(now()); }
     return [emptyState(), lineState(), todayNum(), asOfText(), key].join('|');
   }
 
@@ -530,10 +558,48 @@
       more.style.display = rest > 0 ? '' : 'none';
     }
     setMore();
+    chkLine(root);
     while (shown > 0 && overH(list)) {
       list.removeChild(list.lastChild);
       shown -= 1;
       setMore();
+    }
+  }
+
+  function dayText(n) { return shortDate(n); }
+
+  // "Checking, Dec 3 → Jan 5   +$212" under the kinds, longest label that fits.
+  function chkLine(root) {
+    var c = S.chk;
+    if (!c || !c.latest) return null;
+    var row = el('div', 'nw-chk', root);
+    var label = el('span', 'nw-chk-label nw-cut', row);
+    var t = toneOf(c.latest.change);
+    el('span', 'nw-chk-val' + (t ? ' ' + t : ''), row, signedCash(c.latest.change));
+    var map = { from: dayText(c.latest.from), to: dayText(c.latest.to) };
+    // Neither fits: the label goes and the figure stays.
+    fitForms(label, [fill(STRINGS.chkLine, map), fill(STRINGS.chkLineShort, map)]);
+    return row;
+  }
+
+  // The panel's Checking by month list: newest first, each with its change.
+  function chkPanel(wrap) {
+    var c = S.chk;
+    if (!c) return;
+    var box = el('div', 'nw-pchk', wrap);
+    el('div', 'nw-pchk-head', box, STRINGS.chkTitle);
+    for (var i = c.months.length - 1; i >= 0; i--) {
+      var r = c.months[i];
+      var row = el('div', 'nw-pchk-row nw-psec f', box);
+      row.setAttribute('data-key', 'chk-' + r.date);
+      el('span', 'nw-pchk-date nw-cut', row, dayText(r.day));
+      el('span', 'nw-pchk-bal', row, cash(r.balance));
+      var t = r.change === null ? '' : toneOf(r.change);
+      el('span', 'nw-pchk-chg' + (t ? ' ' + t : ''), row, r.change === null ? '' : signedCash(r.change));
+    }
+    if (!c.latest) {
+      var x = CHK();
+      if (x) el('div', 'nw-pnote', box, fill(STRINGS.chkFirst, { date: dayText(x.nextDay(Math.max(c.months[0].day + 1, todayNum()))) }));
     }
   }
 
@@ -588,6 +654,7 @@
       right.appendChild(r);
     }
     el('div', 'nw-pnote', wrap, STRINGS.notePending);
+    chkPanel(wrap);
   }
 
   function broken(body) {
@@ -650,7 +717,7 @@
   } catch (e) { /* stays in the language it started in */ }
 
   // For dev/networth-test.js. Not used by the hub.
-  window.HUB_NETWORTH_TEST = { STRINGS: EN, derive: derive, state: function () { return { m: S.m }; } };
+  window.HUB_NETWORTH_TEST = { STRINGS: EN, derive: derive, state: function () { return { m: S.m, chk: S.chk }; } };
 
   setTimeout(bindLive, 0);
 
