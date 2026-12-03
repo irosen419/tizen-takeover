@@ -17,6 +17,12 @@
  * face being switched (needs ffmpeg for the .mp4). Needs Playwright and
  * port 8095 free. Prints one line per check and "N passed, M failed";
  * exits 1 on a failure. Nothing here reaches the internet.
+ *
+ * Fonts: the TV draws the hub in SamsungOne, which no test machine has, and
+ * each machine falls back to a font of its own width (Inter here, DejaVu on
+ * the Pi), so the +25% fit checks passed or failed by machine. Every page
+ * here gets Liberation Sans (Arial's widths, dev/fonts, SIL OFL) as
+ * "SamsungOne", so the checks measure the same text everywhere.
  */
 'use strict';
 
@@ -29,6 +35,9 @@ const childProcess = require('child_process');
 const { chromium } = require('playwright');
 const clockPage = require('./clock-page');
 
+const FONT_DIR = path.join(__dirname, 'fonts');
+const FONT_CSS = '@font-face{font-family:"SamsungOne";font-weight:400;src:url("/__clock-test-font/LiberationSans-Regular.ttf")}' +
+  '@font-face{font-family:"SamsungOne";font-weight:700;src:url("/__clock-test-font/LiberationSans-Bold.ttf")}';
 const BLOCKED_HOSTS = ['api.open-meteo.com', 'geocoding-api.open-meteo.com', 'ipwho.is', 'get.geojs.io', 'pub-1a6256c9f3df467ba787267fe45d9fee.r2.dev', require('./pi-host')];
 const SHOTS = process.env.CLOCK_TEST_SHOTS || '';
 const ZONE = 'America/Chicago';
@@ -97,6 +106,19 @@ async function openHub(opts) {
   await context.route('**/*', (route) => {
     const host = new URL(route.request().url()).hostname;
     if (BLOCKED_HOSTS.indexOf(host) >= 0) return route.abort();
+    const req = route.request();
+    const font = /\/__clock-test-font\/(LiberationSans-(?:Regular|Bold)\.ttf)$/.exec(req.url());
+    if (font) return route.fulfill({ contentType: 'font/ttf', body: fs.readFileSync(path.join(FONT_DIR, font[1])) });
+    // hub.js draws the tiles and fits their text as it runs, so it waits
+    // until the stand-in font is declared and both its faces have loaded.
+    if (req.resourceType() === 'script' && /\/hub\.js(\?|$)/.test(req.url())) {
+      return req.frame().evaluate((css) => {
+        const s = document.createElement('style');
+        s.textContent = css;
+        (document.head || document.documentElement).appendChild(s);
+        return Promise.all([document.fonts.load('16px SamsungOne'), document.fonts.load('bold 16px SamsungOne')]);
+      }, FONT_CSS).then(() => route.continue(), () => route.continue());
+    }
     return route.continue();
   });
   const storage = {};
@@ -129,7 +151,19 @@ async function openHub(opts) {
   await page.goto(PAGE + '/?motion=' + (opts.motion || 'push') + '&live=off');
   await page.waitForFunction(() => window.HUB_TEST && document.querySelector('.cell[data-widget="today"] .tile-body *'));
   await until(() => page.evaluate(() => !window.HUB_TEST.busy()), 5000, 'the hub stayed busy');
+  await standInFontLoaded(page);
   return page;
+}
+
+// Both faces of the stand-in font are declared and loaded (fonts.check alone
+// says true even for a family nobody declared).
+async function standInFontLoaded(page) {
+  const faces = await page.evaluate(() => {
+    const out = [];
+    document.fonts.forEach((f) => { if (f.family.replace(/"/g, '') === 'SamsungOne') out.push(f.weight + ' ' + f.status); });
+    return out.sort().join(', ');
+  });
+  assert(faces === '400 loaded, 700 loaded', 'the stand-in font (dev/fonts) did not load: ' + (faces || 'not declared'));
 }
 
 function noErrors(page) {
@@ -371,6 +405,7 @@ async function checkLiveSwitch() {
   // Remembered: a reload comes back on Digital 24-hour; Analog keeps 24 for later.
   await page.reload();
   await page.waitForFunction(() => document.querySelector('.cell[data-widget="today"] .today-digits'));
+  await standInFontLoaded(page);
   t = await clockPage.tile(page);
   assert(t.digits === '14:41', 'after a reload: ' + t.digits);
   noErrors(page);
@@ -533,6 +568,7 @@ async function checkLook() {
   await clockPage.pick(page, 'look-night');
   await page.reload();
   await page.waitForFunction(() => window.HUB_TEST && document.querySelector('.cell[data-widget="today"] .tile-body *'));
+  await standInFontLoaded(page);
   assert(await body('theme-night'), 'Dark not kept after a reload');
   await clockPage.open(page);
   await clockPage.pick(page, 'lang-es');
@@ -583,6 +619,7 @@ async function checkLanguage() {
   // Remembered after a reload; back to English from the page.
   await page.reload();
   await page.waitForFunction(() => window.HUB_TEST && document.querySelector('.cell[data-widget="today"] .tile-body *'));
+  await standInFontLoaded(page);
   assert(await page.evaluate(() => window.HUB_I18N.lang()) === 'es', 'not Spanish after a reload');
   await clockPage.open(page);
   bad = await controlsFit(page);

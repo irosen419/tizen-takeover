@@ -1813,7 +1813,7 @@
       "name": "Sunrise",
       "es": "Amanecer",
       "desc": "Dim red rises up the wall from the bottom, warming to gold in 15 min. Lamp and bars at 11.",
-      "descEs": "Rojo muy tenue que se vuelve dorado en 15 minutos. La lámpara y las barras se suman a los 11.",
+      "descEs": "Rojo tenue que sube por la pared desde abajo y se vuelve dorado en 15 min. Lámpara y barras a los 11.",
       "group": "timelapse",
       "sw": ["#ff1e00", "#ff6a14", "#ff9a3c", "#ffb46b"],
       "bri": 100,
