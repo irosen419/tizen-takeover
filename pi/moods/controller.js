@@ -1266,6 +1266,7 @@ function createController(opts) {
     const named = id !== undefined && id !== null;   // an effect asked for by name is that caller's own pick
     if (id === undefined || id === null) {
       if (!own) throw err(409, 'no wall effect is on; say which one (./hub moods fx lists them)');
+      if (own.id === CR.CHOICE.id) throw err(409, 'Crescendo has no colors, speed or strength (only a brightness: ./hub moods bri)');
       id = own.id;
     }
     if (typeof id !== 'string' || !ID_RE.test(id)) throw bad('send an effect id, like ripple-peak (./hub moods fx)');
@@ -1982,7 +1983,7 @@ function createController(opts) {
 
   // Crescendo on the wall: the wall dark underneath (the board's Solid, black,
   // on every live segment) at its brightness; the engine's frames draw over it
-  // while music plays and it shows again 2 s after they stop. Snapshot and
+  // while music plays and it shows again 1 s after they stop. Snapshot and
   // Mood off as any wall effect. opt { bri, dry, by }.
   async function doCrescendo(opt) {
     needWall();
@@ -2035,6 +2036,8 @@ function createController(opts) {
 
   // Crescendo's map for the engine, only while Lights follow's Crescendo is on.
   function meterMap() {
+    // Only while it is still follow's (not changed outside the hub since).
+    if (!followActive()) return null;
     if (!wallMap || !st.fx || st.fx.id !== CR.CHOICE.id || st.current || !isByte(st.fx.master)) return null;
     return CR.mapFromWall(wallMap, C.bulbXY(wallMap), Math.max(1, st.fx.master));
   }

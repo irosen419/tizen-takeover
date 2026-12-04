@@ -147,7 +147,10 @@ async function main() {
     assert.ok(litOf(big).length > lit.length, 'more of the wall');
     cat.wall.spare.forEach((k) => assert.strictEqual(big[2 + k * 3] + big[3 + k * 3] + big[4 + k * 3], 0));
     [small, big].forEach((f) => assert.ok(maOf(f, map) <= cat.wall.power.budgetMa, String(maOf(f, map))));
-    assert.deepStrictEqual(Array.from(CR.stopPacket()), [2, 0]);
+    // Frames made for a dim board still fit if the board is turned up before the engine hears of it.
+    const dim = mapOf(60);
+    const f = m.frame(dim);
+    assert.ok(maOf(f, Object.assign({}, dim, { bri: 255 })) <= cat.wall.power.budgetMa, 'at full brightness too');
   });
 
   await check('choice: Crescendo in both languages within the text limits, no dashes, three colours', () => {
@@ -211,12 +214,13 @@ async function main() {
     assert.ok(r.logs.indexOf('music lights: Crescendo on') >= 0);
   });
 
-  await check('engine: Crescendo off sends the leave packet at once and stops listening; never without a map or WLED_URL', () => {
+  await check('engine: Crescendo off stops the frames at once (no leave packet: the board times out) and stops listening; never without a map or WLED_URL', () => {
     const r = rig();
     r.hub({ meter: true });
     r.play(chord(8000), 1);
+    const before = r.sent.length;
     r.hub({ meter: false });
-    assert.deepStrictEqual(Array.from(r.sent[r.sent.length - 1]), [2, 0]);
+    assert.strictEqual(r.sent.length, before, 'nothing more, not even a leave packet');
     assert.strictEqual(r.cap.on, false);
     assert.ok(r.logs.indexOf('music lights: Crescendo off') >= 0);
     const n = r.sent.length;
@@ -282,7 +286,7 @@ async function main() {
   await check('controller: follow\'s Crescendo sets the wall dark underneath (snapshot first), gives the engine its map, and Mood off puts the wall back', async () => {
     wall.reset();
     const dir = tmpDir();
-    const c = mk(dir);
+    let c = mk(dir);
     assert.strictEqual(c.meterMap(), null);
     const r = await c.followFx('crescendo');
     assert.strictEqual(r.result, 'ok');
@@ -298,6 +302,17 @@ async function main() {
     const map = c.meterMap();
     assert.ok(CR.cleanMap(map));
     assert.strictEqual(map.bri, body.bri);
+    // Changed outside the hub (switched off on the board's page): no map, so the engine stops drawing.
+    wall.set({ on: false });
+    await c.close();
+    const seen = { reachable: true, on: true, bri: body.bri };
+    const c3 = ctl.createController({ env: { WLED_URL: wall.url }, dataDir: dir, presetSettleMs: 0, presetPollMs: 5, wledSeen: () => seen });
+    assert.ok(c3.meterMap(), 'not stale yet');
+    seen.on = false;
+    assert.strictEqual(c3.meterMap(), null, 'the wall was switched off outside the hub');
+    await c3.close();
+    wall.set({ on: true });
+    c = mk(dir);
     await c.bri(30);
     assert.strictEqual(c.meterMap().bri, wall.posts().slice(-1)[0].bri, 'a brightness change reaches the map');
     assert.ok(c.meterMap().bri < map.bri);

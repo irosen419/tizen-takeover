@@ -254,9 +254,9 @@ function createEngine(o) {
     return { state: st, sent: meterSent };
   }
 
-  // The wall back to what is under the frames at once (not after the 2 s timeout).
+  // No more frames: the board falls back after its 1 s timeout (no leave
+  // packet, which would cut into a Pi-drawn mood that took the wall over).
   function meterStop() {
-    if (meterLive && meterOut) meterOut.send(crescendo.stopPacket());
     meterLive = false;
   }
 

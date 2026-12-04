@@ -1090,6 +1090,8 @@ function start(options) {
     publish: (data) => {
       try { changeResource('ambience', data); } catch (e) { /* changeResource already logged it */ }
       if (moods) moods.refresh();
+      // The wall changed outside the hub while Crescendo draws on it: Crescendo stops.
+      if (moods && musicLights && musicLights.settings().meter) followSyncTidy();
     },
     // Vibes' plant wall Off (and a scene's) is Wall off, so a mood or wall
     // effect on it ends in the moods controller too. null: send it as before
@@ -1376,7 +1378,9 @@ function start(options) {
     syncTidying = syncTidying.then(async () => {
       if (closing) return;
       const id = moods.followFxId();
-      if (id !== CRESCENDO) musicLights.followMeterOff();
+      // Crescendo draws only while it is follow's effect and follow is on (a failed Mood off leaves it held).
+      if (id !== CRESCENDO || musicLights.settings().follow !== true) musicLights.followMeterOff();
+      else musicLights.followMeterOn();   // a restart between the two saves: drawn again
       if (id && id !== CRESCENDO) return;
       musicLights.followWallOff();
       // Wall sync on by hand still needs Receive: followSyncOff keeps it owed then.
@@ -1385,7 +1389,7 @@ function start(options) {
     return syncTidying;
   }
   // Follow's effect ended while the hub was down: put back what it switched.
-  if (musicLights.settings().wallBy === 'follow' || musicLights.settings().meter || moods.syncOwed()) {
+  if (musicLights.settings().wallBy === 'follow' || musicLights.settings().meter || moods.followFxId() === CRESCENDO || moods.syncOwed()) {
     const t = setTimeout(followSyncTidy, 0);
     if (t.unref) t.unref();
   }

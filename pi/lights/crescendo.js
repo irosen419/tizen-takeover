@@ -11,7 +11,8 @@
  * hears the sound (engine.js) and sends each frame to the board as WLED
  * realtime UDP (DRGB, port 21324) while there is sound, about 33 a second;
  * when the sound stops the board falls back to what is under it (dark) after
- * 2 s. Every frame is kept inside the wall's power budget (wall.json power).
+ * 1 s. No "leave" packet is ever sent: it would cut into a Pi-drawn mood that
+ * took the wall over meanwhile; the 1 s timeout does it. Every frame is kept inside the wall's power budget (wall.json power).
  *
  * Pure: no clock, no network. Time is the audio itself (10 ms blocks).
  *
@@ -20,7 +21,6 @@
  *     -> { block(samples), active(), level(), frame(map), reset() }
  *   mapFromWall(wall, bulbXY)   the map the engine draws with (the hub builds it)
  *   cleanMap(m)            a map from the hub, checked (null when unusable)
- *   stopPacket()           leaves realtime at once (WLED shows what is under it)
  *
  * Calm vs chaotic, from the sound alone (no song data): how many new notes or
  * hits start each second (onsets found by spectral flux), how much the
@@ -46,7 +46,7 @@ const CHOICE = {
 };
 
 const PORT = 21324;                     // WLED's realtime UDP port
-const TIMEOUT_S = 2;                    // the board falls back this long after the last frame
+const TIMEOUT_S = 1;                    // the board falls back this long after the last frame
 const FFT_N = 512;
 const HOP_BLOCKS = 2;                   // one analysis every 20 ms
 const FRAME_BLOCKS = 3;                 // one frame every 30 ms
@@ -198,7 +198,10 @@ function createMeter(o) {
     const p = map.power;
     let part = 0;
     for (let i = 0; i < n; i++) part += (rgb[i * 3] + rgb[i * 3 + 1] + rgb[i * 3 + 2]) / 255 * (p.ledMa / 3);
-    part *= map.bri / 255;
+    // Counted at full board brightness, not map.bri: a brighter body (a brightness
+    // change, Mood off, a mood) lands before the engine hears of it, so the frames
+    // still on their way must fit at any brightness.
+
     const room = (p.budgetMa - p.baseMa) * POWER_MARGIN;
     const scale = part > room ? room / part : 1;
     const buf = Buffer.alloc(2 + n * 3);
@@ -240,6 +243,4 @@ function cleanMap(m) {
   return { x: m.x.slice(), bri: m.bri, power: { budgetMa: p.budgetMa, baseMa: p.baseMa, ledMa: p.ledMa } };
 }
 
-function stopPacket() { return Buffer.from([2, 0]); }
-
-module.exports = { CHOICE, PORT, TIMEOUT_S, FRAME_BLOCKS, createMeter, mapFromWall, cleanMap, stopPacket };
+module.exports = { CHOICE, PORT, TIMEOUT_S, FRAME_BLOCKS, createMeter, mapFromWall, cleanMap };

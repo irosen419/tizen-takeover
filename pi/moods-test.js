@@ -1883,6 +1883,14 @@ async function main() {
     await meterGone();
     assert.strictEqual((await lightsSt()).settings.meter, false, 'the speaker went away');
     await api('POST', '/api/speaker', { state: 'ok' });
+    // Follow off while the wall does not answer: Mood off fails, but the bar still stops.
+    await api('POST', '/api/command', { type: 'follow', data: { on: true, fx: 'crescendo' } });
+    assert.strictEqual((await lightsSt()).settings.meter, true);
+    wall.mode('down');
+    await api('POST', '/api/command', { type: 'follow', data: { on: false } });
+    await meterGone();
+    assert.strictEqual((await lightsSt()).settings.meter, false, 'follow off, the wall away');
+    wall.mode('ok');
     await api('POST', '/api/lights', { follow: false, on: false });
     await api('POST', '/api/moods/off', {});
     assert.ok(logs.some((l) => / music lights: Crescendo on for Lights follow$/.test(l)));
