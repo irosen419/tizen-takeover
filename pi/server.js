@@ -224,7 +224,7 @@ const prefs = require('./prefs');
 const screenreport = require('./screenreport');
 const moodsLib = require('./moods/controller');
 
-const SERVER_VERSION = '0.66.0';
+const SERVER_VERSION = '0.66.1';
 const PROTOCOL = 1;
 
 const DEFAULT_PORT = 8097;
@@ -1144,8 +1144,13 @@ function start(options) {
         // A start, not the first word after connecting (a hub restart mid-song).
         // Buffering on the way in (idle, buffering, playing) is not remembered,
         // so the start still counts.
-        if (st.status === 'playing' && soloistWas !== null && !sounding(soloistWas)) musicLights.followStart();
-        if (st.status !== 'buffering') soloistWas = st.status;
+        // Only Home Hub counts: Soloist also reports the account's other
+        // speakers (an Echo, a phone, a browser), so what they play is
+        // remembered as not sounding here, and a hand-over to Home Hub of a
+        // song already playing is a start.
+        const here = st.active ? st.status : '';
+        if (here === 'playing' && soloistWas !== null && !sounding(soloistWas)) musicLights.followStart();
+        if (here !== 'buffering') soloistWas = here;
         soloistPoll();
       }
       soloistNext();
