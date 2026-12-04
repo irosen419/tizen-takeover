@@ -153,7 +153,7 @@
 (function () {
   'use strict';
 
-  var BUILD = 'v0.123.0';
+  var BUILD = 'v0.124.0';
   // Widgets that remember a frame-rate check per build (nowplaying-viz.js) read it here.
   window.HUB_BUILD = BUILD;
   var SERVICE = 'http://127.0.0.1:8095';
@@ -1273,8 +1273,31 @@
     } catch (e) { /* ignore */ }
   }
 
+  // Saved layouts that config.js no longer has, and where a TV that had one
+  // picked goes instead (Moods test was folded into Vibes test). Without the
+  // new one it goes back to Main, the Pi's layout.
+  var RETIRED_LAYOUTS = { 'moods-test': 'ambience-test' };
+
+  function retireChoice() {
+    var c = readChoice();
+    if (!c || !RETIRED_LAYOUTS.hasOwnProperty(c.id)) return;
+    var to = RETIRED_LAYOUTS[c.id];
+    var all = switcherPresets();
+    for (var i = 0; i < all.length; i++) {
+      if (all[i].id === to && !all[i].live && all[i].layout) {
+        saveChoice({ id: to });
+        saveLayout(all[i].layout);
+        return;
+      }
+    }
+    saveChoice(null);
+    var lm = liveMain();
+    saveLayout(lm ? lm.list : null);
+  }
+
   // The layout to build with at start.
   function startLayout() {
+    try { retireChoice(); } catch (e) { /* the saved layout stays as it was */ }
     var layout = readSavedLayout() || cfg.layout || [];
     layoutKey = JSON.stringify(layout);
     // The reload for this layout worked, so its note can go.

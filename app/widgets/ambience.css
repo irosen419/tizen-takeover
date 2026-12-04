@@ -589,5 +589,108 @@
 .am-page.is-full.has-looks .am-lcard { padding-top: 0.5rem; padding-bottom: 0.45rem; }
 .am-page.is-full.has-looks .am-chips { padding-bottom: 0.4rem; }
 
+/* Follow music: the switch (a card with a track and knob), "Change wall
+   effect" beside it while on, and the wall effect choices inline as cards
+   that wrap (floats: no rail, no grid, no flex gap). Words wrap, never cut;
+   line heights of 1.3 or more keep accents whole. Only the knob moves, by
+   transform. */
+.am-follow-row { margin: 0 0 0.2rem; }
+.am-fsw,
+.am-fbtn {
+  float: left;
+  margin: 0 0.7rem 0.5rem 0;
+  border-radius: 1rem;
+  border: var(--edge) solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.03);
+  -webkit-box-sizing: border-box;
+  box-sizing: border-box;
+}
+.am-fsw {
+  display: flex;
+  align-items: center;
+  max-width: 30rem;
+  min-height: 3.6rem;
+  padding: 0.5rem 1.1rem 0.5rem 0.8rem;
+}
+.am-fsw-track {
+  position: relative;
+  flex: 0 0 auto;
+  width: 2.7rem;
+  height: 1.5rem;
+  margin-right: 0.9rem;
+  border-radius: 1rem;
+  background: rgba(255, 255, 255, 0.16);
+}
+.am-fsw-knob {
+  position: absolute;
+  top: 0.2rem;
+  left: 0.2rem;
+  width: 1.1rem;
+  height: 1.1rem;
+  border-radius: 50%;
+  background: #c9ccd4;
+  -webkit-transition-property: -webkit-transform;
+  transition-property: transform;
+  -webkit-transition-duration: 200ms;
+  transition-duration: 200ms;
+  -webkit-transition-timing-function: cubic-bezier(0.2, 0.7, 0.2, 1);
+  transition-timing-function: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.am-fsw.is-on .am-fsw-track { background: #f0b45a; }
+.am-fsw.is-on .am-fsw-knob { background: #1a1206; -webkit-transform: translateX(1.2rem); transform: translateX(1.2rem); }
+.am-fsw.is-pending { opacity: 0.75; }
+.motion-fade .am-fsw-knob { -webkit-transition: none; transition: none; }
+@media (prefers-reduced-motion: reduce) { .am-fsw-knob { -webkit-transition: none; transition: none; } }
+.am-fsw-words { display: block; min-width: 0; flex: 1 1 auto; }
+.am-fsw-word { display: block; font-size: 1.15rem; line-height: 1.3; color: var(--text); }
+.am-fsw.is-on .am-fsw-word { color: #f6cf8f; }
+.am-fsw-line { display: block; font-size: 0.85rem; line-height: 1.35; color: var(--text-3); word-wrap: break-word; overflow-wrap: break-word; }
+.am-fbtn { padding: 0.55rem 1.1rem 0.6rem; min-height: 3.6rem; }
+.am-fbtn-tx { display: block; font-size: 1rem; line-height: 1.35; color: var(--text); padding-top: 0.55rem; }
+.am-fsw.is-focused,
+.am-fbtn.is-focused,
+.am-fx.is-focused { border-color: var(--focus); background: var(--card-2); }
+.am-fmsg { clear: both; font-size: 0.95rem; line-height: 1.4; color: #f2c98a; margin: 0.1rem 0 0.4rem; word-wrap: break-word; overflow-wrap: break-word; }
+
+.am-pick { clear: both; padding-top: 0.2rem; }
+.am-pick.is-sending { opacity: 0.85; }
+.am-pick-q { font-size: 1.05rem; line-height: 1.35; color: var(--text-2); margin: 0 0 0.5rem; word-wrap: break-word; overflow-wrap: break-word; }
+.am-pick-list { margin: 0; }
+.am-fx {
+  position: relative;
+  float: left;
+  display: flex;
+  align-items: center;
+  width: 13.2rem;
+  min-height: 3.2rem;
+  margin: 0 0.6rem 0.6rem 0;
+  padding: 0.45rem 0.8rem 0.45rem 0.7rem;
+  border-radius: 1rem;
+  border: var(--edge) solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.03);
+  -webkit-box-sizing: border-box;
+  box-sizing: border-box;
+}
+.am-fx.is-pending { opacity: 0.7; }
+.am-fx-sw { flex: 0 0 auto; display: block; margin-right: 0.6rem; white-space: nowrap; }
+.am-fx-sw i { display: inline-block; width: 0.55rem; height: 0.55rem; margin-right: 0.15rem; border-radius: 50%; vertical-align: middle; }
+.am-fx-words { display: block; min-width: 0; flex: 1 1 auto; }
+.am-fx-name { display: block; font-size: 1rem; line-height: 1.3; color: var(--text); word-wrap: break-word; overflow-wrap: break-word; }
+.am-fx-wait { display: block; font-size: 0.8rem; line-height: 1.3; color: var(--text-3); }
+.am-pick-foot { clear: both; overflow: hidden; }
+.am-pick-skip { min-height: 0; }
+.am-pick-skip .am-fbtn-tx { padding-top: 0; }
+.am-pick-note { overflow: hidden; font-size: 0.85rem; line-height: 1.4; color: var(--text-3); padding-top: 0.55rem; word-wrap: break-word; overflow-wrap: break-word; }
+
+.am-page.is-full .am-fsw { min-height: 4.4rem; max-width: 36rem; }
+.am-page.is-full .am-fsw-word { font-size: 1.35rem; }
+.am-page.is-full .am-fsw-line { font-size: 0.95rem; }
+.am-page.is-full .am-fbtn { min-height: 4.4rem; }
+.am-page.is-full .am-fbtn-tx { font-size: 1.15rem; padding-top: 0.75rem; }
+.am-page.is-full .am-pick-skip { min-height: 0; }
+.am-page.is-full .am-pick-skip .am-fbtn-tx { padding-top: 0; }
+.am-page.is-full .am-fx { width: 15.6rem; min-height: 3.8rem; }
+.am-page.is-full .am-fx-name { font-size: 1.15rem; }
+
 .css-end { top: 0; }
 
