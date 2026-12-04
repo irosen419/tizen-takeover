@@ -24,7 +24,7 @@
  * Receive. A board already on Receive is left alone both ways.
  *   createController({ env, dataDir, log, now, request, engine, lights, wledSeen,
  *                      timers, rng, put, current, today, timeoutMs })
- *     -> { start (-> the resource, to hold without a push), close, refresh, status, nowFlat, list, set(id, opts), off(opts),
+ *     -> { start (-> the resource, to hold without a push), close, refresh, status, nowFlat, roomView (room readout), list, set(id, opts), off(opts),
  *          base('off' | 'sections', opts) (Wall off: WLED off; Wall sections: the sections preset),
  *          bri(pct, id, opts), night(n, opts) (the Menorah mood on now), event(name, n, opts), probe(opts), tune(id, t), wall(override),
  *          looks, screenAllowed, screenSet(body), command(data), http(method, sub, body),
@@ -703,7 +703,7 @@ function createController(opts) {
       return;
     }
     try {
-      lights.change({ look: l.id });
+      lights.change({ look: l.id }, 'mood');
       if (cur.govee !== 'set') log('moods: lamp and bars joined the time lapse');
       cur.look = l.id;
       cur.govee = 'set';
@@ -1048,7 +1048,7 @@ function createController(opts) {
     let gWord = govee.word;
     if (gWord === 'set') {
       try {
-        lights.change({ look: govee.id });
+        lights.change({ look: govee.id }, 'mood');
         log('moods: lamp and bars paired');
       } catch (e) {
         gWord = 'failed';
@@ -1493,7 +1493,7 @@ function createController(opts) {
       else if (!lk || !lights) word = 'none';
       else if (lights.settings().on) { word = 'music'; log('moods: lamp and bars left alone, music lights are on'); } else {
         try {
-          lights.change({ look: lk.id });
+          lights.change({ look: lk.id }, 'mood');
           word = 'set';
           cur.look = lk.id;
           log('moods: lamp and bars paired');
@@ -1774,6 +1774,13 @@ function createController(opts) {
     const fxe = !cur && st.fx ? FX.byId(fxData, st.fx.id) : null;
     const name = cur ? cur.name : fxe ? fxe.name : st.base === 'sections' ? 'Wall sections' : st.base === 'off' ? 'Wall off' : 'Off';
     return Object.assign({ ok: true, id: n.id, name, wall: n.wall || st.base || '', on: !!st.current, bri: n.bri, path: n.path, stale: n.stale, night: n.night, pair: n.pair, since: n.at, sound: !!n.sound }, n.fx ? { fx: n.fx } : {});
+  }
+
+  // For the room readout (pi/room.js): nowFlat plus who started a wall effect.
+  // Read only.
+  function roomView() {
+    const n = nowFlat();
+    return { configured: !!cfg.wledUrl && !catProblem, id: n.id, name: n.name, wall: n.wall, fx: n.fx || '', bri: n.bri, since: n.since, stale: !!n.stale, by: !st.current && st.fx && st.fx.by === 'follow' ? 'follow' : '' };
   }
 
   function list() {
@@ -2083,7 +2090,7 @@ function createController(opts) {
   }
 
   return {
-    start, close, refresh, status, nowFlat, list, effects: effectsList, soundNow, set, fx: fxSet, followWall, followEffects: followChoices, followTaken, followFx, followEnd, followActive, syncOwed, followSyncOn, followSyncOff, off, base, bri, night, event, probe, tune, wall, looks,
+    start, close, refresh, status, nowFlat, roomView, list, effects: effectsList, soundNow, set, fx: fxSet, followWall, followEffects: followChoices, followTaken, followFx, followEnd, followActive, syncOwed, followSyncOn, followSyncOff, off, base, bri, night, event, probe, tune, wall, looks,
     screenAllowed, screenSet, command, http: httpCall,
     resource: build, engine: () => engine,
     debug: () => ({ director: dirHandles.size, ups: upHandles.size, pausedUntil, snapshot: copy(st.snapshot), state: copy(st) })

@@ -149,6 +149,7 @@
  *   POST /api/ambience/config  replace them, { config }, or { config: null } for the defaults
  *   GET  /api/moods      plant wall moods (moods/controller.js): list, now, engine, probe
  *   GET  /api/moods/now  flat, for Home Assistant: { ok, id, name, wall, on, bri, path, stale, night, pair, since }
+ *   GET  /api/room/now   the room readout (room.js): per device wanted, seen, holder, match; read only
  *   GET  /api/moods/sound  for the mood sound player on the Pi host (moods/sound-player.js): what to play
  *   POST /api/moods/sound  { on, id? }: sound on or off for the mood on now; /api/moods/sound/report { state }
  *   POST /api/speaker    { state: "gone" | "ok" } from the mood sound player on the Pi host:
@@ -209,6 +210,7 @@ const linktests = require('./linktests');
 const tvremote = require('./tvremote');
 const tvlaunch = require('./tvlaunch');
 const ambience = require('./ambience');
+const room = require('./room');
 const musicLightsLib = require('./lights/store');
 const lightsHaLib = require('./lights/ha');
 const looksLib = require('./lights/looks');
@@ -230,7 +232,7 @@ const prefs = require('./prefs');
 const screenreport = require('./screenreport');
 const moodsLib = require('./moods/controller');
 
-const SERVER_VERSION = '0.71.0';
+const SERVER_VERSION = '0.72.0';
 const PROTOCOL = 1;
 
 const DEFAULT_PORT = 8097;
@@ -1136,6 +1138,7 @@ function start(options) {
   // opt.soloistEnv (tests pass opt.soloist: { WebSocket, retryMs }).
   const soOpt = isObj(opt.soloist) ? opt.soloist : null;
   let soloistWas = null;           // the last status; null = just connected, not known yet
+  let soloistAt = 0;               // its last word, for the room readout
   let soloistPolls = [];
   function soloistPoll() {
     soloistPolls.forEach(clearTimeout);
@@ -1156,6 +1159,7 @@ function start(options) {
     log: log,
     changed: (st, what) => {
       if (closing) return;
+      soloistAt = Date.now();
       if (what === 'connect') soloistWas = null;
       if (what === 'status' || what === 'song') {
         const sounding = (x) => x === 'playing' || x === 'buffering';
@@ -1200,12 +1204,14 @@ function start(options) {
   const SPEAKER_GONE_FOR_MS = 90 * 1000;
   let speakerGoneAt = 0;
   let speakerHeard = false;
+  let speakerAt = 0;             // the last report, for the room readout
   function speakerGone() { return speakerGoneAt > 0 && Date.now() - speakerGoneAt < SPEAKER_GONE_FOR_MS; }
   function speakerReport(b) {
     const st = isObj(b) ? b.state : '';
     if (st !== 'gone' && st !== 'ok') return { status: 400, body: { ok: false, error: 'state must be "gone" or "ok"' } };
     const heard = speakerHeard;
     speakerHeard = true;
+    speakerAt = Date.now();
     if (st === 'ok') {
       if (speakerGoneAt) { speakerGoneAt = 0; log('speaker: connected again (nothing resumes)'); }
       return { status: 200, body: { ok: true, speaker: 'ok' } };
@@ -1378,6 +1384,22 @@ function start(options) {
       log('moods: unexpected problem with a command');
       return { status: 500, body: { ok: false, error: 'the server had a problem' } };
     });
+  }
+
+  /* --- The room readout (room.js): wanted, seen, holder and match per device. Read only. --- */
+
+  function roomNow() {
+    const am = lights.roomView();
+    const so = soloist.state();
+    const gone = speakerGone();
+    return room.build({
+      wall: moods.roomView(),
+      wallSeen: am.wall,
+      lamps: musicLights.roomView(),
+      bulbs: am,
+      speaker: { heard: speakerHeard, gone: gone, goneAt: gone ? speakerGoneAt : null, at: speakerAt || null },
+      spotify: { connected: so.connected, active: so.active, status: so.status, at: soloistAt || null }
+    }, Date.now());
   }
 
   /* --- replies --- */
@@ -2316,6 +2338,7 @@ function start(options) {
     '/api/lights/looks': ['GET', 'POST'],
     '/api/moods': ['GET'],
     '/api/moods/now': ['GET'],
+    '/api/room/now': ['GET'],
     '/api/moods/sound': ['GET', 'POST'],
     '/api/moods/sound/report': ['POST'],
     '/api/speaker': ['POST'],
@@ -2489,6 +2512,7 @@ function start(options) {
           ambienceCall(method, route.slice(4), body).then((a) => reply(a.status, a.body, a.note));
           return undefined;
         }
+        if (route === '/api/room/now') return reply(200, roomNow());
         if (route.indexOf('/api/moods') === 0) {
           moodsCall(method, route.slice(4), body).then((a) => reply(a.status, a.body, a.note));
           return undefined;
@@ -2703,7 +2727,8 @@ function start(options) {
     const what = req.method + ' ' + route;
     const done = (status, body, note) => {
       sendJson(res, status, body);
-      // A good read of the log is printed but not kept, or reading would fill it.
+      // A good read of the log is printed but not kept, or reading would fill it;
+      // so is the room readout (Home Assistant reads it every 30 s).
       // The music light engine reports once a second: a good report is not
       // logged at all, a refused one at most once a minute.
       // The mood sound player asks and reports the same way.
@@ -2715,7 +2740,7 @@ function start(options) {
         engineRefusedAt = Date.now();
       }
       log('control ' + what + ' -> ' + status + (note ? ' ' + note : '') + (door === 'tunnel' ? ' (side door)' : ''),
-        route === '/api/log' && status === 200);
+        (route === '/api/log' || route === '/api/room/now') && status === 200);
     };
     if (!tokenOk && !readTokenOk) return done(503, { ok: false, error: 'no token set on the server' });
     const key = checkToken(req);

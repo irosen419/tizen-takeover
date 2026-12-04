@@ -398,6 +398,38 @@ async function main() {
     assert.strictEqual((await hub.data()).data.active, null, 'off in the scene, on now');
   });
 
+  await check('room readout (GET /api/room/now, room.status): the hub\'s scene, then a change outside; the wall as read; nothing sent', async () => {
+    m.reset();
+    await hub.call('POST', '/api/ambience/scene', { id: 'chill' });
+    await hub.ambience.poll();
+    const calls = m.calls.length;
+    let r = await hub.call('GET', '/api/room/now');
+    assert.deepStrictEqual(r.order, ['wall', 'lamps', 'bulbs', 'speaker', 'spotify']);
+    assert.deepStrictEqual([r.bulbs.wanted && r.bulbs.wanted.what, r.bulbs.holder, r.bulbs.match], ['scene Chill night', 'hub', true], JSON.stringify(r.bulbs));
+    assert.ok(r.bulbs.wanted.at > 0 && r.bulbs.seen.at > 0);
+    assert.ok(/^on at \d+%$|^off$/.test(r.wall.seen.what) && r.wall.seen.at > 0, JSON.stringify(r.wall));
+    // The wall as Ambience last read it. Chill's wall mood goes to the board
+    // directly (a side door, PR B), so Moods may still hold an earlier Wall off:
+    // then the readout says the wall differs and is held outside the hub.
+    const ws = m.wledState();
+    assert.strictEqual(r.wall.seen.what, ws.on ? 'on at ' + Math.round(ws.bri * 100 / 255) + '%' : 'off');
+    if (r.wall.wanted && r.wall.wanted.what === 'Wall off') assert.deepStrictEqual([r.wall.holder, r.wall.match], ws.on ? ['outside', false] : ['hub', true]);
+    const before = r.mismatches;
+    assert.deepStrictEqual([r.speaker.seen.what, r.spotify.seen.what], ['no report since the hub started', 'Soloist not connected']);
+    assert.strictEqual(m.calls.length, calls, 'reading sends nothing to Home Assistant or the wall');
+    m.set('light.example_geeni_1', true, 60);
+    await hub.ambience.poll();
+    r = await hub.call('GET', '/api/room/now');
+    assert.deepStrictEqual([r.bulbs.holder, r.bulbs.match, r.mismatches, r.bulbs.note], ['outside', null, before, 'changed outside the hub since the scene'], 'Home Assistant owns the bulbs');
+    const out = await mail(hub, 'room.status', {});
+    assert.ok(out.message.indexOf(before ? 'Room: ' + before + ' of 5 differ from what the hub wants.\n' : 'Room: nothing differs from what the hub wants.\n') === 0, out.message);
+    assert.ok(/\nRoom bulbs: wants scene Chill night, asked by hub \(\d+ s ago\); sees \d of \d on.*held outside the hub; nothing to compare \(changed outside the hub since the scene\)\./.test(out.message), out.message);
+    const text = JSON.stringify(r) + out.message;
+    secretish.concat(m.entities).forEach((x) => assert.strictEqual(text.indexOf(x), -1, 'holds ' + x));
+    const unauth = await request(P, 'GET', '/api/room/now');
+    assert.strictEqual(unauth.status, 401);
+  });
+
   await check('polling: pushes only on a real change; 10 s with a screen, 60 s without; backs off on errors', async () => {
     m.reset();
     await hub.ambience.poll();

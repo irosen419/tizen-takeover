@@ -45,6 +45,7 @@ const echo = require('./echo');
 const grocery = require('./grocery');
 const lightSettings = require('./lights/settings');
 const screenreport = require('./screenreport');
+const room = require('./room');
 
 const DEFAULT_BUCKET = 'home-hub-mailbox';
 const DEFAULT_POLL_SECONDS = 10;
@@ -1057,6 +1058,15 @@ const COMMANDS = {
     run: async (a, ctx) => {
       const r = await ctx.call('POST', '/api/ambience/config', { config: null });
       return { message: hubctl.ambienceSetText(r, true), data: ambienceCounts(r.config) };
+    }
+  },
+  // The room readout (room.js): per device what the hub wants, what it saw,
+  // who holds it and whether they match. Read only; the lines ./hub room prints.
+  'room.status': {
+    args: {},
+    run: async (a, ctx) => {
+      const r = await ctx.call('GET', '/api/room/now');
+      return { message: lines(room.lines(r)), data: { room: r } };
     }
   },
   // Plant wall moods (moods/controller.js). The replies are the lines ./hub moods prints;

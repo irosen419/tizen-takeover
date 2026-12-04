@@ -67,6 +67,7 @@
  *   ./hub ambience mood <id>         a plant wall mood (WLED)
  *   ./hub ambience set <file.json|->   new lights, scenes and moods (see ambience.example.json)
  *   ./hub ambience reset             back to the defaults (no lights)
+ *   ./hub room                       the room readout (room.js): wanted, seen, holder, match per device
  *   ./hub moods                      plant wall moods: what is on, in one line (./hub ambiance too)
  *   ./hub moods list | set <id> [--bri 60] [--night 3] [--no-pair] [--sound] [--dry-run] | off |
  *          sound on|off (the mood on now: its sound on the Pi's speaker) |
@@ -109,6 +110,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const awws = require('./awws');
+const room = require('./room');
 const budget = require('./budget');
 const budgetgoal = require('./budgetgoal');
 const shows = require('./shows');
@@ -1039,6 +1041,13 @@ async function echoCommand(args) {
   const r = await call('POST', '/api/echo', body);
   say(echoText(r));
   if (!r.ok) process.exitCode = 1;
+}
+
+// ./hub room: the room readout (GET /api/room/now), one line per device.
+async function roomCmd(args) {
+  if (args.length && args[0] !== 'status') stop('Use: ./hub room. Run ./hub help for examples.');
+  const r = await call('GET', '/api/room/now');
+  room.lines(r).forEach(say);
 }
 
 async function allsoundsCmd(args) {
@@ -2027,6 +2036,8 @@ const HELP = [
   '  ./hub ambience mood dim     a plant wall mood (needs WLED_URL in pi/.env)',
   '  ./hub ambience set file.json   new lights, scenes and moods (see pi/ambience.example.json)',
   '  ./hub ambience reset        back to the defaults (no lights)',
+  '  ./hub room                 the room readout: per device (plant wall, lamp and bars, room bulbs,',
+  '                              Pi speaker, Spotify) what the hub wants, what it saw, who holds it, match',
   '  ./hub moods                the plant wall\'s mood now, in one line (./hub ambiance works too)',
   '  ./hub moods list           the moods, with ids; ./hub moods set christmas --bri 60 (--no-pair, --night 3, --dry-run)',
   '  ./hub moods off            the wall back to how it was before the first mood',
@@ -2377,6 +2388,7 @@ async function main(argv) {
   if (cmd === 'allsounds') return allsoundsCmd(rest);
   if (cmd === 'echo') return echoCommand(rest);
   if (cmd === 'ambience') return ambienceCommand(rest);
+  if (cmd === 'room') return roomCmd(rest);
   if (cmd === 'moods' || cmd === 'ambiance') return moodsCommand(rest);
   if (cmd === 'lights') return lightsCommand(rest);
   if (cmd === 'token') return token();

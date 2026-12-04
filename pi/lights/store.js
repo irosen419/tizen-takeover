@@ -45,6 +45,12 @@ function createStore(opt) {
   let engineAt = 0;
   let onRev = s.on ? s.rev : 0;          // the rev of the last switch on
   let waiters = [];                      // giveWay() calls waiting for the engine to stop
+  // For the room readout (roomView): who switched music lights on or picked the
+  // preset, and when. Kept in memory only; after a restart the settings file's
+  // time stands in and "who" is not known.
+  let fileAt = 0;
+  try { fileAt = Math.round(fs.statSync(file).mtimeMs); } catch (e) { fileAt = 0; }
+  const held = { onBy: '', onAt: s.on ? fileAt : 0, lookBy: '', lookAt: s.look ? fileAt : 0, offAt: fileAt };
   const savedFile = path.join(o.dataDir, looksLib.SAVED_FILE);
   let saved = [];
   try { saved = looksLib.checkList(JSON.parse(fs.readFileSync(savedFile, 'utf8')).looks, 'saved look').map((l) => Object.assign(l, { saved: true })); } catch (e) { saved = []; }
@@ -72,8 +78,12 @@ function createStore(opt) {
     }
   }
 
-  function setAll(fields) {
+  function setAll(fields, by) {
+    const was = s;
     s = settingsLib.clean(Object.assign({}, s, fields, { rev: s.rev + 1 }));
+    if (s.on && !was.on) { held.onBy = by || ''; held.onAt = now(); }
+    if (!s.on && was.on) held.offAt = now();
+    if (s.look && s.look !== was.look) { held.lookBy = by || ''; held.lookAt = now(); }
     save();
     onChange();
     return s;
@@ -98,7 +108,8 @@ function createStore(opt) {
   }
 
   // A person's change. Throws a 400 with a plain reason.
-  function change(body) {
+  // by: who asked, for the room readout only ('mood' from Moods; else 'you').
+  function change(body, by) {
     const c = settingsLib.checkChange(body);
     const extra = {};
     if (c.look) {
@@ -114,7 +125,7 @@ function createStore(opt) {
     if (c.wall !== undefined) extra.wallBy = '';
     const one = Object.keys(c).length === 1;
     const was = s.on;
-    setAll(Object.assign(c, extra));
+    setAll(Object.assign(c, extra), by === 'mood' ? 'mood' : 'you');
     if (!was && s.on) onRev = s.rev;
     if (c.follow !== undefined && one) { log('music lights: follow Spotify switched ' + (s.follow ? 'on' : 'off')); return status(); }
     if (c.wall !== undefined && one) { log('music lights: wall sync switched ' + (s.wall ? 'on' : 'off')); return status(); }
@@ -130,7 +141,7 @@ function createStore(opt) {
   // Returns true when it switched them on.
   function followStart() {
     if (!s.follow || s.on) return false;
-    setAll({ on: true, offReason: '', gaveWay: [] });
+    setAll({ on: true, offReason: '', gaveWay: [] }, 'Lights follow');
     onRev = s.rev;
     log('music lights: switched on (Spotify started on the Pi\'s speaker)');
     return true;
@@ -146,7 +157,7 @@ function createStore(opt) {
     const f = { follow: on };
     if (on && !s.on) Object.assign(f, { on: true, offReason: '', gaveWay: [] });
     if (!on && s.on) Object.assign(f, { on: false, offReason: 'you', gaveWay: [] });
-    setAll(f);
+    setAll(f, 'Lights follow switch');
     if (!was && s.on) onRev = s.rev;
     log('music lights: follow switched ' + (on ? 'on' : 'off') + ' on a screen' + (was !== s.on ? ', music lights ' + (s.on ? 'on' : 'off') : ''));
     return status();
@@ -274,6 +285,20 @@ function createStore(opt) {
     };
   }
 
+  // For the room readout (pi/room.js): what music lights hold, who asked and
+  // when, and the engine's last report. Read only.
+  function roomView() {
+    const fresh = !!engine && now() - engineAt < ENGINE_STALE_MS;
+    const look = s.look ? lookById(s.look) : null;
+    const moodLook = !!s.look && (held.lookBy === 'mood' || !allLooks().some((l) => l.id === s.look));
+    return {
+      on: s.on, look: s.look, lookName: look ? look.name : '', lookBy: moodLook ? 'mood' : 'preset',
+      by: s.on ? held.onBy : held.lookBy, onAt: held.onAt, lookAt: held.lookAt, at: s.on ? held.onAt : s.look ? held.lookAt : held.offAt,
+      offReason: s.offReason, gaveWay: s.gaveWay.slice(), follow: s.follow,
+      engine: fresh ? { running: true, state: engine.state, look: engine.look, lights: engine.lights.slice(), at: engineAt } : { running: false, at: engineAt }
+    };
+  }
+
   // Save a preset (an object from looksLib.fromStates) or forget a saved one.
   // Saving under a name already saved replaces it.
   function saveLook(look) {
@@ -300,7 +325,7 @@ function createStore(opt) {
     return status();
   }
 
-  return { change: change, followStart: followStart, followSwitch: followSwitch, followWallOn: followWallOn, followWallOff: followWallOff, speakerGone: speakerGone, giveWay: giveWay, engineReport: engineReport, status: status, settings: () => s, screenData: screenData, saveLook: saveLook, forgetLook: forgetLook, lookById: lookById };
+  return { change: change, followStart: followStart, followSwitch: followSwitch, followWallOn: followWallOn, followWallOff: followWallOff, speakerGone: speakerGone, giveWay: giveWay, engineReport: engineReport, status: status, roomView: roomView, settings: () => s, screenData: screenData, saveLook: saveLook, forgetLook: forgetLook, lookById: lookById };
 }
 
 module.exports = { FILE: FILE, ENGINE_STALE_MS: ENGINE_STALE_MS, createStore: createStore };
