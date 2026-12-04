@@ -965,7 +965,12 @@ async function main() {
     for (let i = 1; i < g.cloudCalls.length; i++) assert.ok(g.cloudCalls[i].t - g.cloudCalls[i - 1].t >= engineLib.CLOUD_POWER_EVERY_MS);
     assert.deepStrictEqual(g.ha.refreshes, [], 'Home Assistant noticing is off: no polls asked for');
     power.bars = false;                      // the Govee app: bars off
+    const nb = g.cloudCalls.length;
+    await watchFor(g, 18000);
+    assert.ok(g.e.looking(), 'one off read is not enough (the cloud may be catching up)');
     await watchFor(g, 30000);
+    const after = g.cloudCalls.slice(nb).map((c) => c.k);
+    assert.deepStrictEqual(after.slice(after.indexOf('bars'), after.indexOf('bars') + 2), ['bars', 'bars'], 'an off read is checked again on the same light');
     assert.strictEqual(g.e.looking(), null);
     assert.ok(turnsOff(g, 'bars') >= 1);
     assert.strictEqual(turnsOff(g, 'lamp'), 0);
@@ -1005,6 +1010,56 @@ async function main() {
     g.ha.states.bars = Object.assign({}, g.ha.states.bars, { on: false });
     await g.e.watch();
     assert.strictEqual(turnsOff(g, 'bars', t0), 0);
+  });
+
+  await check('engine: a cloud that answers nothing is asked only every 5 minutes; Home Assistant polls are asked at most every 10 s', async () => {
+    const g = cloudRig({ lamp: null, bars: null });
+    hubLook(g, { look: 'magenta-wave' });
+    await tick(g, 1200);
+    g.t.now += engineLib.WATCH_SETTLE_MS;
+    await watchFor(g, 4 * 60000);
+    assert.ok(g.cloudCalls.length >= 4 && g.cloudCalls.length <= 5, g.cloudCalls.length + ' cloud reads in 4 minutes');
+    const r = g.ha.refreshes.length;
+    assert.ok(r >= 18 && r <= 25, r + ' Home Assistant polls in 4 minutes (watched every 3 s, so every 12 s)');
+  });
+
+  await check('engine: a snapshot still waiting to be fired is dropped once its preset has stopped', async () => {
+    const g = rig();
+    const asked = [];
+    g.e = engineLib.createEngine({
+      addresses: { lamp: 'x', bars: 'y' }, send: (k, buf) => g.sent.push({ k: k, t: g.t.now, msg: JSON.parse(buf.toString()).msg }),
+      ha: g.ha, now: () => g.t.now, log: (s) => g.logs.push(s), capture: null, delayMs: 0,
+      cloud: { configured: true, fire: async (k, n, still) => { asked.push(still); return true; }, snapshotNames: async () => ({}) }
+    });
+    hubLook(g, { look: 'my-chill' }, looksLib.check({ id: 'my-chill', name: 'Chill', lamp: { snapshot: 'A' }, bars: { snapshot: 'B' } }));
+    await tick(g, 500);
+    assert.ok(asked.length === 2 && asked.every((f) => typeof f === 'function' && f() === true));
+    hubLook(g, { look: '' });
+    assert.ok(asked.every((f) => f() === false));
+  });
+
+  await check('cloud: a failed device list is not read again for a minute; power reads stop at the daily cap', async () => {
+    const t = { now: 100000 };
+    let gets = 0;
+    let fail = true;
+    const c = cloudLib.createCloud({
+      key: 'k', now: () => t.now, log: () => {},
+      http: async (m) => {
+        if (m === 'GET') { gets++; if (fail) throw new Error('Govee answered 401'); return { data: [{ sku: 'H6076', device: 'AA:BB', capabilities: [] }] }; }
+        return { payload: { capabilities: [{ instance: 'powerSwitch', state: { value: 1 } }] } };
+      }
+    });
+    assert.strictEqual(await c.power('lamp'), null);
+    t.now += 15000;
+    assert.strictEqual(await c.power('lamp'), null);
+    assert.strictEqual(gets, 1, 'not read again within the minute');
+    fail = false;
+    t.now += 60000;
+    assert.strictEqual(await c.power('lamp'), true);
+    for (let i = 1; i < cloudLib.POWER_PER_DAY; i++) await c.power('lamp');
+    assert.strictEqual(await c.power('lamp'), null, 'over the daily cap');
+    t.now += 24 * 3600 * 1000;
+    assert.strictEqual(await c.power('lamp'), true, 'a new day');
   });
 
   await check('cloud: power reads powerSwitch (offline is unknown); a 429 stops the reads for 10 minutes', async () => {

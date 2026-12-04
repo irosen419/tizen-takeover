@@ -35,6 +35,7 @@ const MIN_GAP_MS = 6500;
 const LIST_EVERY_MS = 10 * 60 * 1000;
 const NAME_MAX = 60;
 const SLOW_DOWN_MS = 10 * 60 * 1000;    // after a 429, power() asks nothing for 10 minutes
+const POWER_PER_DAY = 4000;             // power() reads a day at most, so snapshots keep their share of Govee's ~10,000
 
 function defaultHttp(method, path, body, key) {
   return new Promise((resolve, reject) => {
@@ -107,7 +108,8 @@ function createCloud(opt) {
 
   async function list(force) {
     if (!key) return {};
-    if (!force && devices && now() - listedAt < LIST_EVERY_MS) return devices;
+    // Also after a failed read (devices still null): wait out the minute.
+    if (!force && now() - listedAt < LIST_EVERY_MS) return devices || {};
     if (listing) return listing;
     listing = request('GET', '/router/api/v1/user/devices').then((r) => {
       devices = readDevices(r);
@@ -131,7 +133,8 @@ function createCloud(opt) {
 
   // Fire a snapshot on one light (by name). Resolves true, or false with a
   // log line (no name). A newer call for the same light replaces a waiting one.
-  async function fire(k, name) {
+  // still(): asked right before sending; false drops it (the preset stopped).
+  async function fire(k, name, still) {
     if (!key) { log('music lights: a preset uses a Govee snapshot but GOVEE_API_KEY is not set'); return false; }
     const ticket = {};
     queued[k] = ticket;
@@ -142,6 +145,7 @@ function createCloud(opt) {
     const gap = (lastCall[k] || -Infinity) + MIN_GAP_MS - now();
     if (gap > 0) await wait(gap);
     if (queued[k] !== ticket) return false;            // replaced by a newer one
+    if (typeof still === 'function' && !still()) return false;
     lastCall[k] = now();
     try {
       await request('POST', '/router/api/v1/device/control', {
@@ -158,10 +162,14 @@ function createCloud(opt) {
   // Is this light on, as Govee's cloud knows it? true, false, or null (no
   // key, unknown light, offline, an error, or slowing down after a 429).
   let quietUntil = -Infinity;
+  let day = { start: -Infinity, n: 0 };
   async function power(k) {
     if (!key || now() < quietUntil) return null;
+    if (now() - day.start >= 24 * 3600 * 1000) day = { start: now(), n: 0 };
+    if (day.n >= POWER_PER_DAY) return null;
     const d = await list(false);
     if (!d[k]) return null;
+    day.n++;
     try {
       const r = await request('POST', '/router/api/v1/device/state', {
         requestId: crypto.randomBytes(8).toString('hex'),
@@ -177,4 +185,4 @@ function createCloud(opt) {
   return { configured: !!key, list: list, snapshotNames: snapshotNames, fire: fire, power: power };
 }
 
-module.exports = { HOST: HOST, MIN_GAP_MS: MIN_GAP_MS, LIST_EVERY_MS: LIST_EVERY_MS, NAME_MAX: NAME_MAX, SLOW_DOWN_MS: SLOW_DOWN_MS, readDevices: readDevices, readPower: readPower, createCloud: createCloud };
+module.exports = { HOST: HOST, MIN_GAP_MS: MIN_GAP_MS, LIST_EVERY_MS: LIST_EVERY_MS, NAME_MAX: NAME_MAX, SLOW_DOWN_MS: SLOW_DOWN_MS, POWER_PER_DAY: POWER_PER_DAY, readDevices: readDevices, readPower: readPower, createCloud: createCloud };
