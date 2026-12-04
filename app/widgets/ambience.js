@@ -23,8 +23,9 @@
  * and bars (paired presets for the Govee floor lamp and light bars, from the
  * Pi's resource "lightlooks", pi/lights/store.js; OK sets both lights and
  * stops music lights; a small picture shows the lamp and both bars), Room lights
- * (one row each; Left/Right dim or brighten by 10, faster when held, OK
- * turns it on or off) and Plant wall (mood chips) when the Pi has one.
+ * (a card each, up to four a row; Left/Right dim or brighten by 10, faster
+ * when held, or step past a plug; OK turns it on or off) and Plant wall
+ * (mood chips) when the Pi has one.
  * A choice shows at once ("Sending...") and is confirmed by the Pi's push,
  * or rolled back with a plain message. No typing, no on/off switches.
  *
@@ -613,8 +614,10 @@
         row.setAttribute('data-key', 'light:' + v.lights[j].id);
         row.setAttribute('data-light', v.lights[j].id);
         page.rows.push(row);
+        // Each full row ends with a clear, so a taller card (a name on two
+        // lines) never snags the next row's first card.
+        if ((j + 1) % per === 0 || j === v.lights.length - 1) el('div', 'am-lclear', wrap);
       }
-      el('div', 'am-lclear', wrap);
     } else {
       el('div', 'am-hint am-nolights', root, T('noLights', 'No lights added yet'));
     }

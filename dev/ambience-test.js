@@ -542,6 +542,8 @@ async function main() {
     assert(r.every((c) => c.inside && !c.nameClipped && !c.valClipped), 'clipped or outside: ' + JSON.stringify(r));
     assert(!r[0].bar && r[1].bar && r[2].bar, 'only the dimmable lamps have a level bar: ' + JSON.stringify(r));
     assert(r[0].h === r[1].h && r[1].h === r[2].h, 'cards one height: ' + JSON.stringify(r));
+    const clears = await p.evaluate(() => document.querySelectorAll('#panel .am-lights .am-lclear').length);
+    assert(clears === 1, 'each row of cards ends with a clear: ' + clears);
     assert(/^Encendido/.test(r[0].text) && /Luces de cultivo/.test(r[0].text), 'the plug reads on, its name under it: ' + r[0].text);
     for (let i = 0; i < 4 && (await focused(p)) !== 'light:grow'; i++) await key(p, 'ArrowDown');
     assert(await focused(p) === 'light:grow', 'Down to the plug: ' + await focused(p));
