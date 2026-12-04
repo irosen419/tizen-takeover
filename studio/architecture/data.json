@@ -1274,10 +1274,10 @@
       },
       {
        "id": "tv.widgets.ambience",
-       "title": "Ambience",
+       "title": "Vibes (Ambience)",
        "kind": "component",
        "status": "unverified",
-       "summary": "Room-light scenes and per-light dimmers from the TV, in a one-widget Ambience test layout.",
+       "summary": "The Vibes tile (Vibras; widget id ambience): room-light scenes, a row per room light (Grow Lights, Geeni Lamp, Desk Lamp), the floor lamp and bars presets, plant wall moods.",
        "details": [
         "Big scene cards (first: Chill night), a bar per light with Left/Right in 10% steps, optional plant wall mood chips. The TV never talks to Home Assistant or WLED; it asks the Pi."
        ],

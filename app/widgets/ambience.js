@@ -1,6 +1,8 @@
 /*
- * Ambience: the room's lights from the TV. Scenes ("Chill night"), each
- * light's level, and the plant wall's moods when there is one.
+ * Vibes ("Vibras"; the widget id stays 'ambience' so saved layouts keep
+ * working): the room's lights from the TV. Scenes ("Chill night"), each
+ * light's level (Grow Lights, Geeni Lamp, Desk Lamp: names come from the
+ * Pi), the floor lamp and bars, and the plant wall's moods when there is one.
  *
  * Everything comes from the Pi (pi/ambience.js) through the live line, as
  * the resource "ambience": the lights (name, on, level, answering, flaky),
@@ -17,8 +19,8 @@
  * column is the bulb and a count; a strip is one line; two rows add the
  * dots; wide and tall tiles add a row per light with its level.
  *
- * The panel: Scenes (cards on a rail; Left/Right, OK applies), Lamp and
- * bars (paired presets for the Govee floor lamp and light bars, from the
+ * The panel: Scenes (cards on a rail; Left/Right, OK applies), Floor lamp
+ * and bars (paired presets for the Govee floor lamp and light bars, from the
  * Pi's resource "lightlooks", pi/lights/store.js; OK sets both lights and
  * stops music lights; a small picture shows the lamp and both bars), Room lights
  * (one row each; Left/Right dim or brighten by 10, faster when held, OK
@@ -237,7 +239,7 @@
     if (!live || ls === 'off') {
       v.kind = 'liveoff';
       v.msg = T('liveOff', 'Live updates are off');
-      v.hint = T('liveOffHint', 'Ambience needs the Pi. Check HUB_CONFIG.live in config.js.');
+      v.hint = T('liveOffHint', 'Vibes needs the Pi. Check HUB_CONFIG.live in config.js.');
       return v;
     }
     if (!d || typeof d !== 'object') {
@@ -672,7 +674,7 @@
     if (!all.length) return false;
     root.className += ' has-looks';
     var sec = el('div', 'am-sec am-sec-looks', root);
-    var lab = el('div', 'am-label', sec, T('looks', 'Lamp and bars'));
+    var lab = el('div', 'am-label', sec, T('looks', 'Floor lamp and bars'));
     var active = pendingLook && now() - pendingLook.at < PENDING_MS ? pendingLook.id : (looks && typeof looks.on === 'string' ? looks.on : '');
     if (active && looks && looks.music === true) el('span', 'am-label-note am-label-quiet', lab, T('looksPaused', 'paused for music lights'));
     var rail = el('div', 'am-rail am-looks-rail', sec);
@@ -708,7 +710,7 @@
       if (err) setNote(failText(err, code), 'bad');
       else {
         if (r && r.lightlooks) looks = r.lightlooks;
-        setNote(T('lookOn', '{name} on the lamp and bars', { name: lookName(l) }), 'ok');
+        setNote(T('lookOn', '{name} on the floor lamp and bars', { name: lookName(l) }), 'ok');
       }
       redraw();
     }));
@@ -750,10 +752,11 @@
       else if (target.getAttribute('data-light')) {
         var l = find(lightsOf(data), target.getAttribute('data-light'));
         text = l && !l.reachable ? T('hintGone', 'It isn’t answering, so nothing can be sent to it')
-          : l && l.kind === 'switch' ? T('hintSwitch', 'OK turns it on or off')
-            : T('hintLight', '◀ ▶ dimmer or brighter · OK turns it on or off');
+          : l && l.kind === 'switch' ? T('hintSwitchName', 'OK turns {name} on or off', { name: l.name })
+            : l ? T('hintLightName', 'OK turns {name} on or off. ◀ ▶ change its brightness.', { name: l.name })
+              : T('hintLight', '◀ ▶ dimmer or brighter · OK turns it on or off');
       } else if (target.getAttribute('data-mood')) text = T('hintMood', 'OK sets the plant wall');
-      else if (target.getAttribute('data-look')) text = T('hintLook', 'OK sets the lamp and bars together (music lights stop)');
+      else if (target.getAttribute('data-look')) text = T('hintLook', 'OK sets the floor lamp and bars together (music lights stop)');
     }
     page.hint = text;
     paintStatus();
@@ -1049,7 +1052,7 @@
     if (!C) return;
     if (C.isOpen && C.isOpen()) {
       var pt = document.querySelector('#panel .panel-title');
-      if (pt) pt.textContent = T('title', 'Ambience');
+      if (pt) pt.textContent = T('title', 'Vibes');
     }
     if (C.retitle) C.retitle();
     refresh(true);
@@ -1105,7 +1108,7 @@
         if (window.console && console.warn) console.warn('Ambience panel: ' + (e && e.message));
         page = null;
         body.innerHTML = '';
-        el('div', 'am-fallback', body, T('broken', 'Ambience couldn’t be shown.'));
+        el('div', 'am-fallback', body, T('broken', 'Vibes couldn’t be shown.'));
       }
     },
 
@@ -1181,7 +1184,7 @@
   };
   // Read whenever the hub draws a title, so it follows the language.
   Object.defineProperty(w, 'title', {
-    get: function () { return T('title', 'Ambience'); }, enumerable: true, configurable: true
+    get: function () { return T('title', 'Vibes'); }, enumerable: true, configurable: true
   });
   // For tests: what the widget holds (never sent anywhere).
   window.HUB_AMBIENCE_DEBUG = function () {

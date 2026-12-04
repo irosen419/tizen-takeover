@@ -322,7 +322,9 @@ async function main() {
     assert(r.cards.join(',') === 'chill,lights-on,reading,movie,all-off', 'cards ' + r.cards);
     assert(r.rows === 3 && r.chips === 3, r.rows + ' rows, ' + r.chips + ' chips');
     assert(r.active.join() === 'chill', 'active ' + r.active);
-    assert(r.labels.join('|') === 'Scenes|Lamp and bars|Room lights|Plant wall', 'labels ' + r.labels);
+    assert(r.labels.join('|') === 'Scenes|Floor lamp and bars|Room lights|Plant wall', 'labels ' + r.labels);
+    const head = await page.evaluate(() => (document.querySelector('#panel .panel-title') || {}).textContent);
+    assert(head === 'Vibes', 'the panel is called ' + head);
     assert(await focused(page) === 'scene:chill', 'first focus ' + await focused(page));
   });
 
@@ -335,9 +337,10 @@ async function main() {
     assert(await focused(page) === 'look:octane', 'Down to the presets: ' + await focused(page));
     await key(page, 'ArrowDown');
     assert(await focused(page) === 'light:geeni', 'Down: ' + await focused(page));
-    assert(/dimmer or brighter/.test((await sub(page)).text), 'the hint for a light: ' + (await sub(page)).text);
+    assert(/OK turns Geeni lamp on or off\. .* change its brightness/.test((await sub(page)).text), 'the hint names the light: ' + (await sub(page)).text);
     await key(page, 'ArrowDown', 2);
     assert(await focused(page) === 'light:camera', 'Down x2: ' + await focused(page));
+    assert(/^OK turns Camera plug on or off$/.test((await sub(page)).text), 'the hint for a plug (no brightness): ' + (await sub(page)).text);
     await key(page, 'ArrowDown');
     assert(await focused(page) === 'mood:off', 'Down to the moods: ' + await focused(page));
     await key(page, 'ArrowRight');
@@ -369,7 +372,7 @@ async function main() {
     assert(/Sending|On now/.test(at), 'right after OK: ' + at);
     await until(() => page.evaluate(() => /is-active/.test(document.querySelector('#panel .am-look[data-look="rainforest"]').className)), 4000, 'Rainforest not marked on');
     assert((await request(env.pi.port, 'GET', '/api/lights')).body.settings.look === 'rainforest', 'the Pi has it');
-    assert(/Rainforest on the lamp and bars/.test((await sub(page)).text), 'the head says ' + (await sub(page)).text);
+    assert(/Rainforest on the floor lamp and bars/.test((await sub(page)).text), 'the head says ' + (await sub(page)).text);
     await key(page, 'ArrowUp');
     assert(await focused(page) === 'scene:lights-on', 'Up: ' + await focused(page));
   });
