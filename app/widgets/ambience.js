@@ -355,6 +355,42 @@
     return row;
   }
 
+  // One room light in the panel, attribute first: what it is doing, big
+  // ("30%", "On", "Off"), with a dot in its colour, then its name under it
+  // (wraps to two lines, never cut), then a thin level bar for a dimmable
+  // light (a tablet finger sets the level on it). The whole card is the
+  // control: OK turns it on or off, Left/Right change a dimmable light's level.
+  function lightCard(parent, l, width) {
+    var state = !l.reachable ? ' is-gone' : l.on ? ' is-on' : ' is-off';
+    var cell = el('div', 'am-lcell', parent);
+    if (width) cell.style.width = width;
+    var card = el('div', 'f am-lcard' + (l.kind === 'switch' ? ' is-switch' : '') + state + (l.pending ? ' is-pending' : ''), cell);
+    fillCard(card, l);
+    return card;
+  }
+
+  function fillCard(card, l) {
+    var val = el('div', 'am-lcard-val', card);
+    if (l.reachable && l.on) {
+      var dot = el('span', 'am-dot am-lcard-dot is-on', val);
+      dot.style.backgroundColor = lift(l.tone || '#ffd6aa', 0.2);
+      dot.style.setProperty('--am-deep', deep(l.tone || '#ffd6aa'));
+    }
+    el('span', 'am-lcard-num', val, !l.reachable ? T('gone', 'Not answering') : !l.on ? T('off', 'Off')
+      : l.kind === 'switch' ? T('on', 'On') : T('pct', '{n}%', { n: l.pct }));
+    el('div', 'am-lcard-name', card, l.name);
+    // A switch (Grow Lights' plug) has no level: an empty strip keeps the
+    // cards one height.
+    var track = el('div', 'am-lcard-track', card);
+    if (l.kind === 'switch') { el('div', 'am-bar am-bar-none', track); return; }
+    var bar = el('div', 'am-bar', track);
+    var fill = el('i', 'am-bar-fill', bar);
+    var k = l.reachable && l.on ? Math.max(0.02, l.pct / 100) : 0;
+    fill.style.webkitTransform = 'scaleX(' + k + ')';
+    fill.style.transform = 'scaleX(' + k + ')';
+    if (l.reachable && l.on) fill.style.backgroundColor = rgba(l.tone || '#ffd6aa', 0.9);
+  }
+
   function layoutFor(size) {
     if (!size) return 'card';
     if (size.cols <= 1) return 'one';
@@ -568,12 +604,17 @@
       var ls = el('div', 'am-sec am-sec-lights', root);
       el('div', 'am-label', ls, T('lights', 'Room lights'));
       var wrap = el('div', 'am-lights', ls);
+      // Up to four cards side by side, as many rows as it takes (floats:
+      // no grid or flex gap on the TV).
+      var per = Math.min(4, v.lights.length);
+      var w = (Math.floor(10000 / per) / 100) + '%';
       for (var j = 0; j < v.lights.length; j++) {
-        var row = lightRow(wrap, v.lights[j], 'f am-prow', true);
+        var row = lightCard(wrap, v.lights[j], w);
         row.setAttribute('data-key', 'light:' + v.lights[j].id);
         row.setAttribute('data-light', v.lights[j].id);
         page.rows.push(row);
       }
+      el('div', 'am-lclear', wrap);
     } else {
       el('div', 'am-hint am-nolights', root, T('noLights', 'No lights added yet'));
     }
@@ -902,10 +943,12 @@
 
   function barOf(node) {
     for (var n = node; n && n.getAttribute; n = n.parentNode) {
-      if (hasClass(n, 'am-bar')) {
-        var row = n.parentNode && n.parentNode.parentNode;
+      if (hasClass(n, 'am-bar') || hasClass(n, 'am-lcard-track')) {
+        var track = hasClass(n, 'am-bar') ? n.parentNode : n;
+        var bar = hasClass(n, 'am-bar') ? n : n.firstChild;
+        var row = track && track.parentNode;
         var id = row && row.getAttribute ? row.getAttribute('data-light') : null;
-        return id && !hasClass(n, 'am-bar-none') ? { bar: n, row: row, id: id } : null;
+        return id && bar && !hasClass(bar, 'am-bar-none') ? { bar: bar, row: row, id: id } : null;
       }
       if (hasClass(n, 'panel-body')) return null;
     }
@@ -989,7 +1032,7 @@
       var row = page.rows[i];
       if (row.getAttribute('data-light') !== id) continue;
       var focused = hasClass(row, 'is-focused');
-      var fresh = lightRow(document.createElement('div'), l, 'f am-prow', true);
+      var fresh = lightCard(document.createElement('div'), l, '');
       row.className = fresh.className + (focused ? ' is-focused' : '');
       while (row.firstChild) row.removeChild(row.firstChild);
       while (fresh.firstChild) row.appendChild(fresh.firstChild);
@@ -1162,7 +1205,17 @@
       }
       if (from.getAttribute('data-light')) {
         at = rows.indexOf(from);
-        if (dir === 'left' || dir === 'right') { changeLight(from.getAttribute('data-light'), dir === 'left' ? -1 : 1); return true; }
+        // A dimmable light: Left/Right change its level. A plug (Grow Lights)
+        // has none, so Left/Right step to the card beside it instead.
+        // Up/Down go card by card in reading order, then on to the sections.
+        if (dir === 'left' || dir === 'right') {
+          if (hasClass(from, 'is-switch')) {
+            if (dir === 'left') return at > 0 ? rows[at - 1] : true;
+            return at < rows.length - 1 ? rows[at + 1] : true;
+          }
+          changeLight(from.getAttribute('data-light'), dir === 'left' ? -1 : 1);
+          return true;
+        }
         if (dir === 'up') return at > 0 ? rows[at - 1] : (lookBack(lk) || cardBack() || undefined);
         if (dir === 'down') return at < rows.length - 1 ? rows[at + 1] : (chips[0] || true);
       }

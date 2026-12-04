@@ -405,24 +405,54 @@
 @-webkit-keyframes am-pulse { from { opacity: 0.45; } to { opacity: 1; } }
 @keyframes am-pulse { from { opacity: 0.45; } to { opacity: 1; } }
 
-/* Room lights: one row each, the whole row is the control. */
-.am-lights { margin: 0 -0.9rem; }
-.am-prow {
-  padding: 0.5rem 0.9rem;
-  margin-bottom: 0.15rem;
+/* Room lights: attribute-first cards, up to four a row (floats; the
+   width comes from ambience.js). What the light is doing is big; its name
+   sits under it and wraps to two lines (Spanish runs a quarter longer), with
+   room above and below for accents. The whole card is the control. */
+.am-lights { margin: 0 -0.25rem; overflow: hidden; }
+.am-lcell { float: left; width: 25%; padding: 0 0.25rem 0.5rem; box-sizing: border-box; }
+.am-lclear { clear: both; height: 0; }
+.am-lcard {
+  position: relative;
+  min-height: 4.4rem;
+  padding: 0.6rem 0.8rem 0.55rem;
+  box-sizing: border-box;
   border-radius: 0.9rem;
+  background: rgba(255, 255, 255, 0.045);
   border: var(--edge) solid transparent;
 }
-/* One line: the name (up to 40%), the bar, the state. */
-.am-inline .am-lrow-name { flex: 0 0 34%; max-width: 34%; }
-.am-inline .am-bar { flex: 1 1 auto; min-width: 3rem; margin: 0 0 0 1.1rem; }
-.am-inline .am-lrow-state { min-width: 3.4rem; text-align: right; margin-left: 1rem; }
-.am-prow.is-focused { background: var(--card-2); border-color: var(--focus); }
-.am-prow .am-lrow-name { font-size: 1.1rem; }
-.am-prow .am-lrow-state { font-size: 1rem; }
-.am-prow .am-bar { height: 0.36rem; }
-.am-prow.is-gone .am-lrow-name,
-.am-prow.is-gone .am-lrow-dot { opacity: 0.6; }
+.am-lcard.is-focused { background: var(--card-2); border-color: var(--focus); }
+.am-lcard-val {
+  font-size: 1.3rem;
+  font-weight: 300;
+  line-height: 1.3;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.am-lcard-dot { display: inline-block; width: 0.55rem; height: 0.55rem; margin: 0 0.5rem 0 0; vertical-align: 0.2rem; }
+.am-lcard.is-off .am-lcard-val { color: var(--text-2); opacity: 0.75; }
+.am-lcard.is-gone .am-lcard-val { color: #e7bd80; font-size: 1rem; padding: 0.15rem 0 0.1rem; }
+.am-lcard-name {
+  margin-top: 0.1rem;
+  font-size: 0.95rem;
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--text-2);
+  /* Two lines at most; long names wrap rather than clip. */
+  max-height: 2.7rem;
+  overflow: hidden;
+  word-wrap: break-word;
+}
+/* The level: a thin bar in a taller strip a finger can hit on a tablet. */
+.am-lcard-track { padding: 0.4rem 0 0.1rem; }
+.am-lcard-track .am-bar { margin: 0; height: 0.24rem; }
+.am-lcard.is-gone .am-bar { opacity: 0.45; }
+.am-lcard.is-pending .am-lcard-val {
+  -webkit-animation: am-pulse 0.9s ease-in-out infinite alternate;
+  animation: am-pulse 0.9s ease-in-out infinite alternate;
+}
 
 /* Plant wall moods: chips. */
 .am-chips { display: flex; flex-wrap: wrap; }
@@ -534,11 +564,11 @@
 .am-page.is-full .am-card-icon { width: 2.5rem; height: 2.5rem; }
 .am-page.is-full .am-card-name { font-size: 1.5rem; margin-top: 0.8rem; }
 .am-page.is-full .am-card-state { font-size: 0.85rem; min-height: 1.25rem; }
-.am-page.is-full .am-prow { padding: 0.55rem 1rem 0.6rem; }
-.am-page.is-full .am-prow .am-lrow-name { font-size: 1.35rem; }
-.am-page.is-full .am-prow .am-lrow-state { font-size: 1.2rem; }
-.am-page.is-full .am-prow .am-lrow-dot { width: 0.85rem; height: 0.85rem; }
-.am-page.is-full .am-prow .am-bar { height: 0.45rem; }
+.am-page.is-full .am-lcard { padding: 0.75rem 1rem 0.65rem; border-radius: 1.1rem; }
+.am-page.is-full .am-lcard-val { font-size: 1.6rem; }
+.am-page.is-full .am-lcard-name { font-size: 1.15rem; max-height: 3.2rem; }
+.am-page.is-full .am-lcard-dot { width: 0.7rem; height: 0.7rem; }
+.am-page.is-full .am-lcard-track .am-bar { height: 0.32rem; }
 .am-page.is-full .am-chip-text { font-size: 1.2rem; }
 .am-page.is-full .am-chip { padding: 0.5rem 1.3rem 0.55rem; }
 .am-page.is-full .am-chips { padding-bottom: 1.4rem; }
@@ -556,7 +586,7 @@
 .am-page.is-full.has-looks .am-look-sw { height: 2.6rem; }
 .am-page.is-full.has-looks .am-look-lamp { height: 2.6rem; }
 .am-page.is-full.has-looks .am-look-bar { height: 1.8rem; }
-.am-page.is-full.has-looks .am-prow { padding-top: 0.35rem; padding-bottom: 0.4rem; }
+.am-page.is-full.has-looks .am-lcard { padding-top: 0.5rem; padding-bottom: 0.45rem; }
 .am-page.is-full.has-looks .am-chips { padding-bottom: 0.4rem; }
 
 .css-end { top: 0; }

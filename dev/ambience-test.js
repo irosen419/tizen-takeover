@@ -314,7 +314,7 @@ async function main() {
     await openPanel(page);
     const r = await page.evaluate(() => ({
       cards: [].map.call(document.querySelectorAll('#panel .am-card'), (c) => c.getAttribute('data-scene')),
-      rows: document.querySelectorAll('#panel .am-prow').length,
+      rows: document.querySelectorAll('#panel .am-lcard').length,
       chips: document.querySelectorAll('#panel .am-chip').length,
       active: [].map.call(document.querySelectorAll('#panel .am-card.is-active'), (c) => c.getAttribute('data-scene')),
       labels: [].map.call(document.querySelectorAll('#panel .am-label'), (c) => c.firstChild.textContent)
@@ -405,23 +405,23 @@ async function main() {
     assert(await focused(page) === 'light:geeni', 'on the Geeni lamp');
     await page.keyboard.press('ArrowRight');
     await sleep(40);
-    const now = await page.evaluate(() => document.querySelector('#panel .am-prow[data-light="geeni"] .am-lrow-state').textContent);
+    const now = await page.evaluate(() => document.querySelector('#panel .am-lcard[data-light="geeni"] .am-lcard-num').textContent);
     assert(now === '90%', 'right away (85% to the next step): ' + now);
     await until(() => Math.round(env.mock.state('light.example_geeni_1').attributes.brightness * 100 / 255) === 90, 4000, 'the lamp did not go to 90%');
     await settle();
     assert(await focused(page) === 'light:geeni', 'focus moved: ' + await focused(page));
-    assert(await page.evaluate(() => document.querySelector('#panel .am-prow[data-light="geeni"] .am-lrow-state').textContent) === '90%', 'after the push');
+    assert(await page.evaluate(() => document.querySelector('#panel .am-lcard[data-light="geeni"] .am-lcard-num').textContent) === '90%', 'after the push');
   });
 
   await check('rollback: Home Assistant refuses a light; the level goes back and the head says so', async () => {
     env.mock.light('light.example_geeni_1', 'refuse');
     await page.keyboard.press('ArrowLeft');
     await sleep(40);
-    assert(await page.evaluate(() => document.querySelector('#panel .am-prow[data-light="geeni"] .am-lrow-state').textContent) === '80%', 'not shown at once');
+    assert(await page.evaluate(() => document.querySelector('#panel .am-lcard[data-light="geeni"] .am-lcard-num').textContent) === '80%', 'not shown at once');
     await until(async () => /refused/.test((await sub(page)).text), 4000, 'no message');
     const s = await sub(page);
     assert(/am-sub-bad/.test(s.cls), 'not marked as a problem: ' + s.cls);
-    await until(() => page.evaluate(() => document.querySelector('#panel .am-prow[data-light="geeni"] .am-lrow-state').textContent === '90%'), 3000, 'the level did not go back');
+    await until(() => page.evaluate(() => document.querySelector('#panel .am-lcard[data-light="geeni"] .am-lcard-num').textContent === '90%'), 3000, 'the level did not go back');
     env.mock.light('light.example_geeni_1', 'ok');
   });
 
@@ -463,7 +463,7 @@ async function main() {
     const g = env.mock.state('light.example_geeni_1');
     assert(Math.round(g.attributes.brightness * 100 / 255) === 20 && g.attributes.color_temp_kelvin === 2200, 'the Geeni lamp: ' + JSON.stringify(g.attributes));
     await until(() => page.evaluate(() => /is-active/.test(document.querySelector('#panel .am-card[data-scene="chill"]').className)), 3000, 'Chill night not on');
-    const row = await page.evaluate(() => document.querySelector('#panel .am-prow[data-light="sengled"]').className + ' ' + document.querySelector('#panel .am-prow[data-light="sengled"] .am-lrow-state').textContent);
+    const row = await page.evaluate(() => document.querySelector('#panel .am-lcard[data-light="sengled"]').className + ' ' + document.querySelector('#panel .am-lcard[data-light="sengled"] .am-lcard-num').textContent);
     assert(/is-gone/.test(row) && /Not answering/.test(row), 'the Sengled row: ' + row);
     await key(page, 'Escape');
     await until(() => page.evaluate(() => !window.HUB_TEST.open()), 5000, 'the panel did not close');
@@ -512,6 +512,46 @@ async function main() {
     assert(/^scene:/.test(await focused(page)), 'Down from the button: ' + await focused(page));
     await key(page, 'Escape');
     await key(page, 'Escape');
+  });
+
+  await check('room lights as cards in Spanish +25%: one row of three, long names wrap and never clip, a plug steps sideways', async () => {
+    // The real room's shape: a plug and two dimmable lamps, with long names
+    // (accents, ñ) standing in for Spanish ones. Names are never translated.
+    const cfg = ambience.validateConfig({ lights: [
+      { id: 'grow', name: 'Luces de cultivo Ññ', entity: 'switch.example_camera_plug', kind: 'switch' },
+      { id: 'genie', name: 'Lámpara Geeni Áé', entity: 'light.example_geeni_1', kind: 'light' },
+      { id: 'desk', name: 'Lámpara de escritorio ÁÉ', entity: 'light.example_geeni_2', kind: 'light' }
+    ], scenes: [], moods: [] });
+    const room = await startPi({ config: cfg, env: { HA_URL: env.mock.url, HA_TOKEN: env.mock.token } });
+    await until(async () => (await request(room.port, 'GET', '/api/ambience')).body.ambience.state === 'ok', 5000, 'the hub server did not read the lights');
+    const p = await open({ pi: room, lang: 'es', grow: true });
+    await openPanel(p);
+    const r = await p.evaluate(() => {
+      const body = document.querySelector('#panel .panel-body').getBoundingClientRect();
+      return [].map.call(document.querySelectorAll('#panel .am-lcard'), (c) => {
+        const b = c.getBoundingClientRect();
+        const n = c.querySelector('.am-lcard-name');
+        const v = c.querySelector('.am-lcard-val');
+        return { id: c.getAttribute('data-light'), top: Math.round(b.top), inside: b.left >= body.left - 1 && b.right <= body.right + 1,
+          nameClipped: n.scrollHeight > n.clientHeight + 1, valClipped: v.scrollHeight > v.clientHeight + 1, lines: Math.round(n.clientHeight / parseFloat(getComputedStyle(n).lineHeight)),
+          bar: !!c.querySelector('.am-bar:not(.am-bar-none)'), h: Math.round(b.height), text: c.innerText.replace(/\s+/g, ' ') };
+      });
+    });
+    assert(r.map((c) => c.id).join() === 'grow,genie,desk', 'cards ' + JSON.stringify(r));
+    assert(r[0].top === r[1].top && r[1].top === r[2].top, 'not one row: ' + JSON.stringify(r));
+    assert(r.every((c) => c.inside && !c.nameClipped && !c.valClipped), 'clipped or outside: ' + JSON.stringify(r));
+    assert(!r[0].bar && r[1].bar && r[2].bar, 'only the dimmable lamps have a level bar: ' + JSON.stringify(r));
+    assert(r[0].h === r[1].h && r[1].h === r[2].h, 'cards one height: ' + JSON.stringify(r));
+    assert(/^Encendido/.test(r[0].text) && /Luces de cultivo/.test(r[0].text), 'the plug reads on, its name under it: ' + r[0].text);
+    for (let i = 0; i < 4 && (await focused(p)) !== 'light:grow'; i++) await key(p, 'ArrowDown');
+    assert(await focused(p) === 'light:grow', 'Down to the plug: ' + await focused(p));
+    await key(p, 'ArrowRight');
+    assert(await focused(p) === 'light:genie', 'Right from a plug goes to the next card: ' + await focused(p));
+    await key(p, 'ArrowDown');
+    assert(await focused(p) === 'light:desk', 'Down goes card by card: ' + await focused(p));
+    assert(!p.ctx.errors.length, 'console: ' + p.ctx.errors.join(' | '));
+    await p.ctx.close();
+    await room.server.close();
   });
 
   await check('not set up (no HA_TOKEN): the tile says "Set up lights", the panel says how', async () => {
