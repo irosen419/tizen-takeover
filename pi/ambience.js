@@ -489,6 +489,10 @@ function request(method, url, token, body, timeoutMs) {
  * o.log, o.now
  * o.timeoutMs, o.screenMs, o.idleMs, o.rateEveryMs   for tests
  * o.manual       no timers: tests call poll() themselves
+ * o.wallOff()    optional: turns the plant wall off through its moods
+ *                controller (Wall off), so a mood or wall effect on it ends
+ *                there too. Resolves 'ok' | 'refused' | 'no-answer', or null
+ *                to send the off here as before.
  */
 function createController(o) {
   const env = o.env || { configured: false, problem: '' };
@@ -804,6 +808,15 @@ function createController(o) {
   }
 
   function sendMood(mood) {
+    // An off goes through the moods controller when there is one: a raw off
+    // here would leave its mood or effect "on" there (Lights follow then
+    // thinks the wall is in use).
+    if (typeof o.wallOff === 'function' && mood.state.on === false) {
+      return Promise.resolve().then(() => o.wallOff()).then((r) => r || sendRaw(mood), () => 'no-answer');
+    }
+    return sendRaw(mood);
+  }
+  function sendRaw(mood) {
     return wledCall(mood.state).then((r) => (r.status >= 200 && r.status < 300 ? 'ok' : 'refused'), () => 'no-answer');
   }
 

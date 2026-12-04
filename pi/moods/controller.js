@@ -1900,7 +1900,14 @@ function createController(opts) {
   }
   // Something Ian put on the wall (a mood, a wall effect, Wall sections) is left
   // alone: no question, no effect. Wall off, or the wall as it was before any mood, is free.
-  function wallTaken() { return !!(st.current || st.fx || st.base === 'sections'); }
+  // A mood or effect the hub still holds while Ambience's read sees the wall
+  // switched off since (turned off outside the hub) is free too.
+  function offOutside() {
+    if (!(st.current || st.fx)) return false;
+    const seen = wledSeen();
+    return !!(seen && seen.reachable && seen.on === false && stale());
+  }
+  function wallTaken() { return !!(st.current || st.fx || st.base === 'sections') && !offOutside(); }
   // Taken for a Lights follow pick: Lights follow's own effect may be swapped.
   function followTaken() { return wallTaken() && !(st.fx && st.fx.by === 'follow' && !st.current); }
   // What a screen needs to ask: { ask, effects }. No ask when the wall is taken,
@@ -1914,9 +1921,21 @@ function createController(opts) {
   // in the queue, so a mood set a moment before wins). Same path as any wall effect:
   // compile safety, power cap, flash cap, snapshot for Mood off.
   function followFx(id) {
-    return queue(() => {
+    return queue(async () => {
       if (typeof id !== 'string' || !followChoices().some((e) => e.id === id)) throw bad('pick one of the sound effects for Lights follow');
       if (followTaken()) return { ok: true, result: 'taken', applied: false, now: nowOf() };
+      // The wall was switched off outside the hub: what the hub still held is
+      // forgotten as Wall off would (its director and renderer stop), so the
+      // effect's own Mood off later leaves the wall off again.
+      if (offOutside()) {
+        await stopActive();
+        st.current = null;
+        st.fx = null;
+        st.snapshot = null;
+        st.snapBase = null;
+        st.base = 'off';
+        log('moods: the wall was switched off outside the hub; what it held is forgotten');
+      }
       return doFx(id, { by: 'follow' });
     });
   }
