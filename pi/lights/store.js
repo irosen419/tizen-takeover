@@ -112,12 +112,24 @@ function createStore(opt) {
     const was = s.on;
     setAll(Object.assign(c, extra));
     if (!was && s.on) onRev = s.rev;
+    if (c.follow !== undefined && Object.keys(c).length === 1) { log('music lights: follow Spotify switched ' + (s.follow ? 'on' : 'off')); return status(); }
     if (c.wall !== undefined && Object.keys(c).length === 1) { log('music lights: wall sync switched ' + (s.wall ? 'on' : 'off')); return status(); }
     if (c.look) log('music lights: preset picked' + (was ? ', music lights off' : ''));
     else if (c.look === '') log('music lights: preset cleared');
     else if (was !== s.on) log('music lights: switched ' + (s.on ? 'on' : 'off'));
     else log('music lights: settings changed');
     return status();
+  }
+
+  // Spotify just started playing on the Pi's own speaker (soloistws.js):
+  // with follow on, music lights switch on, as ./hub lights on would.
+  // Returns true when it switched them on.
+  function followStart() {
+    if (!s.follow || s.on) return false;
+    setAll({ on: true, offReason: '', gaveWay: [] });
+    onRev = s.rev;
+    log('music lights: switched on (Spotify started on the Pi\'s speaker)');
+    return true;
   }
 
   // The lights are about to be set another way through the hub (Ambience).
@@ -236,7 +248,7 @@ function createStore(opt) {
     return status();
   }
 
-  return { change: change, giveWay: giveWay, engineReport: engineReport, status: status, settings: () => s, screenData: screenData, saveLook: saveLook, forgetLook: forgetLook, lookById: lookById };
+  return { change: change, followStart: followStart, giveWay: giveWay, engineReport: engineReport, status: status, settings: () => s, screenData: screenData, saveLook: saveLook, forgetLook: forgetLook, lookById: lookById };
 }
 
 module.exports = { FILE: FILE, ENGINE_STALE_MS: ENGINE_STALE_MS, createStore: createStore };

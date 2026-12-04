@@ -134,8 +134,16 @@ function cleanData(d, allowHttp) {
     progressMs: track ? Math.min(num(d.progressMs), track.durationMs || num(d.progressMs)) : 0,
     at: num(d.at), device: device, shuffle: d.shuffle === true,
     repeat: d.repeat === 'track' || d.repeat === 'context' ? d.repeat : 'off', playedAt: num(d.playedAt),
-    vibe: cleanVibeFor(d.vibe, track)
+    vibe: cleanVibeFor(d.vibe, track),
+    // What comes next, only when the Pi's own speaker (Spotify Soloist,
+    // soloistws.js) plays this song: at most 3 { title, artist }.
+    next: track ? cleanNext(d.next) : []
   };
+}
+
+function cleanNext(list) {
+  return (Array.isArray(list) ? list : []).filter((x) => isObj(x) && cleanText(x.title, 200))
+    .slice(0, 3).map((x) => ({ title: cleanText(x.title, 200), artist: cleanText(x.artist, 120) }));
 }
 
 function cleanResource(r, allowHttp) {

@@ -170,6 +170,7 @@
     'nowplaying.tagOffline': 'Sin conexión',
     'nowplaying.podcast': 'Pódcast',
     'nowplaying.chipOn': 'En {device}',
+    'nowplaying.upNext': 'A continuación',
     'nowplaying.chipShuffle': 'Aleatorio',
     'nowplaying.chipRepeatOne': 'Repetir una',
     'nowplaying.chipRepeat': 'Repetir',

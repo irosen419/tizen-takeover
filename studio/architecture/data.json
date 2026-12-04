@@ -2235,6 +2235,42 @@
      ]
     },
     {
+     "id": "pi.soloist",
+     "title": "Soloist events",
+     "kind": "component",
+     "status": "live",
+     "summary": "Listens to Spotify Soloist (the Pi's own speaker, Home Hub) on 127.0.0.1:8099 for play, pause, song and queue events.",
+     "details": [
+      "Spotify Soloist runs on the Pi as the Spotify Connect speaker Home Hub (Docker container soloist, started by the user unit soloist). Its local WebSocket has no password, so it only listens on 127.0.0.1; the hub's container uses the host network and connects there, trying again slower and slower when Soloist is not up.",
+      "A start, pause or song change makes the Spotify reader ask Spotify at once, so Now Playing moves in about a second. The next songs in Soloist's queue become Up next on the Now Playing page, only for the song the Pi's speaker plays. With follow on (./hub lights follow on), Spotify starting on Home Hub switches music lights on; the first word after a hub restart does not."
+     ],
+     "files": [
+      "pi/soloistws.js",
+      "pi/soloistws-test.js",
+      "pi/soloist/soloist.sh"
+     ],
+     "talksTo": [
+      {
+       "to": "pi.spotify",
+       "label": "asks Spotify now on a start or song change",
+       "dir": "out"
+      },
+      {
+       "to": "pi.server.resources.nowplaying",
+       "label": "adds Up next",
+       "dir": "out"
+      },
+      {
+       "to": "pi.lights",
+       "label": "switches music lights on (follow)",
+       "dir": "out"
+      }
+     ],
+     "notes": [
+      "Never logs a song: only connected or not."
+     ]
+    },
+    {
      "id": "pi.vibe",
      "title": "Song vibe lookup",
      "kind": "component",
