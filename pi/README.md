@@ -325,6 +325,10 @@ The server asks Home Assistant how the lights are every 10 seconds while a TV is
 
 `pi/heatwatch.js` reads the Zigbee Environment sensor (behind a canvas on the plant wall) from Home Assistant once a minute. At 38 C (100.4 F) it logs a warning and shows a message on the TV (at most every 30 minutes); at 45 C (113 F) it sends Wall off, the same as `./hub moods walloff`, with a 10 minute cooldown before it would send it again. It never turns the wall back on. Install (a systemd user timer, nothing stays running): `pi/heatwatch/install.sh`; remove: `pi/heatwatch/install.sh --remove`. Settings in `.env.example`. Log: `journalctl --user -u hub-heatwatch.service -n 20`. Test: `node pi/heatwatch-test.js`.
 
+## Nightly Home Assistant backup
+
+`backup/ha-backup.sh` packs the Home Assistant config folder (no history database), `data/` (no photos) and `.env`, encrypts it with age to a public key (the private key is only in the owner's password manager) and uploads it to the private R2 bucket `home-hub-ha-backups` every night at 3:30 AM Central, keeping 7 daily and 4 weekly. Setup, the restore test and a full restore: `backup/README.md`. Test: `node pi/habackup-test.js`.
+
 ## Music lights (the lamp and bars follow the music)
 
 The Govee floor lamp and light bars follow whatever the Pi plays: your phone over Bluetooth, Spotify, anything going to the speaker. A small engine runs on the Pi itself (`pi/lights/engine.js`, not in Docker, because it listens to the Pi's own sound) as the user unit `music-lights`. The hub keeps the settings; you change them with `./hub lights` (or the mailbox), later from the phone and the TV.

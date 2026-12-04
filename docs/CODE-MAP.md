@@ -115,6 +115,7 @@ More detail: "Writing a widget" in `README.md` and the top of `app/hub.js`.
 - Version: a PR never changes it. Right before merging, run `node dev/bump.js minor` (or `patch`) (see `docs/process.md`). The Pi server has its own version in `pi/server.js`.
 - Deploy: merge to `main`, then jsDelivr serves it to the TV (the About panel on the Clock page shows the real version). The Pi pulls `main` by itself every 5 minutes (`pi/autopull/autopull.sh`, a systemd user timer from `pi/autopull/install.sh`; test `pi/autopull-test.js`) and restarts the hub, then the budget app, only when a server file in `pi/` changed; pages the Pi serves reload through `app/appver.js` (test `dev/appver-test.js`). `hubup` (`pi/aliases.sh`) is for the first install or a stuck pull. Data changes go through the mailbox and need no restart.
 - Wall heat watchdog: `pi/heatwatch.js` (test `pi/heatwatch-test.js`), run once a minute by a systemd user timer from `pi/heatwatch/install.sh` (nothing idles). Reads the Zigbee Environment sensor from Home Assistant, warns at 38 C, sends Wall off (`POST /api/moods/look`) at 45 C, never turns the wall back on.
+- Nightly Home Assistant backup: `pi/backup/ha-backup.sh` (tar + age encryption, systemd user timer `pi/backup/ha-backup.timer`, 3:30 AM Central) and `pi/habackup.js` (R2 upload, keep 7 daily + 4 weekly; test `pi/habackup-test.js`). Health check `pi/health/checks.d/ha-backup.py`. Setup, restore and the restore test: `pi/backup/README.md`.
 
 ## 8. Where to look when...
 

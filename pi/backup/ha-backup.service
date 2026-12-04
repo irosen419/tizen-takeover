@@ -1,0 +1,16 @@
+# Nightly Home Assistant backup to R2 (pi/backup/ha-backup.sh). A systemd user
+# unit; install and undo: pi/backup/README.md. %h is your home folder.
+[Unit]
+Description=Home Hub nightly Home Assistant backup to R2
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/code/tizen-takeover/pi
+ExecStart=/bin/sh %h/code/tizen-takeover/pi/backup/ha-backup.sh
+# The R2 keys and the age public key are HH_HA_BACKUPS_ lines in pi/.env
+# (never here: this file is public).
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=1h
