@@ -601,14 +601,16 @@
       if (r.estimate) { el('span', 'nw-pchk-tag', dt, STRINGS.chkEst); row.className += ' is-est'; }
       el('span', 'nw-pchk-bal', row, cash(r.balance));
       var t = r.change === null ? '' : toneOf(r.change);
-      if (i > 0 && c.months[i - 1].estimate) t += ' is-soft';
+      if (r.prevEstimate) t += ' is-soft';
       el('span', 'nw-pchk-chg' + (t ? ' ' + t : ''), row, r.change === null ? '' : signedCash(r.change));
     }
     if (c.waiting) {
       el('div', 'nw-pnote', box, STRINGS.chkWait);
-    } else if (!c.latest) {
+    } else if (!c.latest && !c.months[c.months.length - 1].estimate) {
+      // The first real month (any before it are estimates).
       var x = CHK();
-      if (x) el('div', 'nw-pnote', box, fill(STRINGS.chkFirst, { date: dayText(x.nextDay(Math.max(c.months[0].day + 1, todayNum()))) }));
+      var newest = c.months[c.months.length - 1].day;
+      if (x) el('div', 'nw-pnote', box, fill(STRINGS.chkFirst, { date: dayText(x.nextDay(Math.max(newest + 1, todayNum()))) }));
     }
   }
 

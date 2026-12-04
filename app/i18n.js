@@ -881,6 +881,7 @@
     'checking.partTag': '{paid} de {of} pagadas',
     'checking.partNote': 'Guardado el último día de espera, antes de que se pagaran todas las tarjetas.',
     'checking.estTag': 'Estimación',
+    'checking.estHero': 'Estimación del {date}',
     'checking.estKey': 'Las barras punteadas son estimaciones',
     'checking.estKeyShort': 'Punteadas: estimaciones',
     'checking.estNote': 'Las estimaciones se calculan hacia atrás con los movimientos de la cuenta corriente, no se guardaron ese día. Sirven para comparar.',

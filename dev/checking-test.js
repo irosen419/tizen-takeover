@@ -245,6 +245,10 @@ async function main() {
     const j = M.derive({ months: [{ date: '2027-01-05', balance: 1362.4 }].concat(EST.months) });
     assert(j.months.length === 6 && j.months[0].date === '2026-08-04' && j.latest && j.latest.change === 212, 'January: ' + JSON.stringify(j.latest));
     assert(M.derive(UP).months.every((m) => m.estimate === false), 'no flag means real');
+    const late = M.derive({ months: [7, 6, 5, 4, 3, 2].map((k, i) => ({ date: '2027-0' + k + '-02', balance: 100 + i })).concat([{ date: '2027-01-05', balance: 50, estimate: true }]) });
+    assert(late.months.length === 6 && late.months[0].prevEstimate === true && late.months[1].prevEstimate === false, 'hidden estimate: ' + JSON.stringify(late.months[0]));
+    const onlyEst = M.derive({ months: EST.months.slice(1) });
+    assert(onlyEst.latest === null && onlyEst.months[5].estimate === true, 'only estimates');
   });
 
   const env = await H.start({});
@@ -335,6 +339,13 @@ async function main() {
       } finally { await page.ctx.close(); }
       await sizesClean(env, [[1, 2], [6, 1], [3, 2], [3, 3], [4, 3], [6, 4]]);
       await sizesClean(env, [[3, 2], [3, 3], [4, 3], [6, 4]], { lang: 'es', long: true });
+      // Newest is an estimate (December still waiting): never "Saved".
+      await env.setBudget(snap({ months: EST.months.slice(1) }));
+      const p2 = await open(env, { w: 4, h: 3 });
+      try {
+        const t = (await text(p2, SEL)).replace(/\s+/g, ' ');
+        assert(/Estimate for Nov 3/.test(t) && !/Saved/.test(t), t);
+      } finally { await p2.ctx.close(); }
       await env.setBudget(snap());
     });
 

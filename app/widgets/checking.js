@@ -63,6 +63,7 @@
     partTag: '{paid} of {of} paid',
     partNote: 'Saved on the last day it waits, before every card was paid.',
     estTag: 'Estimate',
+    estHero: 'Estimate for {date}',
     estKey: 'Dashed bars are estimates',
     estKeyShort: 'Dashed: estimates',
     estNote: 'Estimates are worked back from the checking transactions, not saved on the day. They are there to compare against.',
@@ -430,6 +431,12 @@
       num = el('div', 'ck-hero-num', box, cash(only.balance));
       cap = el('div', 'ck-hero-cap ck-cut', box);
       var nx = m.waiting ? null : nextAfter(only.day);
+      if (only.estimate) {
+        box.className += ' is-est';
+        fitForms(cap, [fill(STRINGS.estHero, { date: shortDate(only.day) }), STRINGS.estTag]);
+        fitWidth(num);
+        return box;
+      }
       fitForms(cap, [fill(STRINGS.first, { date: shortDate(only.day) }) + (nx !== null ? ' · ' + fill(STRINGS.next, { date: shortDate(nx) }) : ''),
         fill(STRINGS.first, { date: shortDate(only.day) })]);
     }
@@ -543,7 +550,7 @@
       el('span', 'ck-prow-bal', row, cash(r.balance));
       var t = r.change === null ? '' : tone(r.change);
       // A change against an estimate is quiet too.
-      if (i > 0 && m.months[i - 1].estimate) t += ' is-soft';
+      if (r.prevEstimate) t += ' is-soft';
       el('span', 'ck-prow-chg' + (t ? ' ' + t : ''), row, r.change === null ? '' : signedCash(r.change));
     }
     var nx = m.waiting ? null : nextAfter(m.months[m.months.length - 1].day);

@@ -20,8 +20,12 @@
  *
  *   derive(section)   null, or { months: [{ day, date, balance, change, partial }]
  *                     oldest first (change null on the first; partial null,
- *                     or { paid, of } when saved before every card was paid),
- *                     latest: { from, to, change } or null with one month,
+ *                     or { paid, of } when saved before every card was paid;
+ *                     estimate true or false; prevEstimate true when the
+ *                     change is against an estimate, even one no longer shown),
+ *                     latest: { from, to, change } between the two newest
+ *                     months, or null with one month or when either of them
+ *                     is an estimate (the big change stays on real months),
  *                     waiting: null, or { since, missing: [names], cap }
  *                     (day numbers; cap may be null), only when newer than
  *                     the newest month }.
@@ -82,7 +86,7 @@
       if (day === null || typeof r.balance !== 'number' || !isFinite(r.balance)) continue;
       var part = null;
       if (whole(r.paid) && whole(r.cards) && r.paid < r.cards) part = { paid: r.paid, of: r.cards };
-      rows.push({ day: day, date: r.date, balance: r.balance, change: null, partial: part, estimate: r.estimate === true });
+      rows.push({ day: day, date: r.date, balance: r.balance, change: null, partial: part, estimate: r.estimate === true, prevEstimate: false });
     }
     if (!rows.length) return null;
     rows.sort(function (a, b) { return a.day - b.day; });
@@ -91,7 +95,10 @@
       if (out.length && out[out.length - 1].day === rows[i].day) continue;
       out.push(rows[i]);
     }
-    for (i = 1; i < out.length; i++) out[i].change = (cents(out[i].balance) - cents(out[i - 1].balance)) / 100;
+    for (i = 1; i < out.length; i++) {
+      out[i].change = (cents(out[i].balance) - cents(out[i - 1].balance)) / 100;
+      out[i].prevEstimate = out[i - 1].estimate; // the change is against an estimate
+    }
     // The newest month and the five calendar months before it (changes are
     // worked first, so the oldest one shown still has its change).
     var top = monthNum(out[out.length - 1].day);
