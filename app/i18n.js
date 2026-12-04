@@ -89,7 +89,7 @@
     'hub.layout.awws-money': 'Dinero AWWS',
     'hub.layout.budget': 'Presupuesto',
     'hub.layout.plant-wall': 'Plantas',
-    'hub.layout.ambience-test': 'Prueba de ambiente',
+    'hub.layout.ambience-test': 'Prueba de Vibras',
     'hub.layout.architecture-test': 'Arquitectura del hub',
     'hub.layout.grocery-test': 'Prueba del súper',
     'hub.layout.groceries': 'Compras',
@@ -249,7 +249,7 @@
      * Key 'ambience.<name>'; the English is in ambience.js (T). Light, scene
      * and mood names come from the Pi's settings and are never translated.
      * {names} is one name, "A y B" or "A y 2 más" (ambience.and, .andMore). */
-    'ambience.title': 'Ambiente',
+    'ambience.title': 'Vibras',
     'ambience.lightsOn': 'Luces encendidas',
     'ambience.lightsOff': 'Luces apagadas',
     'ambience.someOn': '{n} de {m} encendidas',
@@ -285,13 +285,15 @@
     'ambience.hintScene': 'OK aplica la escena',
     'ambience.hintLight': '◀ ▶ más tenue o más brillante · OK la enciende o la apaga',
     'ambience.hintSwitch': 'OK lo enciende o lo apaga',
+    'ambience.hintLightName': 'OK enciende o apaga {name}. ◀ ▶ cambian su brillo.',
+    'ambience.hintSwitchName': 'OK enciende o apaga {name}',
     'ambience.hintMood': 'OK cambia la pared de plantas',
-    'ambience.looks': 'Lámpara y barras',
+    'ambience.looks': 'Lámpara de pie y barras',
     'ambience.looksPaused': 'en pausa por las luces con música',
     'ambience.looksApp': 'Escena de Govee',
     'ambience.looksMoving': 'Se mueve despacio',
-    'ambience.lookOn': '{name} en la lámpara y las barras',
-    'ambience.hintLook': 'OK cambia la lámpara y las barras a la vez (se apagan las luces con música)',
+    'ambience.lookOn': '{name} en la lámpara de pie y las barras',
+    'ambience.hintLook': 'OK cambia la lámpara de pie y las barras a la vez (se apagan las luces con música)',
     'ambience.hintGone': 'No responde, así que no se le puede enviar nada',
     'ambience.errPi': 'No se pudo conectar con la Pi. No cambió nada.',
     'ambience.errBusy': 'Demasiadas pulsaciones. Inténtalo de nuevo en un momento.',
@@ -300,13 +302,13 @@
     'ambience.errFailed': 'Ninguna luz respondió. No cambió nada.',
     'ambience.errRefused': 'Home Assistant lo rechazó.',
     'ambience.liveOff': 'Las actualizaciones en vivo están apagadas',
-    'ambience.liveOffHint': 'Ambiente necesita la Pi. Revisa HUB_CONFIG.live en config.js.',
+    'ambience.liveOffHint': 'Vibras necesita la Pi. Revisa HUB_CONFIG.live en config.js.',
     'ambience.waiting': 'Esperando a la Pi',
     'ambience.waitingHint': 'Las luces vienen de la Pi.',
     'ambience.offline': 'No se puede conectar con la Pi',
     'ambience.update': 'La Pi necesita una actualización',
     'ambience.updateHint': 'En la Pi: git pull y luego docker compose restart hub.',
-    'ambience.broken': 'No se pudo mostrar Ambiente.',
+    'ambience.broken': 'No se pudo mostrar Vibras.',
 
     /* ---- Moods: the plant wall's moods (app/widgets/moods.js, moods-touch.js) ----
      * Key 'moods.<name>'; the English is in the widget (T). Mood names and

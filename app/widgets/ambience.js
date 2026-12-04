@@ -1,6 +1,8 @@
 /*
- * Ambience: the room's lights from the TV. Scenes ("Chill night"), each
- * light's level, and the plant wall's moods when there is one.
+ * Vibes ("Vibras"; the widget id stays 'ambience' so saved layouts keep
+ * working): the room's lights from the TV. Scenes ("Chill night"), each
+ * light's level (Grow Lights, Geeni Lamp, Desk Lamp: names come from the
+ * Pi), the floor lamp and bars, and the plant wall's moods when there is one.
  *
  * Everything comes from the Pi (pi/ambience.js) through the live line, as
  * the resource "ambience": the lights (name, on, level, answering, flaky),
@@ -17,12 +19,13 @@
  * column is the bulb and a count; a strip is one line; two rows add the
  * dots; wide and tall tiles add a row per light with its level.
  *
- * The panel: Scenes (cards on a rail; Left/Right, OK applies), Lamp and
- * bars (paired presets for the Govee floor lamp and light bars, from the
+ * The panel: Scenes (cards on a rail; Left/Right, OK applies), Floor lamp
+ * and bars (paired presets for the Govee floor lamp and light bars, from the
  * Pi's resource "lightlooks", pi/lights/store.js; OK sets both lights and
  * stops music lights; a small picture shows the lamp and both bars), Room lights
- * (one row each; Left/Right dim or brighten by 10, faster when held, OK
- * turns it on or off) and Plant wall (mood chips) when the Pi has one.
+ * (a card each, up to four a row; Left/Right dim or brighten by 10, faster
+ * when held, or step past a plug; OK turns it on or off) and Plant wall
+ * (mood chips) when the Pi has one.
  * A choice shows at once ("Sending...") and is confirmed by the Pi's push,
  * or rolled back with a plain message. No typing, no on/off switches.
  *
@@ -237,7 +240,7 @@
     if (!live || ls === 'off') {
       v.kind = 'liveoff';
       v.msg = T('liveOff', 'Live updates are off');
-      v.hint = T('liveOffHint', 'Ambience needs the Pi. Check HUB_CONFIG.live in config.js.');
+      v.hint = T('liveOffHint', 'Vibes needs the Pi. Check HUB_CONFIG.live in config.js.');
       return v;
     }
     if (!d || typeof d !== 'object') {
@@ -351,6 +354,42 @@
     fill.style.transform = 'scaleX(' + k + ')';
     if (l.reachable && l.on) fill.style.backgroundColor = rgba(l.tone || '#ffd6aa', 0.9);
     return row;
+  }
+
+  // One room light in the panel, attribute first: what it is doing, big
+  // ("30%", "On", "Off"), with a dot in its colour, then its name under it
+  // (wraps to two lines, never cut), then a thin level bar for a dimmable
+  // light (a tablet finger sets the level on it). The whole card is the
+  // control: OK turns it on or off, Left/Right change a dimmable light's level.
+  function lightCard(parent, l, width) {
+    var state = !l.reachable ? ' is-gone' : l.on ? ' is-on' : ' is-off';
+    var cell = el('div', 'am-lcell', parent);
+    if (width) cell.style.width = width;
+    var card = el('div', 'f am-lcard' + (l.kind === 'switch' ? ' is-switch' : '') + state + (l.pending ? ' is-pending' : ''), cell);
+    fillCard(card, l);
+    return card;
+  }
+
+  function fillCard(card, l) {
+    var val = el('div', 'am-lcard-val', card);
+    if (l.reachable && l.on) {
+      var dot = el('span', 'am-dot am-lcard-dot is-on', val);
+      dot.style.backgroundColor = lift(l.tone || '#ffd6aa', 0.2);
+      dot.style.setProperty('--am-deep', deep(l.tone || '#ffd6aa'));
+    }
+    el('span', 'am-lcard-num', val, !l.reachable ? T('gone', 'Not answering') : !l.on ? T('off', 'Off')
+      : l.kind === 'switch' ? T('on', 'On') : T('pct', '{n}%', { n: l.pct }));
+    el('div', 'am-lcard-name', card, l.name);
+    // A switch (Grow Lights' plug) has no level: an empty strip keeps the
+    // cards one height.
+    var track = el('div', 'am-lcard-track', card);
+    if (l.kind === 'switch') { el('div', 'am-bar am-bar-none', track); return; }
+    var bar = el('div', 'am-bar', track);
+    var fill = el('i', 'am-bar-fill', bar);
+    var k = l.reachable && l.on ? Math.max(0.02, l.pct / 100) : 0;
+    fill.style.webkitTransform = 'scaleX(' + k + ')';
+    fill.style.transform = 'scaleX(' + k + ')';
+    if (l.reachable && l.on) fill.style.backgroundColor = rgba(l.tone || '#ffd6aa', 0.9);
   }
 
   function layoutFor(size) {
@@ -566,11 +605,18 @@
       var ls = el('div', 'am-sec am-sec-lights', root);
       el('div', 'am-label', ls, T('lights', 'Room lights'));
       var wrap = el('div', 'am-lights', ls);
+      // Up to four cards side by side, as many rows as it takes (floats:
+      // no grid or flex gap on the TV).
+      var per = Math.min(4, v.lights.length);
+      var w = (Math.floor(10000 / per) / 100) + '%';
       for (var j = 0; j < v.lights.length; j++) {
-        var row = lightRow(wrap, v.lights[j], 'f am-prow', true);
+        var row = lightCard(wrap, v.lights[j], w);
         row.setAttribute('data-key', 'light:' + v.lights[j].id);
         row.setAttribute('data-light', v.lights[j].id);
         page.rows.push(row);
+        // Each full row ends with a clear, so a taller card (a name on two
+        // lines) never snags the next row's first card.
+        if ((j + 1) % per === 0 || j === v.lights.length - 1) el('div', 'am-lclear', wrap);
       }
     } else {
       el('div', 'am-hint am-nolights', root, T('noLights', 'No lights added yet'));
@@ -672,7 +718,7 @@
     if (!all.length) return false;
     root.className += ' has-looks';
     var sec = el('div', 'am-sec am-sec-looks', root);
-    var lab = el('div', 'am-label', sec, T('looks', 'Lamp and bars'));
+    var lab = el('div', 'am-label', sec, T('looks', 'Floor lamp and bars'));
     var active = pendingLook && now() - pendingLook.at < PENDING_MS ? pendingLook.id : (looks && typeof looks.on === 'string' ? looks.on : '');
     if (active && looks && looks.music === true) el('span', 'am-label-note am-label-quiet', lab, T('looksPaused', 'paused for music lights'));
     var rail = el('div', 'am-rail am-looks-rail', sec);
@@ -708,7 +754,7 @@
       if (err) setNote(failText(err, code), 'bad');
       else {
         if (r && r.lightlooks) looks = r.lightlooks;
-        setNote(T('lookOn', '{name} on the lamp and bars', { name: lookName(l) }), 'ok');
+        setNote(T('lookOn', '{name} on the floor lamp and bars', { name: lookName(l) }), 'ok');
       }
       redraw();
     }));
@@ -750,10 +796,11 @@
       else if (target.getAttribute('data-light')) {
         var l = find(lightsOf(data), target.getAttribute('data-light'));
         text = l && !l.reachable ? T('hintGone', 'It isn’t answering, so nothing can be sent to it')
-          : l && l.kind === 'switch' ? T('hintSwitch', 'OK turns it on or off')
-            : T('hintLight', '◀ ▶ dimmer or brighter · OK turns it on or off');
+          : l && l.kind === 'switch' ? T('hintSwitchName', 'OK turns {name} on or off', { name: l.name })
+            : l ? T('hintLightName', 'OK turns {name} on or off. ◀ ▶ change its brightness.', { name: l.name })
+              : T('hintLight', '◀ ▶ dimmer or brighter · OK turns it on or off');
       } else if (target.getAttribute('data-mood')) text = T('hintMood', 'OK sets the plant wall');
-      else if (target.getAttribute('data-look')) text = T('hintLook', 'OK sets the lamp and bars together (music lights stop)');
+      else if (target.getAttribute('data-look')) text = T('hintLook', 'OK sets the floor lamp and bars together (music lights stop)');
     }
     page.hint = text;
     paintStatus();
@@ -899,10 +946,12 @@
 
   function barOf(node) {
     for (var n = node; n && n.getAttribute; n = n.parentNode) {
-      if (hasClass(n, 'am-bar')) {
-        var row = n.parentNode && n.parentNode.parentNode;
+      if (hasClass(n, 'am-bar') || hasClass(n, 'am-lcard-track')) {
+        var track = hasClass(n, 'am-bar') ? n.parentNode : n;
+        var bar = hasClass(n, 'am-bar') ? n : n.firstChild;
+        var row = track && track.parentNode;
         var id = row && row.getAttribute ? row.getAttribute('data-light') : null;
-        return id && !hasClass(n, 'am-bar-none') ? { bar: n, row: row, id: id } : null;
+        return id && bar && !hasClass(bar, 'am-bar-none') ? { bar: bar, row: row, id: id } : null;
       }
       if (hasClass(n, 'panel-body')) return null;
     }
@@ -986,7 +1035,7 @@
       var row = page.rows[i];
       if (row.getAttribute('data-light') !== id) continue;
       var focused = hasClass(row, 'is-focused');
-      var fresh = lightRow(document.createElement('div'), l, 'f am-prow', true);
+      var fresh = lightCard(document.createElement('div'), l, '');
       row.className = fresh.className + (focused ? ' is-focused' : '');
       while (row.firstChild) row.removeChild(row.firstChild);
       while (fresh.firstChild) row.appendChild(fresh.firstChild);
@@ -1049,7 +1098,7 @@
     if (!C) return;
     if (C.isOpen && C.isOpen()) {
       var pt = document.querySelector('#panel .panel-title');
-      if (pt) pt.textContent = T('title', 'Ambience');
+      if (pt) pt.textContent = T('title', 'Vibes');
     }
     if (C.retitle) C.retitle();
     refresh(true);
@@ -1105,7 +1154,7 @@
         if (window.console && console.warn) console.warn('Ambience panel: ' + (e && e.message));
         page = null;
         body.innerHTML = '';
-        el('div', 'am-fallback', body, T('broken', 'Ambience couldn’t be shown.'));
+        el('div', 'am-fallback', body, T('broken', 'Vibes couldn’t be shown.'));
       }
     },
 
@@ -1159,7 +1208,17 @@
       }
       if (from.getAttribute('data-light')) {
         at = rows.indexOf(from);
-        if (dir === 'left' || dir === 'right') { changeLight(from.getAttribute('data-light'), dir === 'left' ? -1 : 1); return true; }
+        // A dimmable light: Left/Right change its level. A plug (Grow Lights)
+        // has none, so Left/Right step to the card beside it instead.
+        // Up/Down go card by card in reading order, then on to the sections.
+        if (dir === 'left' || dir === 'right') {
+          if (hasClass(from, 'is-switch')) {
+            if (dir === 'left') return at > 0 ? rows[at - 1] : true;
+            return at < rows.length - 1 ? rows[at + 1] : true;
+          }
+          changeLight(from.getAttribute('data-light'), dir === 'left' ? -1 : 1);
+          return true;
+        }
         if (dir === 'up') return at > 0 ? rows[at - 1] : (lookBack(lk) || cardBack() || undefined);
         if (dir === 'down') return at < rows.length - 1 ? rows[at + 1] : (chips[0] || true);
       }
@@ -1181,7 +1240,7 @@
   };
   // Read whenever the hub draws a title, so it follows the language.
   Object.defineProperty(w, 'title', {
-    get: function () { return T('title', 'Ambience'); }, enumerable: true, configurable: true
+    get: function () { return T('title', 'Vibes'); }, enumerable: true, configurable: true
   });
   // For tests: what the widget holds (never sent anywhere).
   window.HUB_AMBIENCE_DEBUG = function () {
