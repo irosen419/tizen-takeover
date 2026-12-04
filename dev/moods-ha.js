@@ -81,7 +81,7 @@ function exposed(catalog) {
 const hasSound = (m) => !!(m.sound && m.sound.play);
 const SPLIT = { left: 5, right: 3, name: 'With sound', icon: 'mdi:volume-high' };
 
-function button(ind, name, icon, data, cols) {
+function button(ind, name, icon, data, cols, type) {
   const p = ' '.repeat(ind);
   return [
     p + '- type: button',
@@ -92,7 +92,7 @@ function button(ind, name, icon, data, cols) {
     p + '    action: perform-action',
     p + '    perform_action: ' + COMMAND,
     p + '    data:',
-    p + '      type: mood',
+    p + '      type: ' + (type || 'mood'),
     p + '      data: ' + JSON.stringify(data),
     p + '  grid_options:',
     p + '    columns: ' + (cols || 4),
@@ -221,7 +221,10 @@ function effectsDashboardYaml(effects) {
     '  {"wall": "off"} turns every bulb off.',
     'The hub looks every effect and preset up on the board by name and never writes a preset.',
     'Needs the hub that carries wall effects (the version after server 0.56.1). No HA file change and no restart.',
-    'The microphone icon marks the effects that listen to sound; with the board\'s microphone off they are refused.'
+    'The microphone icon marks the effects that listen to sound; with the board\'s microphone off they are refused.',
+    'Follow music (type "follow"): {"on": true} lamp and bars follow the Pi\'s music, {"on": true, "fx": "<id>"} the wall',
+    'runs that sound effect too when nothing else is on it, {"on": false} stops and ends only the effect it started.',
+    'Needs the hub with the Lights follow wall picker.'
   ]));
   out.push('title: "Wall effects"');
   out.push('views:');
@@ -238,6 +241,15 @@ function effectsDashboardYaml(effects) {
   Array.prototype.push.apply(out, button(10, LOOKS[0].name, LOOKS[0].icon, LOOKS[0].data));
   Array.prototype.push.apply(out, heading(10, 'Brightness'));
   BRIGHTNESS.forEach((b, i) => { Array.prototype.push.apply(out, button(10, b + '%', BRI_ICONS[i], { bri: b })); });
+  // Follow music (the TV's Lights follow switch): the lamp and bars follow the
+  // Pi's music; with an effect, the wall runs that sound effect too, but only
+  // when nothing else is on the wall. Off ends only the effect it started.
+  Array.prototype.push.apply(out, heading(10, 'Follow music'));
+  Array.prototype.push.apply(out, button(10, 'Follow music on', 'mdi:music-note', { on: true }, 4, 'follow'));
+  Array.prototype.push.apply(out, button(10, 'Follow music off', 'mdi:music-note-off', { on: false }, 4, 'follow'));
+  (e.effects || []).filter((x) => x.group === 'sound' && x.mic).forEach((x) => {
+    Array.prototype.push.apply(out, button(10, 'Follow: ' + x.name, x.icon, { on: true, fx: x.id }, 4, 'follow'));
+  });
   Array.prototype.push.apply(out, heading(10, 'Colors'));
   (e.colorSets || []).filter((c) => c.pick).forEach((c) => {
     Array.prototype.push.apply(out, button(10, c.name, 'mdi:palette', { colors: c.id }));

@@ -1615,6 +1615,63 @@ async function main() {
     assert.strictEqual((await mail('moods.sound', { on: true })).message, 'No mood is on, so nothing changed.');
   });
 
+  await check('Lights follow and the wall: the switch asks only while the wall is free, plays the pick, and its off, ./hub, HA and the speaker end only its own effect', async () => {
+    const pause = () => new Promise((r) => setTimeout(r, 1300));   // the screens' rate limit
+    await api('POST', '/api/moods/off', {});
+    await api('POST', '/api/lights', { follow: false, on: false });
+    await pause();
+    let r = await scr('POST', '/lights/follow', { on: true });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    assert.strictEqual(r.body.lightlooks.follow, true);
+    assert.strictEqual(r.body.wall.ask, true);
+    assert.strictEqual(r.body.wall.effects.length, 8);
+    assert.strictEqual(r.body.wall.effects[0].id, 'ripple-peak');
+    r = await scr('POST', '/lights/follow', { on: true, fx: 'juggles' });
+    assert.deepStrictEqual(r.body.wall, { result: 'ok', fx: 'juggles' });
+    assert.strictEqual((await nowOf()).fx, 'juggles');
+    assert.strictEqual((await lightsSt()).settings.follow, true);
+    r = await scr('POST', '/lights/follow', { on: false });
+    assert.strictEqual(r.body.wall.result, 'ok');
+    assert.strictEqual((await nowOf()).fx, undefined, 'Mood off for its own effect');
+    assert.strictEqual((await lightsSt()).settings.follow, false);
+    await pause();
+    // Ian's own wall: no question, and the switch's off leaves it.
+    await api('POST', '/api/moods/fx', { id: 'candle' });
+    r = await scr('POST', '/lights/follow', { on: true });
+    assert.deepStrictEqual(r.body.wall, { ask: false, effects: [], taken: true });
+    r = await scr('POST', '/lights/follow', { on: true, fx: 'juggles' });
+    assert.strictEqual(r.body.wall.result, 'taken');
+    r = await scr('POST', '/lights/follow', { on: false });
+    assert.strictEqual(r.body.wall.result, 'ignored');
+    assert.strictEqual((await nowOf()).fx, 'candle');
+    await api('POST', '/api/moods/off', {});
+    await pause();
+    assert.strictEqual((await scr('POST', '/lights/follow', { on: false, fx: 'juggles' })).status, 400);
+    r = await scr('POST', '/lights/follow', { on: true, fx: 'juggles' });
+    assert.strictEqual(r.body.wall.result, 'off', 'a late screen pick does not turn follow back on');
+    assert.strictEqual((await lightsSt()).settings.follow, false);
+    assert.strictEqual((await nowOf()).fx, undefined);
+    await pause();
+    assert.strictEqual((await scr('POST', '/lights/follow', { on: true, fx: 'candle' })).status, 400, 'only the sound effects');
+    assert.strictEqual((await api('POST', '/api/command', { type: 'follow', data: { on: true, fx: 'candle' } })).status, 400);
+    assert.strictEqual((await lightsSt()).settings.follow, false, 'a refused pick switches nothing on');
+    // Home Assistant: { type: "follow" }, and ./hub lights follow off.
+    r = await api('POST', '/api/command', { type: 'follow', data: { on: true, fx: 'waterfall' } });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    assert.strictEqual((await nowOf()).fx, 'waterfall');
+    await api('POST', '/api/lights', { follow: false });
+    for (let i = 0; i < 40 && (await nowOf()).fx; i++) await new Promise((res) => setTimeout(res, 25));
+    assert.strictEqual((await nowOf()).fx, undefined, './hub lights follow off ends it');
+    // The speaker going away ends it too (after a first word from the player).
+    await api('POST', '/api/command', { type: 'follow', data: { on: true, fx: 'freqwave' } });
+    await api('POST', '/api/speaker', { state: 'ok' });
+    await api('POST', '/api/speaker', { state: 'gone' });
+    for (let i = 0; i < 40 && (await nowOf()).fx; i++) await new Promise((res) => setTimeout(res, 25));
+    assert.strictEqual((await nowOf()).fx, undefined, 'the speaker went away');
+    await api('POST', '/api/speaker', { state: 'ok' });
+    await api('POST', '/api/lights', { follow: false, on: false });
+  });
+
   await check('logs: every Moods line starts "moods:" and holds no address, token, mood name or id', () => {
     const strip = (l) => l.replace(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d /, '');
     const lines = logs.map(strip);

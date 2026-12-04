@@ -11,6 +11,11 @@
  * writes one), on the wall's live segments only; names are looked up on the
  * board. Same compile safety, flash cap, snapshot and Mood off as a mood; the
  * lamp and bars are left alone. now.wall is "fx:<id>" while one is on.
+ * Lights follow (the Now Playing switch, HA's Follow music): followWall() ->
+ * { ask, effects, taken } (the board's sound effects, offered only while no
+ * mood, effect or Wall sections is on); followFx(id) plays one, marked as
+ * Lights follow's (st.fx.by "follow"), only if the wall is still free;
+ * followEnd() is Mood off for that effect alone, never for Ian's own pick.
  *   createController({ env, dataDir, log, now, request, engine, lights, wledSeen,
  *                      timers, rng, put, current, today, timeoutMs })
  *     -> { start (-> the resource, to hold without a push), close, refresh, status, nowFlat, list, set(id, opts), off(opts),
@@ -243,7 +248,8 @@ function loadState(file) {
     st.fx = {
       id: f.id, at: Number(f.at) || 0, bri: Number.isInteger(f.bri) ? f.bri : null, master: isByte(f.master) ? f.master : null,
       colors: typeof f.colors === 'string' && ID_RE.test(f.colors) ? f.colors : '', look: typeof f.look === 'string' ? f.look : '',
-      speed: isByte(f.speed) ? f.speed : null, strength: isByte(f.strength) ? f.strength : null, approx: Array.isArray(f.approx) ? f.approx.filter((x) => typeof x === 'string') : []
+      speed: isByte(f.speed) ? f.speed : null, strength: isByte(f.strength) ? f.strength : null, approx: Array.isArray(f.approx) ? f.approx.filter((x) => typeof x === 'string') : [],
+      by: f.by === 'follow' ? 'follow' : ''
     };
   }
   const np = raw.nightPicked;
@@ -1240,6 +1246,7 @@ function createController(opts) {
     const x = fxArgs(opt);
     const dry = x.dry === true || cfg.dry;
     const own = st.fx;
+    const named = id !== undefined && id !== null;   // an effect asked for by name is that caller's own pick
     if (id === undefined || id === null) {
       if (!own) throw err(409, 'no wall effect is on; say which one (./hub moods fx lists them)');
       id = own.id;
@@ -1388,7 +1395,11 @@ function createController(opts) {
     st.current = null;
     st.fx = {
       id: e.id, at: now(), bri: e.kind === 'effect' ? pct : (Number.isInteger(x.bri) ? x.bri : null), master,
-      colors: e.kind === 'effect' && e.via !== 'own' ? colors : '', look, speed: e.kind === 'effect' ? speed : null, strength: e.kind === 'effect' ? strength : null, approx
+      colors: e.kind === 'effect' && e.via !== 'own' ? colors : '', look, speed: e.kind === 'effect' ? speed : null, strength: e.kind === 'effect' ? strength : null, approx,
+      // Who started it: "follow" = the Lights follow switch (its off ends it). A colour,
+      // speed or brightness change keeps that; an effect asked for by name (the same
+      // one too) is someone's own pick.
+      by: opt && opt.by === 'follow' ? 'follow' : (same && !named && own.by) || ''
     };
     st.offAt = 0;
     st.base = null;
@@ -1878,6 +1889,54 @@ function createController(opts) {
   }
 
   function fxSet(id, x) { return queue(() => doFx(id, x)); }
+
+  /* --- Lights follow and the wall (the switch on Now Playing, HA's Follow music) --- */
+
+  // The board's sound effects a screen may offer when Lights follow goes on.
+  function followChoices() {
+    if (!fxData) return [];
+    return effectsList().items.filter((e) => e.kind === 'effect' && e.group === 'sound' && e.mic)
+      .map((e) => ({ id: e.id, name: e.name, es: e.es, desc: e.desc, descEs: e.descEs, swatch: e.swatch.slice() }));
+  }
+  // Something Ian put on the wall (a mood, a wall effect, Wall sections) is left
+  // alone: no question, no effect. Wall off, or the wall as it was before any mood, is free.
+  function wallTaken() { return !!(st.current || st.fx || st.base === 'sections'); }
+  // What a screen needs to ask: { ask, effects }. No ask when the wall is taken,
+  // not set up, or the board's microphone is known to be off.
+  function followWall() {
+    const effects = followChoices();
+    const ask = !!cfg.wledUrl && !catProblem && effects.length > 0 && !wallTaken() && !(st.probe && st.probe.mic === false);
+    return { ask, effects: ask ? effects : [], taken: wallTaken() };
+  }
+  // The effect picked for Lights follow, only while the wall is still free (checked
+  // in the queue, so a mood set a moment before wins). Same path as any wall effect:
+  // compile safety, power cap, flash cap, snapshot for Mood off.
+  function followFx(id) {
+    return queue(() => {
+      if (typeof id !== 'string' || !followChoices().some((e) => e.id === id)) throw bad('pick one of the sound effects for Lights follow');
+      // Lights follow's own effect may be swapped for another (Home Assistant's Follow buttons).
+      const ownFollow = !!(st.fx && st.fx.by === 'follow' && !st.current);
+      if (wallTaken() && !ownFollow) return { ok: true, result: 'taken', applied: false, now: nowOf() };
+      return doFx(id, { by: 'follow' });
+    });
+  }
+  // Lights follow went off (or the speaker went away): Mood off for the effect it
+  // started; anything else on the wall (Ian's own pick since) is left as it is.
+  function followEnd() {
+    return queue(() => {
+      if (!st.fx || st.fx.by !== 'follow') return { ok: true, result: 'ignored', applied: false, now: nowOf() };
+      // The wall was changed outside the hub since (the board's own page, an
+      // Ambience scene): that is Ian's now, so the mark goes and nothing is sent.
+      if (stale()) {
+        st.fx.by = '';
+        save();
+        log('moods: the wall changed since Lights follow set it, left as it is');
+        return { ok: true, result: 'ignored', applied: false, now: nowOf() };
+      }
+      log('moods: the wall effect Lights follow started ends');
+      return doOff({});
+    });
+  }
   function fxOpt(d) { const x = {}; FX_KEYS.forEach((k) => { if (d[k] !== undefined) x[k] = d[k]; }); return x; }
   function set(id, x) { return queue(() => doSet(id, x)); }
   function off(x) { return queue(() => doOff(x)); }
@@ -1917,7 +1976,7 @@ function createController(opts) {
   }
 
   return {
-    start, close, refresh, status, nowFlat, list, effects: effectsList, soundNow, set, fx: fxSet, off, base, bri, night, event, probe, tune, wall, looks,
+    start, close, refresh, status, nowFlat, list, effects: effectsList, soundNow, set, fx: fxSet, followWall, followEffects: followChoices, followFx, followEnd, off, base, bri, night, event, probe, tune, wall, looks,
     screenAllowed, screenSet, command, http: httpCall,
     resource: build, engine: () => engine,
     debug: () => ({ director: dirHandles.size, ups: upHandles.size, pausedUntil, snapshot: copy(st.snapshot), state: copy(st) })
