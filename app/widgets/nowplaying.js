@@ -970,8 +970,8 @@
         if (C && C.toast) C.toast(T('nowplaying.menuFailed', 'The Pi didn\u2019t answer. Try again in a moment.'), 4000);
         return;
       }
-      if (r.lightlooks && typeof r.lightlooks.follow === 'boolean') { follow = r.lightlooks.follow; redrawFollow(); }
-      if (follow !== true) return;
+      // The Pi's lightlooks push is the word on follow (it may land before or after this answer).
+      if (follow !== true || (r.lightlooks && r.lightlooks.follow === false)) return;
       if (r.wall && r.wall.ask === true) openPick(r.wall.effects, 'menu');
       else if (r.wall && r.wall.taken === true) {
         if (C && C.toast) C.toast(T('nowplaying.pickTaken', 'Something is already on the wall, so it stays as it is'), 4000);
