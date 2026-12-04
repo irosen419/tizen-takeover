@@ -10,7 +10,9 @@
  * (the panel body, or an inner clipped list) is swiped up with real touches
  * (CDP Input.dispatchTouchEvent, as a finger on Chrome 52 would) until it
  * stops; the region must have scrolled and its last row must end inside the
- * region and the screen. The shared mechanism is the "Touch scrolling" block
+ * region and the screen. Every rail wider than its box (Moods' rows, Vibes'
+ * scenes and looks, Sound's quick starts) is swiped left the same way until
+ * its last card is whole. The shared mechanism is the "Touch scrolling" block
  * in app/tablet.css (docs/tablet-mode.md). A TV page (no ?as=) keeps the panel
  * body's overflow hidden and gets none of it.
  *
@@ -87,6 +89,9 @@ function ambienceData(base) {
   return out;
 }
 
+// The plant wall's moods as the Pi publishes them (rows wider than the panel).
+const MOODS = JSON.parse(fs.readFileSync(path.join(__dirname, 'samples', 'moods-sample.json'), 'utf8'));
+
 // Long shows and lights into the live state the page reads (/live/state and /live/poll).
 async function richLive(env, context) {
   const shows = showsData();
@@ -101,6 +106,7 @@ async function richLive(env, context) {
       if (rs) {
         if (rs.shows) rs.shows.data = shows;
         if (rs.ambience) rs.ambience.data = ambienceData(rs.ambience.data);
+        if (j.resources) rs.moods = { rev: 1, data: MOODS };
       }
       body = JSON.stringify(j);
     } catch (e) { /* leave it */ }
@@ -193,7 +199,132 @@ async function swipe(page, cdp, id) {
   }, [sel, start]);
 }
 
+// Every visible box of the open panel whose row of children is wider than it
+// (a rail of cards a TV slides by focus): at least 120 px wide, 40 px tall,
+// with 2 or more element children, clipping more than 24 px. Text that ends
+// in an ellipsis has no element row and is not one. Each is named by its
+// first class and its place among the panel's boxes with that class, so it
+// is found again after a redraw.
+function wideRegions(page) {
+  return page.evaluate(() => {
+    const panel = document.getElementById('panel');
+    const out = [];
+    Array.prototype.slice.call(panel.querySelectorAll('.panel-body *')).forEach((n) => {
+      const cs = getComputedStyle(n);
+      if (!/hidden|clip|auto|scroll/.test(cs.overflowX)) return;
+      if (n.scrollWidth - n.clientWidth <= 24 || n.clientWidth < 120) return;
+      const kids = n.children.length === 1 ? n.children[0].children : n.children;
+      if (kids.length < 2) return;
+      const r = n.getBoundingClientRect();
+      if (r.height < 40 || r.width < 120 || cs.visibility === 'hidden' || r.bottom < 0 || r.top > window.innerHeight) return;
+      const cls = String(n.className).split(' ')[0];
+      if (!cls) return;
+      const nth = Array.prototype.indexOf.call(panel.querySelectorAll('.panel-body .' + cls), n);
+      out.push({ cls: cls, nth: nth, sw: n.scrollWidth, cw: n.clientWidth, ox: cs.overflowX });
+    });
+    return out;
+  });
+}
+
+// In the page: the region's node now, and its last card.
+const FIND_WIDE = `(function (reg) {
+  const n = document.querySelectorAll('#panel .panel-body .' + reg.cls)[reg.nth] || null;
+  if (!n) return null;
+  const kids = n.children.length === 1 ? n.children[0].children : n.children;
+  return { n: n, last: kids[kids.length - 1] };
+})`;
+
+// Finger swipes left along the rail, until its last card is whole or it stops.
+async function swipeSideways(page, cdp, reg) {
+  const where = () => page.evaluate(([f, rg]) => {
+    const w = eval(f)(rg);
+    if (!w) return null;
+    const r = w.n.getBoundingClientRect();
+    const lr = w.last.getBoundingClientRect();
+    return { y: r.top + Math.min(r.height / 2, 40), x0: r.left + r.width * 0.8, dx: r.width * 0.6, right: Math.round(r.right), lastRight: Math.round(lr.right), left: w.n.scrollLeft };
+  }, [FIND_WIDE, reg]);
+  // From the start, as a fresh look would (the small panel may have left it scrolled).
+  await page.evaluate(([f, rg]) => { const w = eval(f)(rg); if (w) w.n.scrollLeft = 0; }, [FIND_WIDE, reg]);
+  await H.sleep(100);
+  let at = await where();
+  for (let k = 0; at && k < 40 && at.lastRight > at.right + 2; k++) {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: at.x0, y: at.y }] });
+    for (let i = 1; i <= 8; i++) {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: at.x0 - at.dx * i / 8, y: at.y }] });
+      await H.sleep(16);
+    }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await H.sleep(350);
+    const was = at.left;
+    at = await where();
+    if (at && at.left === was && at.lastRight > at.right + 2) break;
+  }
+  return at;
+}
+
 async function checkMode(page, cdp, label, problems) {
+  const wide = await wideRegions(page);
+  for (const reg of wide) {
+    const name = label + ' .' + reg.cls + '[' + reg.nth + '] (' + reg.cw + '/' + reg.sw + ', ' + reg.ox + ')';
+    const s = await swipeSideways(page, cdp, reg);
+    if (!s) { problems.push(name + ' sideways: gone after a redraw'); continue; }
+    if (s.lastRight > s.right + 2) { problems.push(name + ' sideways: last card still hidden: ' + JSON.stringify(s)); continue; }
+    if (reg.cls !== 'md-rail') continue;
+    // A tap on a whole card there (it sends, and the answer redraws the
+    // panel) leaves the rail where the finger left it.
+    const tap = await page.evaluate(([f, rg]) => {
+      const w = eval(f)(rg);
+      const r = w.n.getBoundingClientRect();
+      const cards = Array.prototype.slice.call(w.n.querySelectorAll('.md-card'));
+      for (let i = cards.length - 1; i >= 0; i--) {
+        const c = cards[i].getBoundingClientRect();
+        if (c.left >= r.left && c.right <= r.right) return { x: c.left + c.width / 2, y: c.top + c.height / 2, left: w.n.scrollLeft };
+      }
+      return null;
+    }, [FIND_WIDE, reg]);
+    if (!tap) continue;
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: tap.x, y: tap.y }] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await H.sleep(1500);
+    const after = await page.evaluate(([f, rg]) => { const w = eval(f)(rg); return w ? w.n.scrollLeft : null; }, [FIND_WIDE, reg]);
+    if (after === null || Math.abs(after - tap.left) > 2) { problems.push(name + ' a tap after a swipe moved the rail: ' + tap.left + ' -> ' + after); continue; }
+    // Swiped back to its start (the tapped card out of view), a tap in the
+    // other row redraws the panel again: this row stays at its start.
+    const back = await page.evaluate(([f, rg]) => {
+      const w = eval(f)(rg);
+      const r = w.n.getBoundingClientRect();
+      return { x: r.left + r.width * 0.2, y: r.top + Math.min(r.height / 2, 40), dx: r.width * 0.6 };
+    }, [FIND_WIDE, reg]);
+    for (let k = 0; k < 40; k++) {
+      const left = await page.evaluate(([f, rg]) => eval(f)(rg).n.scrollLeft, [FIND_WIDE, reg]);
+      if (left <= 0) break;
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: back.x, y: back.y }] });
+      for (let i = 1; i <= 8; i++) {
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: back.x + back.dx * i / 8, y: back.y }] });
+        await H.sleep(16);
+      }
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await H.sleep(350);
+    }
+    const other = await page.evaluate(([f, rg]) => {
+      const rails = document.querySelectorAll('#panel .panel-body .md-rail');
+      const o = rails[rg.nth === 0 ? 1 : 0];
+      if (!o) return null;
+      const r = o.getBoundingClientRect();
+      const cards = o.querySelectorAll('.md-card');
+      for (let i = 0; i < cards.length; i++) {
+        const c = cards[i].getBoundingClientRect();
+        if (c.left >= r.left && c.right <= r.right && c.top >= 0 && c.bottom <= window.innerHeight) return { x: c.left + c.width / 2, y: c.top + c.height / 2, left: eval(f)(rg).n.scrollLeft };
+      }
+      return null;
+    }, [FIND_WIDE, reg]);
+    if (!other) continue;
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: other.x, y: other.y }] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await H.sleep(1500);
+    const after2 = await page.evaluate(([f, rg]) => { const w = eval(f)(rg); return w ? w.n.scrollLeft : null; }, [FIND_WIDE, reg]);
+    if (after2 === null || Math.abs(after2 - other.left) > 2) problems.push(name + ' a tap in the other row pulled this one back: ' + other.left + ' -> ' + after2);
+  }
   const list = await regions(page);
   for (const reg of list) {
     const s = await swipe(page, cdp, reg.id);
@@ -201,7 +332,7 @@ async function checkMode(page, cdp, label, problems) {
     if (!(s.moved > 0) || s.top < s.max - 2) problems.push(name + ' did not scroll to its end: ' + JSON.stringify(s));
     else if (s.lastBottom > s.boxBottom + 2 || s.lastBottom > s.screen + 1) problems.push(name + ' last row still hidden: ' + JSON.stringify(s));
   }
-  return list.length;
+  return list.length + wide.length;
 }
 
 async function openIt(page, id) {
@@ -288,7 +419,7 @@ function layoutOf(ids) {
               problems.push(String(e && e.message || e).split('\n')[0]);
               try { await closeIt(p); } catch (e2) { /* ignore */ }
             }
-            report(name + ' (' + n + ' tall region' + (n === 1 ? '' : 's') + ')', problems);
+            report(name + ' (' + n + ' region' + (n === 1 ? '' : 's') + ' to scroll)', problems);
           }
           await p.ctx.close();
         }

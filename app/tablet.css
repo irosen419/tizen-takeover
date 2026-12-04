@@ -39,6 +39,21 @@
 .tablet .sp-col-mid::-webkit-scrollbar,
 .tablet .sp-col-right::-webkit-scrollbar { width: 0; height: 0; }
 
+/* Rails that slide sideways (Moods' Whole wall and Vases rows, Vibes'
+   scenes and lamp-and-bars looks, Sound's quick starts): a TV slides the
+   track by transform to keep focus in view; here the rail scrolls sideways
+   under a finger, and focus moves its scrollLeft (the widget's railTo). */
+.tablet .md-rail,
+.tablet .am-rail,
+.tablet .sc-rail {
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+}
+.tablet .md-rail::-webkit-scrollbar,
+.tablet .am-rail::-webkit-scrollbar,
+.tablet .sc-rail::-webkit-scrollbar { width: 0; height: 0; }
+
 /* Taps answer at once: manipulation drops the double-tap-to-zoom wait
    (the 300 ms tap delay, in case Fully ignores the page's viewport), and no
    tap highlight paints over the whole panel (its click handler made every
