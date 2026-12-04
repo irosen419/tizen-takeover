@@ -105,9 +105,11 @@ function createLink(opt) {
     try { if (ws && ws.readyState === 1) ws.send(JSON.stringify(msg)); } catch (e) { /* closed under us */ }
   }
 
+  function askQueue() { send({ type: 'command', command: 'get_queue', limit: MAX_UPCOMING }); }
+
   function ask() {
     send({ type: 'command', command: 'get_state' });
-    send({ type: 'command', command: 'get_queue', limit: MAX_UPCOMING });
+    askQueue();
   }
 
   function onMessage(text) {
@@ -128,12 +130,14 @@ function createLink(opt) {
         if (typeof m.is_active === 'boolean') st.active = m.is_active;
         const song = setSong(m.item);
         const status = setStatus(m.status);
-        if (song) emit('song');
+        if (song) { emit('song'); askQueue(); }
         if (status) emit('status');
         return;
       }
       case 'track_changed':
-        if (setSong(m.item)) emit('song');
+        // The queue may not be pushed on a song change: ask, so Up next is
+        // never the song now playing.
+        if (setSong(m.item)) { emit('song'); askQueue(); }
         return;
       case 'playback_changed':
         if (setStatus(m.status)) emit('status');

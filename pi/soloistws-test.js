@@ -138,7 +138,9 @@ async function main() {
     ws.say({ type: 'playback_state', status: 'paused', item: entity('aaa', 'First', 'X'), is_active: true });
     ws.say({ type: 'playback_changed', status: 'playing' });
     ws.say({ type: 'playback_changed', status: 'playing' });          // no change: no call
+    const asked = ws.sent.length;
     ws.say({ type: 'track_changed', item: entity('bbb', 'Second', 'Y') });
+    assert.deepStrictEqual(ws.sent.slice(asked).map((m) => m.command), ['get_queue'], 'a new song asks for the queue again');
     ws.say({ type: 'queue_changed', previous: [], upcoming: [{ uid: '1', source: 'queue', item: entity('ccc', 'Third', 'Z') }] });
     ws.say({ type: 'position_sync', position_ms: 10, timestamp_ms: 1, speed: 1 });
     ws.say('not json');
@@ -244,6 +246,16 @@ async function main() {
       await until(lightsOn, 'music lights on');
       await until(() => mock.calls.player > before, 'a Spotify check within a second');
       assert.ok(logs.some((s) => /switched on \(Spotify started on the Pi's speaker\)/.test(s)));
+    });
+
+    await check('hub: a start that buffers first (paused, buffering, playing) still switches the lights on', async () => {
+      await api('POST', '/api/lights', { on: false });
+      ws.say({ type: 'playback_changed', status: 'paused' });
+      ws.say({ type: 'playback_changed', status: 'buffering' });
+      await sleep(20);
+      assert.strictEqual(await lightsOn(), false);
+      ws.say({ type: 'playback_changed', status: 'playing' });
+      await until(lightsOn, 'music lights on');
     });
 
     await check('hub: follow off leaves the lights alone', async () => {

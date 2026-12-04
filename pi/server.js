@@ -1130,8 +1130,10 @@ function start(options) {
       if (what === 'status' || what === 'song') {
         const sounding = (x) => x === 'playing' || x === 'buffering';
         // A start, not the first word after connecting (a hub restart mid-song).
+        // Buffering on the way in (idle, buffering, playing) is not remembered,
+        // so the start still counts.
         if (st.status === 'playing' && soloistWas !== null && !sounding(soloistWas)) musicLights.followStart();
-        soloistWas = st.status;
+        if (st.status !== 'buffering') soloistWas = st.status;
         soloistPoll();
       }
       soloistNext();
