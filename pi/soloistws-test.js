@@ -291,6 +291,18 @@ async function main() {
 
     const pauses = () => ws.sent.filter((m) => m.type === 'command' && m.command === 'pause').length;
 
+    await check('hub: a "gone" as the first word after a hub start pauses Spotify but leaves music lights alone', async () => {
+      await api('POST', '/api/lights', { on: true });
+      ws.say({ type: 'playback_changed', status: 'playing' });
+      await sleep(20);
+      const before = pauses();
+      const r = await api('POST', '/api/speaker', { state: 'gone' });
+      assert.deepStrictEqual(r.json, { ok: true, speaker: 'gone', paused: true, lightsOff: false });
+      assert.strictEqual(pauses(), before + 1);
+      assert.strictEqual(await lightsOn(), true);
+      await api('POST', '/api/speaker', { state: 'ok' });
+    });
+
     await check('hub: the speaker going away pauses Spotify and switches music lights off', async () => {
       await api('POST', '/api/lights', { on: true });
       ws.say({ type: 'playback_changed', status: 'playing' });

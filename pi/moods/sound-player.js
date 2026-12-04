@@ -29,7 +29,7 @@
  * /api/speaker), sound playing or not: the hub then pauses Spotify on Home
  * Hub and switches music lights off. Gone = the Bluetooth disconnect line
  * above, or PipeWire's default output turning into its dummy one (checked
- * every 5 s). Back is only said once the dummy output is gone again, and not
+ * every 5 s, twice in a row). Back is only said once the dummy output is gone again, and not
  * in the first 20 s after a disconnect line (PipeWire is that slow to drop
  * the speaker). Nothing resumes when it is back.
  *
@@ -70,7 +70,7 @@ const BT_GRACE_MS = 1000;       // a Bluetooth "disconnected" must still be true
 const BT_RESPAWN_MS = 5000;
 const MAX_FILE_BYTES = 80 * 1024 * 1024;
 const SPEAKER_TELL_EVERY_MS = 5 * 1000;   // how often the hub hears about the speaker...
-const SPEAKER_GONE_AGAIN_MS = 30 * 1000;  // ...a "gone" is repeated this often (the hub forgets it after 90 s)
+const SPEAKER_AGAIN_MS = 30 * 1000;      // ...and hears it again this often (the hub forgets a "gone" after 90 s)
 const SPEAKER_HOLD_MS = 20 * 1000;        // after the disconnect line, wpctl's "still there" is not believed
 
 const isObj = (o) => !!o && typeof o === 'object' && !Array.isArray(o);
@@ -308,8 +308,11 @@ function createPlayer(o) {
  *   o.send(state) -> Promise ('gone' | 'ok')
  *   o.now(), o.log(line)
  * check() runs every few seconds; gone() when the Bluetooth link dropped.
- * Only a change is sent, and "gone" again every 30 s; a failed send is
- * tried again on the next check. 'unknown' (no wpctl) says nothing.
+ * A change is sent at once, and the same again every 30 s (a restarted hub
+ * learns it soon); a failed send is tried again on the next check. wpctl's
+ * "no speaker" counts only twice in a row (one slow or failed wpctl call
+ * must not pause a song); the Bluetooth line counts at once. 'unknown' (no
+ * wpctl) says nothing.
  */
 function speakerReporter(o) {
   const now = o.now || Date.now;
@@ -318,9 +321,10 @@ function speakerReporter(o) {
   let toldAt = 0;
   let holdUntil = 0;
   let busy = false;
+  let noneOnce = false;  // the last wpctl check said "no speaker"
 
   function tell(st) {
-    if (st === told && (st !== 'gone' || now() - toldAt < SPEAKER_GONE_AGAIN_MS)) return Promise.resolve(false);
+    if (st === told && now() - toldAt < SPEAKER_AGAIN_MS) return Promise.resolve(false);
     const was = told;
     told = st;
     toldAt = now();
@@ -337,6 +341,8 @@ function speakerReporter(o) {
     try {
       const sp = await o.speaker().catch(() => 'unknown');
       if (sp === 'unknown') return false;
+      if (sp === 'none' && told !== 'gone' && !noneOnce) { noneOnce = true; return false; }
+      noneOnce = sp === 'none';
       if (sp === 'ok' && now() < holdUntil) return false;
       return await tell(sp === 'none' ? 'gone' : 'ok');
     } finally {

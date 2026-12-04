@@ -461,7 +461,7 @@ async function main() {
     assert.strictEqual(r.later[0].ms, 5000);
   });
 
-  await check('speakerReporter: tells the hub on a change, repeats "gone" every 30 s, retries a failed send', async () => {
+  await check('speakerReporter: tells the hub on a change, repeats every 30 s, wpctl "none" twice in a row, retries a failed send', async () => {
     let t = 1000;
     let sp = 'ok';
     let fail = false;
@@ -480,6 +480,17 @@ async function main() {
     sp = 'none';
     t += 5000;
     await r.check();
+    assert.deepStrictEqual(sent, ['ok'], 'one "none" (a slow wpctl) is not enough');
+    sp = 'ok';
+    t += 5000;
+    await r.check();
+    assert.deepStrictEqual(sent, ['ok']);
+    sp = 'none';
+    t += 5000;
+    await r.check();
+    assert.deepStrictEqual(sent, ['ok'], 'the count starts over after an "ok"');
+    t += 5000;
+    await r.check();
     assert.deepStrictEqual(sent, ['ok', 'gone']);
     t += 5000;
     await r.check();
@@ -492,6 +503,20 @@ async function main() {
     await r.check();
     assert.strictEqual(sent.length, 3, 'no wpctl: says nothing');
     sp = 'ok';
+    t += 30000;
+    await r.check();
+    assert.deepStrictEqual(sent.slice(3), ['ok']);
+    t += 30000;
+    await r.check();
+    assert.deepStrictEqual(sent.slice(3), ['ok', 'ok'], '"ok" is repeated too, for a restarted hub');
+    sent.splice(3);
+    sp = 'none';
+    await r.check();
+    t += 5000;
+    await r.check();
+    assert.deepStrictEqual(sent.slice(3), ['gone']);
+    sent.splice(3);
+    sp = 'ok';
     fail = true;
     await r.check();
     assert.deepStrictEqual(sent.slice(3), ['ok']);
@@ -500,7 +525,9 @@ async function main() {
     t += 5000;
     await r.check();
     assert.deepStrictEqual(sent.slice(4), ['ok'], 'tried again');
-    assert.deepStrictEqual(logs, ['mood sounds: told the hub the speaker is off', 'mood sounds: told the hub the speaker is back']);
+    const off = 'mood sounds: told the hub the speaker is off';
+    const back = 'mood sounds: told the hub the speaker is back';
+    assert.deepStrictEqual(logs, [off, back, off, back], 'only changes are logged');
   });
 
   await check('speakerReporter: the Bluetooth line says gone at once; PipeWire\'s late "still there" is not believed for 20 s', async () => {

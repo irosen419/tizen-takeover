@@ -1162,12 +1162,18 @@ function start(options) {
   // as they are, apart from music lights putting them back. Back: nothing
   // resumes; Ian presses play again. A "gone" not repeated for 90 s (the
   // player stopped) no longer counts, so it can never block Spotify for good.
+  // The player repeats what it knows every 30 s, so a "gone" as the first
+  // word after a hub start (a restart, or a boot with the speaker off) is
+  // not a disconnect: Spotify is paused, but music lights are left alone.
   const SPEAKER_GONE_FOR_MS = 90 * 1000;
   let speakerGoneAt = 0;
+  let speakerHeard = false;
   function speakerGone() { return speakerGoneAt > 0 && Date.now() - speakerGoneAt < SPEAKER_GONE_FOR_MS; }
   function speakerReport(b) {
     const st = isObj(b) ? b.state : '';
     if (st !== 'gone' && st !== 'ok') return { status: 400, body: { ok: false, error: 'state must be "gone" or "ok"' } };
+    const heard = speakerHeard;
+    speakerHeard = true;
     if (st === 'ok') {
       if (speakerGoneAt) { speakerGoneAt = 0; log('speaker: connected again (nothing resumes)'); }
       return { status: 200, body: { ok: true, speaker: 'ok' } };
@@ -1176,7 +1182,7 @@ function start(options) {
     speakerGoneAt = Date.now();
     if (was) return { status: 200, body: { ok: true, speaker: 'gone' } };
     const paused = soloist.pause();
-    const lightsOff = musicLights.speakerGone();
+    const lightsOff = heard ? musicLights.speakerGone() : false;
     log('speaker: disconnected' + (paused ? ', Spotify paused' : '') + (lightsOff ? ', music lights off' : ''));
     if (paused) soloistPoll();
     return { status: 200, body: { ok: true, speaker: 'gone', paused: paused, lightsOff: lightsOff }, note: 'gone' };
