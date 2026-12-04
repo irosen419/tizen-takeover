@@ -21,6 +21,13 @@
  *   music lights are off; music lights On pause it, and when they stop the
  *   preset is painted again instead of putting back what was saved. A light
  *   then set another way ends the preset (the hub is told).
+ *   a moving preset's light switched off another way (Alexa, the Govee app)
+ *   stops the preset and is left off: the engine's next frame would light it
+ *   again, so while one moves the engine asks Home Assistant to poll the
+ *   lights (Home Assistant takes it at most every 10 s) and Govee's cloud
+ *   (GOVEE_API_KEY) whether each light is on, one light every
+ *   CLOUD_POWER_EVERY_MS (an off must read twice in a row); so it can take
+ *   up to about a minute.
  *
  * Listening: pw-record on the default output's monitor (16 kHz mono, 20 ms
  * buffers so beats arrive on time rather than in 100 ms bursts). Only
@@ -71,6 +78,11 @@ const COLOR_REPEATS = 3;               // a new color must hold for 3 checks (~9
 const CAPTURE_RETRY_MS = 30000;
 const START_BRIGHTNESS = 55;            // the demo's device brightness
 const LOOK_SEND_MS = [250, 1000];       // a preset's colors go out twice (UDP can drop one)
+const CLOUD_POWER_EVERY_MS = 15000;     // a moving preset: one light's power read from Govee's cloud, taking turns (at most 5,760 a day)
+const AFTER_OFF_MS = 60000;             // after a switch-off stopped a preset: watch the other light this long
+const CLOUD_IDLE_EVERY_MS = 5 * 60000;  // the cloud answered nothing CLOUD_NULLS times in a row: ask this seldom
+const CLOUD_NULLS = 4;
+const HA_REFRESH_EVERY_MS = 10000;      // Home Assistant runs a requested poll at most every 10 s anyway
 const CAPTURE_CMD = ['pw-record', '-P', '{ stream.capture.sink=true }', '--rate', String(look.RATE), '--channels', '1', '--format', 's16', '--latency', '20ms', '-'];
 
 function parseEnv(text) {
@@ -174,6 +186,12 @@ function createEngine(o) {
   let lookDef = null;                    // the preset the hub says is on (checked by the hub)
   let looking = null;                    // a preset being shown: { def, at, start, step, last, base, bright }
   let paintedAt = -1;                    // settings.lookAt of the preset last painted
+  let afterOff = null;                   // after a switch-off ended a preset: { until, keys, base, cloudOn }
+  let cloudAt = -Infinity;               // the last cloud power read
+  let cloudTurn = 0;                     // whose turn it is
+  let cloudNulls = 0;                    // cloud reads in a row with no answer
+  let cloudOffOnce = '';                 // a light the cloud read off once (read again next, to be sure)
+  let haRefreshAt = -Infinity;
   let firstReply = true;                 // the hub's first answer since the engine started
   let restoringNow = false;              // a put-back (or a preset after music) is on its way
   const cloud = o.cloud || { configured: false, fire: async () => false, snapshotNames: async () => ({}) };
@@ -456,7 +474,9 @@ function createEngine(o) {
     const first = looksLib.resolve(lookDef, 0);
     const want = {};
     keys.forEach((k) => { want[k] = first[k].brightness; });
-    looking = { def: lookDef, at: settings.lookAt, start: now(), step: resume ? LOOK_SEND_MS.length : 0, last: {}, base: {}, bright: {}, want: want, watchFrom: now() + WATCH_SETTLE_MS };
+    looking = { def: lookDef, at: settings.lookAt, start: now(), step: resume ? LOOK_SEND_MS.length : 0, last: {}, base: {}, bright: {}, cloudOn: {}, want: want, watchFrom: now() + WATCH_SETTLE_MS };
+    afterOff = null;
+    cloudOffOnce = '';
     if (resume) return;
     const mine = looking;
     keys.forEach((k) => {
@@ -464,7 +484,7 @@ function createEngine(o) {
       if (first[k].snapshot) {
         // The Govee app's own scene, through the cloud (rate-limited there).
         const b = first[k].brightness;
-        cloud.fire(k, first[k].snapshot).then((ok) => {
+        cloud.fire(k, first[k].snapshot, () => looking === mine).then((ok) => {
           if (looking !== mine) return;
           if (ok && b) o.send(k, govee.brightness(b));
           // The cloud can be slow: notice outside changes only once it has landed.
@@ -480,6 +500,7 @@ function createEngine(o) {
 
   function stopLook() {
     looking = null;
+    afterOff = null;
   }
 
   function sendLookColors(force) {
@@ -509,14 +530,24 @@ function createEngine(o) {
   }
 
   // While a preset shows: was a light set another way (power, effect, white,
-  // brightness more than ~10%)? Then the preset has ended; tell the hub.
+  // brightness more than ~10%)? Then the preset has ended; tell the hub. A
+  // light switched off ends it too, and is kept off (switchedOff).
   async function watchLook() {
-    if (!looking || watching || ha.watch === 'off' || now() < looking.watchFrom) return [];
+    if (watching) return [];
+    if (!looking) return afterOff ? watchAfterOff() : [];
+    if (now() < looking.watchFrom) return [];
+    const moving = looking.def.motion !== 'still';
+    const haOn = ha.watch !== 'off';
+    if (!haOn && !(moving && cloudCan())) return [];
     watching = true;
     const mine = looking;
     const changed = [];
+    const offs = [];
     try {
-      for (let i = 0; i < keys.length; i++) {
+      // A moving preset lights a switched-off light again on its next frame,
+      // so Home Assistant's 30 s poll would never see the off: ask for one now.
+      if (haOn && moving) await haRefresh(keys);
+      for (let i = 0; haOn && i < keys.length; i++) {
         const k = keys[i];
         if (!ha.has(k)) continue;
         const st = await ha.snapshot(k);
@@ -531,24 +562,102 @@ function createEngine(o) {
           }
           continue;
         }
-        if (mine.base[k] !== ha.fingerprint(st) || haLib.brightnessMoved(mine.bright[k], st.brightness)) changed.push(k);
+        if (!st.on) offs.push(k);
+        else if (mine.base[k] !== ha.fingerprint(st) || haLib.brightnessMoved(mine.bright[k], st.brightness)) changed.push(k);
+      }
+      if (moving) {
+        const k = await cloudOff(mine.cloudOn, keys);
+        if (k && offs.indexOf(k) < 0) offs.push(k);
       }
     } finally {
       watching = false;
     }
-    if (changed.length && looking === mine && !session.isOn()) {
-      log('music lights: preset ended (' + changed.map((k) => govee.LIGHTS[k].name.toLowerCase()).join(', ') + ' set another way)');
+    if (looking !== mine || session.isOn()) return [];
+    if (offs.length) return switchedOff(mine, offs, changed);
+    if (changed.length) {
+      log('music lights: preset ended (' + names(changed) + ' set another way)');
       raise({ type: 'look-changed', lookAt: mine.at, lights: changed });
       stopLook();
     }
     return changed;
   }
 
+  const names = (list) => list.map((k) => govee.LIGHTS[k].name.toLowerCase()).join(', ');
+  const cloudCan = () => !!(cloud.configured && typeof cloud.power === 'function');
+
+  // One light's power from Govee's cloud, taking turns, at most every
+  // CLOUD_POWER_EVERY_MS. Returns that light when it is off after the cloud
+  // showed it on (an off from outside: the engine itself only goes through
+  // the cloud for snapshots), else ''.
+  async function cloudOff(seenOn, list) {
+    const every = cloudNulls >= CLOUD_NULLS ? CLOUD_IDLE_EVERY_MS : CLOUD_POWER_EVERY_MS;
+    if (!cloudCan() || !list.length || now() - cloudAt < every) return '';
+    cloudAt = now();
+    // A light read off once is read again next; else take turns.
+    const k = list.indexOf(cloudOffOnce) >= 0 ? cloudOffOnce : list[cloudTurn++ % list.length];
+    const on = await cloud.power(k);
+    cloudNulls = on === null ? cloudNulls + 1 : 0;
+    if (on === true) { seenOn[k] = true; if (cloudOffOnce === k) cloudOffOnce = ''; }
+    if (on !== false || !seenOn[k]) return '';
+    if (cloudOffOnce !== k) { cloudOffOnce = k; return ''; }   // once could be the cloud catching up late
+    cloudOffOnce = '';
+    return k;
+  }
+
+  async function haRefresh(list) {
+    if (typeof ha.refresh !== 'function' || now() - haRefreshAt < HA_REFRESH_EVERY_MS) return;
+    haRefreshAt = now();
+    await ha.refresh(list);
+  }
+
+  // Lights of a showing preset were switched off another way: stop the
+  // preset, keep those lights off (a frame may already have lit them again),
+  // tell the hub, then watch the other light for a minute (Alexa's "turn off
+  // the lights" reaches the two lights a moment apart).
+  function switchedOff(mine, offs, changed) {
+    log('music lights: preset stopped (' + names(offs) + ' switched off another way); left off');
+    offs.forEach((k) => { o.send(k, govee.turn(false)); o.send(k, govee.turn(false)); });
+    const lights = offs.concat(changed.filter((k) => offs.indexOf(k) < 0));
+    raise({ type: 'look-changed', lookAt: mine.at, lights: lights, off: offs.slice() });
+    stopLook();
+    const rest = keys.filter((k) => lights.indexOf(k) < 0);
+    if (rest.length) afterOff = { until: now() + AFTER_OFF_MS, keys: rest, base: mine.base, cloudOn: mine.cloudOn };
+    return lights;
+  }
+
+  async function watchAfterOff() {
+    const a = afterOff;
+    if (now() > a.until) { afterOff = null; return []; }
+    watching = true;
+    const offs = [];
+    try {
+      if (ha.watch !== 'off') {
+        await haRefresh(a.keys);
+        for (let i = 0; i < a.keys.length; i++) {
+          const k = a.keys[i];
+          if (!ha.has(k) || a.base[k] === undefined) continue;     // Home Assistant never showed it on
+          const st = await ha.snapshot(k);
+          if (st && st.available && !st.on) offs.push(k);
+        }
+      }
+      const k = await cloudOff(a.cloudOn, a.keys);
+      if (k && offs.indexOf(k) < 0) offs.push(k);
+    } finally {
+      watching = false;
+    }
+    if (afterOff !== a || session.isOn() || !offs.length) return [];
+    log('music lights: ' + names(offs) + ' switched off too; left off');
+    offs.forEach((k) => { o.send(k, govee.turn(false)); o.send(k, govee.turn(false)); });
+    a.keys = a.keys.filter((k) => offs.indexOf(k) < 0);
+    if (!a.keys.length) afterOff = null;
+    return offs;
+  }
+
   // Every few seconds while On: was a light set another way? Armed only once
   // Home Assistant shows the engine's own start (on, brightness 55%), so a
   // late poll of the old state is never taken for a change.
   async function watch() {
-    if (!session.isOn() && looking) return watchLook();
+    if (!session.isOn() && (looking || afterOff)) return watchLook();
     if (watching || ha.watch === 'off' || !session.isOn() || session.state() === 'stopping' || now() < watchFrom) return [];
     watching = true;
     const myGen = gen;
@@ -808,7 +917,12 @@ function main(argv) {
 
 module.exports = {
   CAPTURE_CMD: CAPTURE_CMD,
+  WATCH_EVERY_MS: WATCH_EVERY_MS,
   WATCH_SETTLE_MS: WATCH_SETTLE_MS,
+  CLOUD_POWER_EVERY_MS: CLOUD_POWER_EVERY_MS,
+  AFTER_OFF_MS: AFTER_OFF_MS,
+  HA_REFRESH_EVERY_MS: HA_REFRESH_EVERY_MS,
+  CLOUD_IDLE_EVERY_MS: CLOUD_IDLE_EVERY_MS,
   parseEnv: parseEnv,
   delayFromEnv: delayFromEnv,
   createWavSkip: createWavSkip,

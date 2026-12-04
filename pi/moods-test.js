@@ -1615,6 +1615,48 @@ async function main() {
     assert.strictEqual((await mail('moods.sound', { on: true })).message, 'No mood is on, so nothing changed.');
   });
 
+  await check('Lights follow wall effect button: { on: true, ask: true } asks again and changes nothing; its own effect can be swapped, Ian\'s own wall and follow off give no question', async () => {
+    const pause = () => new Promise((r) => setTimeout(r, 1300));   // the screens' rate limit
+    await api('POST', '/api/moods/off', {});
+    await api('POST', '/api/lights', { follow: false, on: false });
+    await pause();
+    // Follow off: no question, and nothing switched on.
+    let r = await scr('POST', '/lights/follow', { on: true, ask: true });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    assert.deepStrictEqual(r.body.wall, { result: 'off' });
+    assert.strictEqual((await lightsSt()).settings.follow, false);
+    assert.strictEqual((await lightsSt()).settings.on, false, 'the lamp and bars stay off');
+    await pause();
+    assert.strictEqual((await scr('POST', '/lights/follow', { on: false, ask: true })).status, 400);
+    assert.strictEqual((await scr('POST', '/lights/follow', { on: true, ask: 'yes' })).status, 400);
+    assert.strictEqual((await scr('POST', '/lights/follow', { on: true, ask: true, fx: 'juggles' })).status, 400);
+    await pause();
+    r = await scr('POST', '/lights/follow', { on: true });
+    assert.strictEqual(r.body.wall.ask, true);
+    r = await scr('POST', '/lights/follow', { on: true, fx: 'juggles' });
+    assert.strictEqual((await nowOf()).fx, 'juggles');
+    // The lamp and bars gave way since: asking again never switches them back on.
+    await api('POST', '/api/lights', { on: false });
+    await pause();
+    r = await scr('POST', '/lights/follow', { on: true, ask: true });
+    assert.strictEqual(r.body.wall.ask, true, 'its own effect can be swapped');
+    assert.strictEqual(r.body.wall.effects.length, 8);
+    assert.strictEqual((await lightsSt()).settings.on, false, 'asking changed nothing');
+    assert.strictEqual((await nowOf()).fx, 'juggles', 'the wall untouched by asking');
+    r = await scr('POST', '/lights/follow', { on: true, fx: 'waterfall' });
+    assert.strictEqual(r.body.wall.result, 'ok');
+    assert.strictEqual((await nowOf()).fx, 'waterfall');
+    await pause();
+    // Ian's own mood on the wall: no question.
+    await api('POST', '/api/moods/fx', { id: 'candle' });
+    r = await scr('POST', '/lights/follow', { on: true, ask: true });
+    assert.deepStrictEqual(r.body.wall, { ask: false, effects: [], taken: true });
+    assert.strictEqual((await nowOf()).fx, 'candle');
+    await api('POST', '/api/moods/off', {});
+    await api('POST', '/api/lights', { follow: false, on: false });
+    await pause();
+  });
+
   await check('Lights follow and the wall: the switch asks only while the wall is free, plays the pick, and its off, ./hub, HA and the speaker end only its own effect', async () => {
     const pause = () => new Promise((r) => setTimeout(r, 1300));   // the screens' rate limit
     await api('POST', '/api/moods/off', {});

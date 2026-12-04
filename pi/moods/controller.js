@@ -1920,9 +1920,12 @@ function createController(opts) {
   function followTaken() { return wallTaken() && !(st.fx && st.fx.by === 'follow' && !st.current); }
   // What a screen needs to ask: { ask, effects }. No ask when the wall is taken,
   // not set up, or the board's microphone is known to be off.
-  function followWall() {
+  // swap: asked again from the wall effect button while Lights follow is on, so
+  // Lights follow's own effect on the wall counts as free (it can be swapped).
+  function followWall(swap) {
     const effects = followChoices();
-    const ask = !!cfg.wledUrl && !catProblem && effects.length > 0 && !wallTaken() && !(st.probe && st.probe.mic === false);
+    const free = swap === true ? !followTaken() : !wallTaken();
+    const ask = !!cfg.wledUrl && !catProblem && effects.length > 0 && free && !(st.probe && st.probe.mic === false);
     return { ask, effects: ask ? effects : [], taken: followTaken() };
   }
   // The effect picked for Lights follow, only while the wall is still free (checked
