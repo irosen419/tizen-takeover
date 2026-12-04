@@ -513,6 +513,7 @@
       }
       for (var i = 0; i < v.moods.length; i++) if (v.moods[i].group === groups[g][0]) row.cards.push(card(track, v.moods[i], v, row.name));
       page.cards = page.cards.concat(row.cards);
+      keepRail(rail, row.name);
     }
     paintHero();
     paintStatus();
@@ -703,13 +704,13 @@
   function railTo(cardNode) {
     if (!page || !cardNode) return;
     var row = page.rows[cardNode.getAttribute('data-row')];
-    if (!row) return;
+    if (!row || railHeld(row.name)) return;
     var cs = window.getComputedStyle(row.rail);
     var seen = row.rail.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
     if (seen <= 0) return;
     var left = cardNode.offsetLeft;
     var right = left + cardNode.offsetWidth;
-    var shift = row.shift || 0;
+    var shift = shiftOf(row.rail, row.shift);
     if (left < shift) shift = left;
     else if (right > shift + seen) {
       shift = right - seen;
@@ -722,8 +723,35 @@
     if (shift > max && left >= max) shift = max;
     shift = Math.max(0, shift);
     row.shift = shift;
-    row.track.style.webkitTransform = 'translateX(' + (-shift) + 'px)';
-    row.track.style.transform = 'translateX(' + (-shift) + 'px)';
+    slideRail(row.rail, row.track, shift, row.name);
+  }
+
+  // On a tablet a finger scrolls a rail itself (app/tablet.css: overflow-x
+  // auto). railTo places a rail once (its first draw: the card on in view);
+  // after that the finger owns it, so a tap, a refocus or a redraw never
+  // moves it, and railLeft keeps it where it was left across redraws. A TV
+  // slides the track by focus. docs/tablet-mode.md "Touch scrolling".
+  var railLeft = {};
+  function railHeld(name) { return !!(C && C.tablet && railLeft.hasOwnProperty(name)); }
+  function shiftOf(rail, saved) { return C && C.tablet ? rail.scrollLeft : (saved || 0); }
+  function slideRail(rail, track, shift, name) {
+    if (C && C.tablet) {
+      track.style.webkitTransform = '';
+      track.style.transform = '';
+      rail.scrollLeft = shift;
+      railLeft[name] = rail.scrollLeft;
+      return;
+    }
+    track.style.webkitTransform = 'translateX(' + (-shift) + 'px)';
+    track.style.transform = 'translateX(' + (-shift) + 'px)';
+  }
+  function keepRail(rail, name) {
+    if (!C || !C.tablet) return;
+    if (railLeft[name]) rail.scrollLeft = railLeft[name];
+    rail.addEventListener('scroll', function () {
+      // A scroll still on its way from a rail a redraw removed reads 0: not that.
+      if (document.body.contains(rail)) railLeft[name] = rail.scrollLeft;
+    });
   }
 
   /* ---------- sending ---------- */
