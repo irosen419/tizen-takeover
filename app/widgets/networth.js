@@ -67,6 +67,7 @@
     chkFirst: 'First month saved. The change shows after {date}.',
     chkWait: 'This month waits until every card is paid.',
     chkPart: '{paid} of {of} paid',
+    chkEst: 'Estimate',
     states: {
       off: { head: 'Needs the Pi',
         line: 'Net worth comes from the hub server on the Raspberry Pi. Live updates are off on this TV: set live.server in config.js to the Pi’s address.',
@@ -596,15 +597,20 @@
       row.setAttribute('data-key', 'chk-' + r.date);
       var dt = el('span', 'nw-pchk-date nw-cut', row, dayText(r.day));
       if (r.partial) el('span', 'nw-pchk-tag', dt, fill(STRINGS.chkPart, r.partial));
+      // Worked back from the transactions (the owner, 2026-12-04): tagged and quieter.
+      if (r.estimate) { el('span', 'nw-pchk-tag', dt, STRINGS.chkEst); row.className += ' is-est'; }
       el('span', 'nw-pchk-bal', row, cash(r.balance));
       var t = r.change === null ? '' : toneOf(r.change);
+      if (r.prevEstimate) t += ' is-soft';
       el('span', 'nw-pchk-chg' + (t ? ' ' + t : ''), row, r.change === null ? '' : signedCash(r.change));
     }
     if (c.waiting) {
       el('div', 'nw-pnote', box, STRINGS.chkWait);
-    } else if (!c.latest) {
+    } else if (!c.latest && !c.months[c.months.length - 1].estimate) {
+      // The first real month (any before it are estimates).
       var x = CHK();
-      if (x) el('div', 'nw-pnote', box, fill(STRINGS.chkFirst, { date: dayText(x.nextDay(Math.max(c.months[0].day + 1, todayNum()))) }));
+      var newest = c.months[c.months.length - 1].day;
+      if (x) el('div', 'nw-pnote', box, fill(STRINGS.chkFirst, { date: dayText(x.nextDay(Math.max(newest + 1, todayNum()))) }));
     }
   }
 

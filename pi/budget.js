@@ -471,6 +471,9 @@ const CHECK = {
         if (paid > cards) throw wrong('"paid" must not be more than "cards"', where);
         if (paid < cards) { d.paid = paid; d.cards = cards; }
       }
+      // Worked back from the transactions, not saved on the day (the owner,
+      // 2026-12-04). Left out means a real snapshot.
+      if (F.boolOf(e, 'estimate', where)) d.estimate = true;
       return d;
     });
     const out = { months: months };
@@ -731,7 +734,7 @@ function sectionCounts(name, s) {
   }
   if (name === 'checkingMonths') {
     const n = s.months.length;
-    return { months: n, partial: s.months.filter((m) => m.paid !== undefined).length, newest: s.months[0].date, oldest: s.months[n - 1].date,
+    return { months: n, partial: s.months.filter((m) => m.paid !== undefined).length, estimates: s.months.filter((m) => m.estimate).length, newest: s.months[0].date, oldest: s.months[n - 1].date,
       waiting: s.waiting ? s.waiting.missing.length : 0, waitingSince: s.waiting ? s.waiting.since : null };
   }
   if (name === 'networth') {
@@ -793,6 +796,7 @@ function sectionLine(name, s) {
   }
   if (name === 'checkingMonths') {
     return plural(c.months, 'month') + (c.partial ? ' (' + c.partial + ' saved before every card was paid)' : '') +
+      (c.estimates ? ' (' + plural(c.estimates, 'estimate') + ')' : '') +
       (c.months > 1 ? ', ' + c.oldest + ' to ' + c.newest : ', ' + c.newest) +
       (c.waiting ? ', waiting since ' + c.waitingSince + ' on ' + plural(c.waiting, 'card') : '');
   }
