@@ -219,6 +219,25 @@
 .np-page .np-hint { font-size: 1.1rem; color: var(--text-2); }
 .np-page .np-album { margin-top: 0.2rem; font-size: 1.05rem; line-height: 1.35; color: var(--text-2); word-wrap: break-word; }
 .np-page .np-note { margin-top: 0.5rem; font-size: 0.95rem; }
+/* Up next (the Pi's own speaker only): one line, the label a step brighter.
+   Line height leaves room for accents above and descenders below. */
+.np-page .np-next {
+  margin-top: 0.7rem;
+  font-size: 1rem;
+  line-height: 1.45;
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.np-page .np-next-k {
+  margin-right: 0.5rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text);
+}
 .np-tag {
   margin-left: 0.7rem;
   padding: 0.05rem 0.55rem;
@@ -260,6 +279,8 @@
 .panel.is-full .np-page .np-art { margin-right: 3.4rem; }
 .panel.is-full .np-page .np-title { font-size: 3.2rem; }
 .panel.is-full .np-page .np-artist { margin-top: 0.7rem; font-size: 1.9rem; }
+.panel.is-full .np-page .np-next { margin-top: 1rem; font-size: 1.3rem; }
+.panel.is-full .np-page .np-next-k { font-size: 0.95rem; }
 .panel.is-full .np-page .np-album { font-size: 1.4rem; }
 .panel.is-full .np-page .np-hint { font-size: 1.5rem; }
 .panel.is-full .np-label-text { font-size: 1rem; }

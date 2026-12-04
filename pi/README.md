@@ -398,7 +398,11 @@ cd ~/code/tizen-takeover && if grep -q '^SOLOIST_API_KEY=' pi/.env; then echo "S
 
 **Updates.** Each Soloist build stops working 90 days after it was built (it exits with code 10, and the unit then stays stopped). `soloist-update.timer` checks every Monday at 4:20 AM, swaps in a newer build only when `soloist --version` differs, and restarts the service.
 
-**Optional settings in `.env`.** `SOLOIST_NAME` (speaker name, default `Home Hub`), `SOLOIST_WS_PORT` (default 8099), `SOLOIST_AUDIO=pulse` (PulseAudio only, in case Soloist's PipeWire output fails in the container; then `systemctl --user restart soloist`). Soloist's local WebSocket (play, pause, song and queue events) listens on 127.0.0.1 only, because it has no password.
+**The hub listens to it.** `soloistws.js` (in the hub) keeps a connection to Soloist's local WebSocket and tries again by itself when Soloist is down. A start, pause or song change makes the hub ask Spotify at once, so Now Playing moves within about a second instead of five. The next song in Soloist's queue shows as **Up next** on the Now Playing page (only for the song the Pi's speaker plays). `./hub lights follow on` makes music lights switch on when Spotify starts playing on Home Hub (off by default; only at the start, so a light set another way afterwards still wins, and a hub restart mid-song does not switch them on). `./hub status` (the `/api/status` answer) says whether the hub is connected. Never logs a song. `SOLOIST_EVENTS=off` in `.env` turns the link off (then `docker compose restart hub`).
+
+**Volume.** Soloist starts at full volume (`--initial-volume 100`), so the Spotify app's slider and the speaker set the level; Soloist's own default (40) made Spotify much quieter than the storm sounds. `SOLOIST_VOLUME` (0-100) changes it, then `systemctl --user restart soloist`.
+
+**Optional settings in `.env`.** `SOLOIST_NAME` (speaker name, default `Home Hub`), `SOLOIST_WS_PORT` (default 8099; the hub reads it too), `SOLOIST_VOLUME` (start volume, default 100), `SOLOIST_AUDIO=pulse` (PulseAudio only, in case Soloist's PipeWire output fails in the container; then `systemctl --user restart soloist`). Soloist's local WebSocket (play, pause, song and queue events) listens on 127.0.0.1 only, because it has no password.
 
 ## Moods (the plant wall's moods)
 

@@ -208,6 +208,8 @@
 
     v.track = d.track || null;
     v.device = d.device ? d.device.name : '';
+    // Up next: only when the Pi's own speaker plays it (pi/soloistws.js).
+    v.next = d.next && d.next.length && d.next[0] && d.next[0].title ? d.next[0] : null;
     v.shuffle = d.shuffle === true;
     v.repeat = d.repeat || 'off';
     if (d.state === 'playing' || d.state === 'paused') {
@@ -638,6 +640,12 @@
       page.title = el('div', 'np-title', info, v.track.title);
       page.artist = el('div', 'np-artist', info, v.track.artist || '');
       page.album = el('div', 'np-album', info, v.track.album || (v.track.kind === 'episode' ? T('nowplaying.podcast', 'Podcast') : ''));
+      if (sounding && v.next) {
+        // One quiet line: what the Pi's speaker plays after this song.
+        page.next = el('div', 'np-next', info);
+        el('span', 'np-next-k', page.next, T('nowplaying.upNext', 'Up next'));
+        el('span', 'np-next-t', page.next, v.next.title + (v.next.artist ? ' · ' + v.next.artist : ''));
+      }
       if (v.kind === 'error' || v.kind === 'offline' || v.kind === 'update') {
         page.note = el('div', 'np-note', info, v.kind === 'error' ? (v.hint || T('nowplaying.cantBeReached', 'Spotify can’t be reached')) : v.title + '. ' + v.hint);
       }
@@ -700,10 +708,12 @@
     if (page.artist) clamp(page.artist, 2);
     if (page.album) clamp(page.album, 1);
     var used = function () {
-      return outer(page.info.firstChild) + outer(page.title) + outer(page.artist) + outer(page.album) + outer(page.note) + outerFoot(page.foot);
+      return outer(page.info.firstChild) + outer(page.title) + outer(page.artist) + outer(page.album) + outer(page.next) + outer(page.note) + outerFoot(page.foot);
     };
+    // Up next outlasts the album and the artist's second line.
     if (used() > roomH && page.album) page.album.style.display = 'none';
     if (used() > roomH && page.artist) clamp(page.artist, 1);
+    if (used() > roomH && page.next) page.next.style.display = 'none';
     if (used() > roomH) clamp(page.title, 1);
     if (used() > roomH && page.note) page.note.style.display = 'none';
   }
@@ -721,6 +731,8 @@
     clamp(page.title, 2);
     if (page.artist) clamp(page.artist, 1);
     if (page.album) clamp(page.album, 1);
+    // The small card over the visualizer keeps to the song itself.
+    if (page.next) page.next.style.display = 'none';
     var limit = 15.5 * r + outer(page.vizRow);
     if (page.root.offsetHeight > limit && page.album) page.album.style.display = 'none';
     if (page.root.offsetHeight > limit && page.chips) page.chips.style.display = 'none';
@@ -997,7 +1009,8 @@
   function pageSignature(pv) {
     var v = pv || pageView();
     var o = v.other;
-    return JSON.stringify([o ? 1 : 0, v.kind, v.label, o && [o.title, o.sub, o.album, o.source, o.device, o.art, o.note], v.track ? canViz(v) : false]);
+    return JSON.stringify([o ? 1 : 0, v.kind, v.label, o && [o.title, o.sub, o.album, o.source, o.device, o.art, o.note], v.track ? canViz(v) : false,
+      v.next ? [v.next.title, v.next.artist] : null]);
   }
 
   // What makes a song this song: its id and title ('' when none plays).
