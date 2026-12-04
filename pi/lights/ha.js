@@ -146,7 +146,18 @@ function createHa(cfg, opt) {
     try { await call('POST', '/api/services/light/' + c.service, c.body, 4000); return true; } catch (e) { return false; }
   }
 
-  return { configured: !!cfg.configured, watch: cfg.watch, has: has, snapshot: snapshot, restore: restore, fingerprint: (s) => fingerprint(s, cfg.watch) };
+  // A notification in Home Assistant's sidebar (one per id: a new one replaces it);
+  // message null dismisses it. Resolves true when Home Assistant took it.
+  async function notify(id, title, message) {
+    if (!cfg.configured) return false;
+    try {
+      if (message === null) await call('POST', '/api/services/persistent_notification/dismiss', { notification_id: id }, 3000);
+      else await call('POST', '/api/services/persistent_notification/create', { notification_id: id, title: title, message: message }, 3000);
+      return true;
+    } catch (e) { return false; }
+  }
+
+  return { configured: !!cfg.configured, watch: cfg.watch, has: has, snapshot: snapshot, restore: restore, notify: notify, fingerprint: (s) => fingerprint(s, cfg.watch) };
 }
 
 module.exports = {

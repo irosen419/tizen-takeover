@@ -1285,6 +1285,17 @@ function start(options) {
       const set = musicLights.settings();
       // A screen's pick that lands after follow went off elsewhere does not turn it back on.
       if (screen && fx !== undefined && set.follow !== true) return { status: 200, body: { ok: true, lightlooks: musicLights.screenData(), wall: { result: 'off' } } };
+      // Home Assistant's "Lights follow + <effect>" while something else is on the wall:
+      // nothing changes (not even the lamp and bars), and Home Assistant says why.
+      if (!screen && fx !== undefined && moods.followTaken()) {
+        const n = moods.nowFlat();
+        const what = n.name && n.name !== 'Off' ? '"' + n.name + '"' : 'something';
+        lightsHa.notify('home_hub_lights_follow', 'Lights follow: the plant wall is in use',
+          what + ' is on the plant wall, so nothing was changed. Press Mood off first (or Lights follow: on for the lamp and bars only).').catch(() => {});
+        log('lights follow: refused, the wall is in use');
+        return { status: 200, body: { ok: true, applied: false, lightlooks: musicLights.screenData(), wall: { result: 'taken' } } };
+      }
+      if (!screen) lightsHa.notify('home_hub_lights_follow', '', null).catch(() => {});
       if (fx === undefined || set.follow !== true || set.on !== true) musicLights.followSwitch(on);
       const body = { ok: true, lightlooks: musicLights.screenData() };
       try {

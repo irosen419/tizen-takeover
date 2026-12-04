@@ -1644,6 +1644,12 @@ async function main() {
     r = await scr('POST', '/lights/follow', { on: false });
     assert.strictEqual(r.body.wall.result, 'ignored');
     assert.strictEqual((await nowOf()).fx, 'candle');
+    // Home Assistant's "Lights follow + <effect>" with the wall in use: nothing changes at all.
+    r = await api('POST', '/api/command', { type: 'follow', data: { on: true, fx: 'juggles' } });
+    assert.strictEqual(r.body.wall.result, 'taken');
+    assert.strictEqual(r.body.applied, false);
+    assert.strictEqual((await lightsSt()).settings.follow, false, 'follow not switched on');
+    assert.strictEqual((await nowOf()).fx, 'candle');
     await api('POST', '/api/moods/off', {});
     await pause();
     assert.strictEqual((await scr('POST', '/lights/follow', { on: false, fx: 'juggles' })).status, 400);
