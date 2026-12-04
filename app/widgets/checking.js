@@ -20,6 +20,11 @@
  * does, a line under the change names the cards still to pay ("Waiting on
  * Prime Visa · checks 8 PM") and the panel says when it saves anyway; a
  * month saved anyway gets a "3 of 4 paid" tag in the panel.
+ * Past months worked back from the transactions (estimate: true; the owner,
+ * 2026-12-04: accurate, but not his pattern now) are quiet: dashed, faint
+ * bars, a small key under the chart, an "Estimate" tag in the panel. The big
+ * change only ever compares two real months. Six months show: the newest and
+ * the five before it (checking-math.js).
  * Guest mode (guest.js) blurs every dollar figure; the bars' shapes stay.
  * With no section it says "Waiting for the budget app"; data over 2 hours old
  * dims and says "as of 9:10 AM". widgets.budget.show: false hides it too.
@@ -57,6 +62,11 @@
     waitCap: 'It saves anyway on {date}.',
     partTag: '{paid} of {of} paid',
     partNote: 'Saved on the last day it waits, before every card was paid.',
+    estTag: 'Estimate',
+    estHero: 'Estimate for {date}',
+    estKey: 'Dashed bars are estimates',
+    estKeyShort: 'Dashed: estimates',
+    estNote: 'Estimates are worked back from the checking transactions, not saved on the day. They are there to compare against.',
     states: {
       off: { head: 'Needs the Pi',
         line: 'Checking by month comes from the hub server on the Raspberry Pi. Live updates are off on this TV: set live.server in config.js to the Pi’s address.',
@@ -417,10 +427,16 @@
       cap = el('div', 'ck-hero-cap ck-cut', box);
       fitForms(cap, [spanText(m.latest), fill(STRINGS.since, { from: shortDate(m.latest.from) })]);
     } else {
-      var only = m.months[0];
+      var only = m.months[m.months.length - 1];
       num = el('div', 'ck-hero-num', box, cash(only.balance));
       cap = el('div', 'ck-hero-cap ck-cut', box);
       var nx = m.waiting ? null : nextAfter(only.day);
+      if (only.estimate) {
+        box.className += ' is-est';
+        fitForms(cap, [fill(STRINGS.estHero, { date: shortDate(only.day) }), STRINGS.estTag]);
+        fitWidth(num);
+        return box;
+      }
       fitForms(cap, [fill(STRINGS.first, { date: shortDate(only.day) }) + (nx !== null ? ' · ' + fill(STRINGS.next, { date: shortDate(nx) }) : ''),
         fill(STRINGS.first, { date: shortDate(only.day) })]);
     }
@@ -446,7 +462,7 @@
       var col = el('div', 'ck-col' + (last ? ' is-last' : ''), plot);
       col.style.left = (left0 + slot * i).toFixed(3) + '%';
       col.style.width = slot.toFixed(3) + '%';
-      var bar = el('div', 'ck-bar' + (r.balance < 0 ? ' is-below' : ''), col);
+      var bar = el('div', 'ck-bar' + (r.balance < 0 ? ' is-below' : '') + (r.estimate ? ' is-est' : ''), col);
       var h = hi > 0 && r.balance > 0 ? Math.max(3, r.balance / hi * 100) : 3;
       bar.style.height = h.toFixed(2) + '%';
       if (last) {
@@ -457,8 +473,17 @@
       lab.style.left = col.style.left;
       lab.style.width = col.style.width;
       if (last) lab.className += ' is-last';
+      if (r.estimate) { lab.className += ' is-est'; wrap.className += ' has-est'; }
     }
     return wrap;
+  }
+
+  // Under the chart, only when it shows an estimate.
+  function estKey(root, chartBox) {
+    if (!chartBox || chartBox.className.indexOf('has-est') < 0) return null;
+    var key = el('div', 'ck-key ck-cut', root);
+    fitForms(key, [STRINGS.estKey, STRINGS.estKeyShort]);
+    return key;
   }
 
   function tile(body, ctx) {
@@ -471,7 +496,7 @@
     if (size.cols === 1) {
       root.className += ' ck-solo';
       var n = m.latest ? el('div', 'ck-solo-num ' + tone(m.latest.change), root, signedCash(m.latest.change))
-        : el('div', 'ck-solo-num', root, cash(m.months[0].balance));
+        : el('div', 'ck-solo-num', root, cash(m.months[m.months.length - 1].balance));
       fitWidth(n);
       return;
     }
@@ -484,13 +509,15 @@
         var rest = el('span', 'ck-strip-rest ck-cut', line);
         fitForms(rest, [spanText(m.latest)]);
       } else {
-        el('span', 'ck-strip-num', line, cash(m.months[0].balance));
+        el('span', 'ck-strip-num', line, cash(m.months[m.months.length - 1].balance));
       }
       return;
     }
     hero(root, m);
     var w = waitLine(root, m);
     var c = chart(root, m);
+    var k = estKey(root, c);
+    if (k && overH(root)) { root.removeChild(k); k = null; }
     if (overH(root)) root.removeChild(c);
     if (w && overH(root)) root.removeChild(w);
   }
@@ -506,6 +533,7 @@
     top.setAttribute('data-autofocus', '');
     hero(top, m);
     var anyPart = false;
+    var anyEst = false;
     if (m.waiting) {
       var wt = el('div', 'ck-pwait ck-psec f', wrap);
       wt.setAttribute('data-key', 'waiting');
@@ -514,12 +542,15 @@
     }
     for (var i = m.months.length - 1; i >= 0; i--) {
       var r = m.months[i];
-      var row = el('div', 'ck-prow ck-psec f', wrap);
+      var row = el('div', 'ck-prow ck-psec f' + (r.estimate ? ' is-est' : ''), wrap);
       row.setAttribute('data-key', 'm-' + r.date);
       var dt = el('span', 'ck-prow-date ck-cut', row, shortDate(r.day));
       if (r.partial) { el('span', 'ck-prow-tag', dt, fill(STRINGS.partTag, r.partial)); anyPart = true; }
+      if (r.estimate) { el('span', 'ck-prow-tag', dt, STRINGS.estTag); anyEst = true; }
       el('span', 'ck-prow-bal', row, cash(r.balance));
       var t = r.change === null ? '' : tone(r.change);
+      // A change against an estimate is quiet too.
+      if (r.prevEstimate) t += ' is-soft';
       el('span', 'ck-prow-chg' + (t ? ' ' + t : ''), row, r.change === null ? '' : signedCash(r.change));
     }
     var nx = m.waiting ? null : nextAfter(m.months[m.months.length - 1].day);
@@ -527,6 +558,7 @@
     else if (nx !== null) el('div', 'ck-pnote', wrap, fill(STRINGS.next, { date: shortDate(nx) }));
     el('div', 'ck-pnote', wrap, STRINGS.rule);
     if (anyPart) el('div', 'ck-pnote', wrap, STRINGS.partNote);
+    if (anyEst) el('div', 'ck-pnote', wrap, STRINGS.estNote);
   }
 
   function broken(body) {

@@ -460,6 +460,30 @@ async function main() {
     await c.close();
   });
 
+  await check('Lights follow: a mood the hub holds on a wall switched off outside it counts as free; the pick forgets the mood, and its end leaves the wall off', async () => {
+    wall.reset();
+    let seen = null;
+    const c = mk(wall, null, { wledSeen: () => seen });
+    seen = { reachable: true, on: true, bri: 128 };
+    await c.set('warm-glow', { pair: false });
+    assert.strictEqual(c.followWall().ask, false, 'the mood is on');
+    seen = { reachable: true, on: true, bri: 60 };   // dimmed outside: still in use
+    assert.strictEqual(c.followWall().ask, false, 'on but changed is still taken');
+    seen = { reachable: true, on: false, bri: 60 };   // switched off outside the hub
+    wall.set({ on: false });
+    assert.strictEqual(c.followWall().ask, true);
+    assert.strictEqual(c.followTaken(), false);
+    assert.strictEqual((await c.followFx('juggles')).result, 'ok');
+    assert.strictEqual(c.debug().state.current, null, 'the held mood is gone');
+    assert.strictEqual(c.debug().state.fx.by, 'follow');
+    seen = { reachable: true, on: true, bri: c.debug().state.fx.master };
+    assert.strictEqual((await c.followEnd()).result, 'ok');
+    assert.strictEqual(c.nowFlat().wall, 'off', 'Mood off returns to the wall as it was: off');
+    const last = bodies(wall)[bodies(wall).length - 1];
+    assert.strictEqual(last.on, false, JSON.stringify(last));
+    await c.close();
+  });
+
   await check('Home Assistant notification: create and dismiss through persistent_notification; off without a token', async () => {
     const calls = [];
     const haLib = require('./lights/ha');

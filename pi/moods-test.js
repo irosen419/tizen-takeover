@@ -1678,6 +1678,44 @@ async function main() {
     await api('POST', '/api/lights', { follow: false, on: false });
   });
 
+  await check('Vibes\' plant wall Off is Wall off: the mood ends in Moods too, so Lights follow then asks and plays, and its end leaves the wall off', async () => {
+    const pause = () => new Promise((r) => setTimeout(r, 1300));   // the screens' rate limit
+    const d2 = tmpDir();
+    const logs2 = [];
+    const h2 = await startHub(d2, { opt: { ambienceEnv: { WLED_URL: wall.url }, ambience: { manual: true, timeoutMs: 300 }, log: (s) => logs2.push(String(s)) } });
+    const api2 = (method, p, body) => request(h2.port, method, p, { token: TOKEN, body });
+    const scr2 = (method, p, body) => request(h2.port, method, p, { body, headers: { Origin: ORIGIN } });
+    const now2 = async () => (await api2('GET', '/api/moods/now')).body;
+    try {
+      assert.strictEqual((await api2('POST', '/api/moods/set', { id: 'warm-glow', pair: false })).status, 200);
+      assert.strictEqual((await now2()).id, 'warm-glow');
+      const r0 = await api2('POST', '/api/ambience/mood', { id: 'off' });
+      assert.strictEqual(r0.body.result, 'ok', JSON.stringify(r0.body));
+      assert.strictEqual(wall.state().on, false, 'the wall is off');
+      let n = await now2();
+      assert.deepStrictEqual([n.id, n.wall], ['off', 'off'], 'Moods says Wall off, not the mood');
+      assert.ok(logs2.some((l) => / moods: wall turned off$/.test(l)));
+      let r = await scr2('POST', '/lights/follow', { on: true });
+      assert.strictEqual(r.body.wall.ask, true, JSON.stringify(r.body.wall));
+      await pause();
+      r = await scr2('POST', '/lights/follow', { on: true, fx: 'juggles' });
+      assert.deepStrictEqual(r.body.wall, { result: 'ok', fx: 'juggles' });
+      assert.strictEqual(wall.state().on, true, 'the wall follows the music');
+      await pause();
+      r = await scr2('POST', '/lights/follow', { on: false });
+      assert.strictEqual(r.body.wall.result, 'ok');
+      n = await now2();
+      assert.deepStrictEqual([n.fx, n.wall], [undefined, 'off'], 'back to Wall off');
+      assert.strictEqual(wall.state().on, false);
+      // A non-off Vibes mood still goes straight to the wall.
+      assert.strictEqual((await api2('POST', '/api/ambience/mood', { id: 'dim' })).body.result, 'ok');
+      assert.strictEqual(wall.state().bri, 40);
+    } finally {
+      await api2('POST', '/api/lights', { follow: false, on: false });
+      await stop(h2);
+    }
+  });
+
   await check('logs: every Moods line starts "moods:" and holds no address, token, mood name or id', () => {
     const strip = (l) => l.replace(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d /, '');
     const lines = logs.map(strip);

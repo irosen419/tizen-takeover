@@ -322,6 +322,8 @@
 }
 .nw-pchk-date { flex: 1 1 auto; min-width: 0; color: var(--text-2); }
 .nw-pchk-bal, .nw-pchk-chg { flex: 0 0 auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* Estimated months sit back behind the real ones. */
+.nw-pchk-row.is-est .nw-pchk-bal, .nw-pchk-row.is-est .nw-pchk-chg, .nw-pchk-chg.is-soft { opacity: 0.6; font-weight: 400; }
 .nw-pchk-tag {
   display: inline-block;
   margin-left: 0.5rem;

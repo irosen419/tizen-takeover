@@ -854,6 +854,7 @@
     'networth.chkTitle': 'Cuenta corriente por mes',
     'networth.chkWait': 'Este mes espera a que todas las tarjetas estén pagadas.',
     'networth.chkPart': '{paid} de {of} pagadas',
+    'networth.chkEst': 'Estimación',
     'networth.chkFirst': 'Primer mes guardado. El cambio aparece después del {date}.',
     /* ---- Checking by month (app/widgets/checking.js) ----
      * Key 'checking.<path in STRINGS>'. Amounts keep their US form ($1,265):
@@ -879,6 +880,11 @@
     'checking.waitCap': 'Se guarda de todos modos el {date}.',
     'checking.partTag': '{paid} de {of} pagadas',
     'checking.partNote': 'Guardado el último día de espera, antes de que se pagaran todas las tarjetas.',
+    'checking.estTag': 'Estimación',
+    'checking.estHero': 'Estimación del {date}',
+    'checking.estKey': 'Las barras punteadas son estimaciones',
+    'checking.estKeyShort': 'Punteadas: estimaciones',
+    'checking.estNote': 'Las estimaciones se calculan hacia atrás con los movimientos de la cuenta corriente, no se guardaron ese día. Sirven para comparar.',
     'checking.states.off.head': 'Necesita la Pi',
     'checking.states.off.line': 'La cuenta corriente por mes viene del servidor del hub en la Raspberry Pi. Las actualizaciones en vivo están apagadas en esta TV: pon la dirección de la Pi en live.server de config.js.',
     'checking.states.off.short': 'Actualizaciones en vivo apagadas.',
