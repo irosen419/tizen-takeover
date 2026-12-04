@@ -25,6 +25,14 @@
  *   disconnect line, double-checked), or within a few seconds by the slow check.
  *   The hub not answering for a minute: stops.
  *
+ * It also tells the hub when the speaker goes or comes back (POST
+ * /api/speaker), sound playing or not: the hub then pauses Spotify on Home
+ * Hub and switches music lights off. Gone = the Bluetooth disconnect line
+ * above, or PipeWire's default output turning into its dummy one (checked
+ * every 5 s, twice in a row). Back is only said once the dummy output is gone again, and not
+ * in the first 20 s after a disconnect line (PipeWire is that slow to drop
+ * the speaker). Nothing resumes when it is back.
+ *
  * Files: copied once from the private mailbox bucket (HUB_MAILBOX_* in
  * pi/.env, the folder in sounds.json's prefix) into
  * ~/.cache/home-hub/mood-sounds/ (MOOD_SOUNDS_DIR to change it). A file not
@@ -61,6 +69,9 @@ const SPEAKER_WATCH_MS = 3 * 1000; // while playing: is the speaker still there?
 const BT_GRACE_MS = 1000;       // a Bluetooth "disconnected" must still be true this much later
 const BT_RESPAWN_MS = 5000;
 const MAX_FILE_BYTES = 80 * 1024 * 1024;
+const SPEAKER_TELL_EVERY_MS = 5 * 1000;   // how often the hub hears about the speaker...
+const SPEAKER_AGAIN_MS = 30 * 1000;      // ...and hears it again this often (the hub forgets a "gone" after 90 s)
+const SPEAKER_HOLD_MS = 20 * 1000;        // after the disconnect line, wpctl's "still there" is not believed
 
 const isObj = (o) => !!o && typeof o === 'object' && !Array.isArray(o);
 
@@ -289,6 +300,62 @@ function createPlayer(o) {
   }
 
   return { tick, stopAll, speakerGone, state: () => state, key: () => key };
+}
+
+/*
+ * Tells the hub whether the speaker is there (POST /api/speaker):
+ *   o.speaker()  -> Promise<'ok' | 'none' | 'unknown'> (speakerCheck)
+ *   o.send(state) -> Promise ('gone' | 'ok')
+ *   o.now(), o.log(line)
+ * check() runs every few seconds; gone() when the Bluetooth link dropped.
+ * A change is sent at once, and the same again every 30 s (a restarted hub
+ * learns it soon); a failed send is tried again on the next check. wpctl's
+ * "no speaker" counts only twice in a row (one slow or failed wpctl call
+ * must not pause a song); the Bluetooth line counts at once. 'unknown' (no
+ * wpctl) says nothing.
+ */
+function speakerReporter(o) {
+  const now = o.now || Date.now;
+  const log = o.log || (() => {});
+  let told = '';        // what the hub last heard ('' = nothing yet, or the send failed)
+  let toldAt = 0;
+  let holdUntil = 0;
+  let busy = false;
+  let noneOnce = false;  // the last wpctl check said "no speaker"
+
+  function tell(st) {
+    if (st === told && now() - toldAt < SPEAKER_AGAIN_MS) return Promise.resolve(false);
+    const was = told;
+    told = st;
+    toldAt = now();
+    if (st !== was && was) log('mood sounds: told the hub the speaker is ' + (st === 'gone' ? 'off' : 'back'));
+    return Promise.resolve().then(() => o.send(st)).then(() => true, () => {
+      if (told === st) told = ''; // try again next time
+      return false;
+    });
+  }
+
+  async function check() {
+    if (busy) return false;
+    busy = true;
+    try {
+      const sp = await o.speaker().catch(() => 'unknown');
+      if (sp === 'unknown') return false;
+      if (sp === 'none' && told !== 'gone' && !noneOnce) { noneOnce = true; return false; }
+      noneOnce = sp === 'none';
+      if (sp === 'ok' && now() < holdUntil) return false;
+      return await tell(sp === 'none' ? 'gone' : 'ok');
+    } finally {
+      busy = false;
+    }
+  }
+
+  function gone() {
+    holdUntil = now() + SPEAKER_HOLD_MS;
+    return tell('gone');
+  }
+
+  return { check, gone, told: () => told };
 }
 
 function filesOf(s) {
@@ -639,15 +706,23 @@ function main(argv) {
     log
   });
   log('mood sounds: started');
+  const speaker = speakerReporter({
+    speaker: speakerCheck,
+    send: (state) => hubCall(env, 'POST', '/api/speaker', { state }),
+    log
+  });
   const bt = btWatcher(() => {
     if (player.speakerGone()) log('mood sounds: the speaker disconnected, stopped');
+    speaker.gone();
   }, { log });
   const timer = setInterval(() => { player.tick(); }, ASK_EVERY_MS);
-  const quit = () => { clearInterval(timer); bt.stop(); player.stopAll(); setTimeout(() => process.exit(0), 100); };
+  const speakerTimer = setInterval(() => { speaker.check(); }, SPEAKER_TELL_EVERY_MS);
+  speaker.check();
+  const quit = () => { clearInterval(timer); clearInterval(speakerTimer); bt.stop(); player.stopAll(); setTimeout(() => process.exit(0), 100); };
   process.on('SIGTERM', quit);
   process.on('SIGINT', quit);
 }
 
-module.exports = { createPlayer, btWatcher, crossfade, pwLoop, parseEnv, fileStore, filesOf, SAFE_NAME };
+module.exports = { createPlayer, btWatcher, speakerReporter, crossfade, pwLoop, parseEnv, fileStore, filesOf, SAFE_NAME };
 
 if (require.main === module) main(process.argv.slice(2));

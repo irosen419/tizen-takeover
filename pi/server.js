@@ -145,6 +145,9 @@
  *   GET  /api/moods/now  flat, for Home Assistant: { ok, id, name, wall, on, bri, path, stale, night, pair, since }
  *   GET  /api/moods/sound  for the mood sound player on the Pi host (moods/sound-player.js): what to play
  *   POST /api/moods/sound  { on, id? }: sound on or off for the mood on now; /api/moods/sound/report { state }
+ *   POST /api/speaker    { state: "gone" | "ok" } from the mood sound player on the Pi host:
+ *                        the Bluetooth speaker went away (pause Spotify on Home Hub, music
+ *                        lights off) or is back (nothing resumes)
  *   POST /api/moods/fx   a wall effect or a saved preset of the board (moods/effects.json): { id?, colors?, bri?, speed?, strength?, dry? }
  *   POST /api/moods/set|off|look|bri|night|event|probe|tune|wall   see pi/moods/controller.js;
  *                        POST /api/command { type: "mood" } is handled here, never sent to screens
@@ -221,7 +224,7 @@ const prefs = require('./prefs');
 const screenreport = require('./screenreport');
 const moodsLib = require('./moods/controller');
 
-const SERVER_VERSION = '0.65.0';
+const SERVER_VERSION = '0.66.0';
 const PROTOCOL = 1;
 
 const DEFAULT_PORT = 8097;
@@ -1129,6 +1132,15 @@ function start(options) {
       if (what === 'connect') soloistWas = null;
       if (what === 'status' || what === 'song') {
         const sounding = (x) => x === 'playing' || x === 'buffering';
+        // Started (from the Spotify app) while the speaker is still away:
+        // it would play into nothing. Pause again, and no lights.
+        if (sounding(st.status) && speakerGone() && soloist.pause()) {
+          log('speaker: Spotify started while the speaker is off, paused');
+          soloistWas = 'paused';
+          soloistPoll();
+          soloistNext();
+          return;
+        }
         // A start, not the first word after connecting (a hub restart mid-song).
         // Buffering on the way in (idle, buffering, playing) is not remembered,
         // so the start still counts.
@@ -1140,6 +1152,41 @@ function start(options) {
     }
   }));
   if (opt.soloistEnv || soOpt) soloist.start();
+
+  /* --- The Pi's Bluetooth speaker (POST /api/speaker) --- */
+
+  // The mood sound player on the Pi host watches the speaker (bluetoothctl,
+  // wpctl: the hub's container can't) and says when it goes and comes back.
+  // Gone: pause Spotify on Home Hub and switch music lights off (the mood
+  // sound player stops its own sound). The plant wall, lamp and bars are left
+  // as they are, apart from music lights putting them back. Back: nothing
+  // resumes; Ian presses play again. A "gone" not repeated for 90 s (the
+  // player stopped) no longer counts, so it can never block Spotify for good.
+  // The player repeats what it knows every 30 s, so a "gone" as the first
+  // word after a hub start (a restart, or a boot with the speaker off) is
+  // not a disconnect: Spotify is paused, but music lights are left alone.
+  const SPEAKER_GONE_FOR_MS = 90 * 1000;
+  let speakerGoneAt = 0;
+  let speakerHeard = false;
+  function speakerGone() { return speakerGoneAt > 0 && Date.now() - speakerGoneAt < SPEAKER_GONE_FOR_MS; }
+  function speakerReport(b) {
+    const st = isObj(b) ? b.state : '';
+    if (st !== 'gone' && st !== 'ok') return { status: 400, body: { ok: false, error: 'state must be "gone" or "ok"' } };
+    const heard = speakerHeard;
+    speakerHeard = true;
+    if (st === 'ok') {
+      if (speakerGoneAt) { speakerGoneAt = 0; log('speaker: connected again (nothing resumes)'); }
+      return { status: 200, body: { ok: true, speaker: 'ok' } };
+    }
+    const was = speakerGone();
+    speakerGoneAt = Date.now();
+    if (was) return { status: 200, body: { ok: true, speaker: 'gone' } };
+    const paused = soloist.pause();
+    const lightsOff = heard ? musicLights.speakerGone() : false;
+    log('speaker: disconnected' + (paused ? ', Spotify paused' : '') + (lightsOff ? ', music lights off' : ''));
+    if (paused) soloistPoll();
+    return { status: 200, body: { ok: true, speaker: 'gone', paused: paused, lightsOff: lightsOff }, note: 'gone' };
+  }
 
   // At start the presets go into the state quietly (no new rev): screens
   // read them with everything else; later changes are pushed as usual.
@@ -2145,6 +2192,7 @@ function start(options) {
     '/api/moods/now': ['GET'],
     '/api/moods/sound': ['GET', 'POST'],
     '/api/moods/sound/report': ['POST'],
+    '/api/speaker': ['POST'],
     '/api/moods/set': ['POST'],
     '/api/moods/fx': ['POST'],
     '/api/moods/off': ['POST'],
@@ -2165,6 +2213,7 @@ function start(options) {
       mailbox: mbox ? mbox.info() : { configured: false, problem: mailboxCfg.problem || '' },
       spotify: player.status(),
       soloist: (({ connected, loggedIn, active, status }) => ({ connected, loggedIn, active, status }))(soloist.state()),
+      speaker: speakerGone() ? 'gone' : 'ok',
       shows: { shows: tracker.list().length, lastRefresh: tracker.lastRefresh(), sample: !!state.resources.shows.data.sample },
       ambience: lights.summary(),
       musicLights: { on: musicLights.settings().on, engine: musicLights.status().engine.running }
@@ -2303,6 +2352,7 @@ function start(options) {
           return reply(200, Object.assign({ ok: true }, st), st.settings.on ? 'on' : 'off');
         }
         if (route === '/api/lights/engine') return reply(200, musicLights.engineReport(body), 'engine');
+        if (route === '/api/speaker') { const a = speakerReport(body); return reply(a.status, a.body, a.note); }
         if (route === '/api/lights/looks') {
           looksCall(method, body).then((a) => reply(a.status, a.body, a.note), failed);
           return undefined;
@@ -2525,7 +2575,8 @@ function start(options) {
       // The music light engine reports once a second: a good report is not
       // logged at all, a refused one at most once a minute.
       // The mood sound player asks and reports the same way.
-      if (route === '/api/lights/engine' || route === '/api/moods/sound/report' ||
+      // A speaker report is logged by the hub's own speaker lines instead.
+      if (route === '/api/lights/engine' || route === '/api/moods/sound/report' || route === '/api/speaker' ||
           (route === '/api/moods/sound' && req.method === 'GET')) {
         if (status === 200) return;
         if (Date.now() - engineRefusedAt < 60000) return;
