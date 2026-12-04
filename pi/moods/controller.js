@@ -22,6 +22,12 @@
  * hears the speaker; the mode it had is kept (st.sync.was). followSyncOff()
  * puts that mode back, only if follow changed it and the board still says
  * Receive. A board already on Receive is left alone both ways.
+ * Crescendo (pi/lights/crescendo.js) is one more Lights follow choice, drawn
+ * by the music lights engine, not the board: followFx('crescendo') sets the
+ * wall dark (Solid, black) at the effect's brightness, with the same snapshot
+ * and Mood off, and st.fx { id: 'crescendo', by: 'follow' }; meterMap() is the
+ * map the engine draws with (where each bulb sits left to right, the board's
+ * brightness, the power budget). It never plays outside Lights follow.
  *   createController({ env, dataDir, log, now, request, engine, lights, wledSeen,
  *                      timers, rng, put, current, today, timeoutMs })
  *     -> { start (-> the resource, to hold without a push), close, refresh, status, nowFlat, roomView (room readout), list, set(id, opts), off(opts),
@@ -78,6 +84,7 @@ const P = require('./preview');
 const E = require('./engine');
 const SOUNDS = require('./sounds');
 const FX = require('./effects');
+const CR = require('../lights/crescendo');
 const SUN = require('./sunrise');
 const ambience = require('../ambience');
 
@@ -114,6 +121,8 @@ const RESULTS = ['ok', 'partial', 'failed'];
 // Wall effects (the board's own effects, pi/moods/effects.json): speed and
 // strength are WLED's own 0-255 knobs; a brightness change keeps both.
 const FX_KEYS = ['colors', 'bri', 'speed', 'strength', 'dry'];
+// Crescendo's brightness when Lights follow starts it (percent; the power budget still caps each frame).
+const CRESCENDO_BRI = 60;
 const TUNE_KEYS = ['cycleSeconds', 'spans', 'gamma'];
 // The mood sound player on the Pi host (pi/moods/sound-player.js) reports
 // what it does; no report for this long and it counts as not running.
@@ -370,7 +379,7 @@ function createController(opts) {
   // After a restart the renderer is gone (it was the hub's child): the wall
   // plays the effects form. Nothing is started by itself.
   if (st.current && (!catalog || !C.moodById(catalog, st.current.id))) st.current = null;
-  if (st.fx && (!fxData || !FX.byId(fxData, st.fx.id))) st.fx = null;
+  if (st.fx && st.fx.id === CR.CHOICE.id ? st.fx.by !== 'follow' : st.fx && (!fxData || !FX.byId(fxData, st.fx.id))) st.fx = null;
   if (st.fx && st.fx.colors && !FX.colorSetOf(fxData, st.fx.colors)) st.fx.colors = '';
   if (st.current) st.fx = null;
   if (st.current) st.current.path = 'wled-effects';
@@ -1260,6 +1269,7 @@ function createController(opts) {
       id = own.id;
     }
     if (typeof id !== 'string' || !ID_RE.test(id)) throw bad('send an effect id, like ripple-peak (./hub moods fx)');
+    if (id === CR.CHOICE.id) throw err(409, 'Crescendo plays only with Lights follow (the Now Playing bulb, or Home Assistant\'s Lights follow + Crescendo)');
     const e = FX.byId(fxData, id);
     if (!e) throw bad('there is no wall effect with that id (./hub moods fx)');
     const same = !!own && own.id === id;
@@ -1426,6 +1436,7 @@ function createController(opts) {
     const dry = (opt && opt.dry === true) || cfg.dry;
     const cur = st.current;
     // A wall effect on and no mood: the brightness is the effect's.
+    if ((id === undefined || id === null) && !cur && st.fx && st.fx.id === CR.CHOICE.id) return doCrescendo({ bri: pct, dry, by: st.fx.by });
     if ((id === undefined || id === null) && !cur && st.fx) return doFx(st.fx.id, { bri: pct, dry });
     if (id === undefined || id === null) {
       // Nothing on: the start mood at this brightness (one click lights the wall).
@@ -1771,7 +1782,7 @@ function createController(opts) {
   function nowFlat() {
     const n = nowOf();
     const cur = st.current ? C.moodById(catalog, st.current.id) : null;
-    const fxe = !cur && st.fx ? FX.byId(fxData, st.fx.id) : null;
+    const fxe = !cur && st.fx ? (st.fx.id === CR.CHOICE.id ? CR.CHOICE : FX.byId(fxData, st.fx.id)) : null;
     const name = cur ? cur.name : fxe ? fxe.name : st.base === 'sections' ? 'Wall sections' : st.base === 'off' ? 'Wall off' : 'Off';
     return Object.assign({ ok: true, id: n.id, name, wall: n.wall || st.base || '', on: !!st.current, bri: n.bri, path: n.path, stale: n.stale, night: n.night, pair: n.pair, since: n.at, sound: !!n.sound }, n.fx ? { fx: n.fx } : {});
   }
@@ -1908,10 +1919,14 @@ function createController(opts) {
   /* --- Lights follow and the wall (the switch on Now Playing, HA's Follow music) --- */
 
   // The board's sound effects a screen may offer when Lights follow goes on.
+  // Crescendo first (drawn by the Pi from its own music, so it needs no microphone
+  // on the board), then the board's sound effects (none when its mic is known off).
   function followChoices() {
-    if (!fxData) return [];
-    return effectsList().items.filter((e) => e.kind === 'effect' && e.group === 'sound' && e.mic)
-      .map((e) => ({ id: e.id, name: e.name, es: e.es, desc: e.desc, descEs: e.descEs, swatch: e.swatch.slice() }));
+    const c = CR.CHOICE;
+    const out = wallMap ? [{ id: c.id, name: c.name, es: c.es, desc: c.desc, descEs: c.descEs, swatch: c.swatch.slice() }] : [];
+    if (!fxData || (st.probe && st.probe.mic === false)) return out;
+    return out.concat(effectsList().items.filter((e) => e.kind === 'effect' && e.group === 'sound' && e.mic)
+      .map((e) => ({ id: e.id, name: e.name, es: e.es, desc: e.desc, descEs: e.descEs, swatch: e.swatch.slice() })));
   }
   // Something Ian put on the wall (a mood, a wall effect, Wall sections) is left
   // alone: no question, no effect. Wall off, or the wall as it was before any mood, is free.
@@ -1932,7 +1947,7 @@ function createController(opts) {
   function followWall(swap) {
     const effects = followChoices();
     const free = swap === true ? !followTaken() : !wallTaken();
-    const ask = !!cfg.wledUrl && !catProblem && effects.length > 0 && free && !(st.probe && st.probe.mic === false);
+    const ask = !!cfg.wledUrl && !catProblem && effects.length > 0 && free;
     return { ask, effects: ask ? effects : [], taken: followTaken() };
   }
   // The effect picked for Lights follow, only while the wall is still free (checked
@@ -1961,9 +1976,70 @@ function createController(opts) {
         push();
         log('moods: the wall was switched off outside the hub; what it held is forgotten');
       }
-      return doFx(id, { by: 'follow' });
+      return id === CR.CHOICE.id ? doCrescendo({ by: 'follow' }) : doFx(id, { by: 'follow' });
     });
   }
+
+  // Crescendo on the wall: the wall dark underneath (the board's Solid, black,
+  // on every live segment) at its brightness; the engine's frames draw over it
+  // while music plays and it shows again 2 s after they stop. Snapshot and
+  // Mood off as any wall effect. opt { bri, dry, by }.
+  async function doCrescendo(opt) {
+    needWall();
+    const x = opt || {};
+    if (x.bri !== undefined && x.bri !== null) briArg(x.bri);
+    const dry = x.dry === true || cfg.dry;
+    const own = st.fx && st.fx.id === CR.CHOICE.id ? st.fx : null;
+    const pct = Number.isInteger(x.bri) ? x.bri : (own && own.bri ? own.bri : CRESCENDO_BRI);
+    const ctx = ctxFor(null, { briPct: pct });
+    const comp = W.compileEffect({ fxId: 0, sx: 0, ix: 0, col: ['#000000'], peak: 0 }, ctx);
+    const bodies = comp.bodies;
+    const checks = checksOf(bodies);
+    if (dry) {
+      log('moods: dry run, nothing sent');
+      return { ok: checks.length === 0, dry: true, plan: { wled: bodies.map((b) => ({ method: 'POST', path: '/json/state', body: b })), checks, fx: { id: CR.CHOICE.id, kind: 'drawn', bri: pct } } };
+    }
+    if (checks.length) {
+      log('moods: Crescendo did not pass the safety checks, nothing sent');
+      throw err(500, 'Crescendo did not pass the safety checks; nothing was sent', { checks });
+    }
+    alive();
+    if (!st.snapshot) {
+      const r = await wled('GET', '/json/state');
+      alive();
+      if (!r.ok) throw wallFailed(r.why, 'Nothing changed.');
+      st.snapshot = cleanSnapshot(r.json);
+      st.snapBase = st.base;
+      log('moods: snapshot taken (' + plural((st.snapshot.seg || []).length, 'segment') + ')');
+      save();
+    }
+    await stopActive();
+    alive();
+    const sent = await sendAll(bodies);
+    alive();
+    if (sent.n === 0) throw wallFailed(sent.why, 'Nothing changed.');
+    const result = sent.n === bodies.length ? 'ok' : 'partial';
+    const look = st.fx ? st.fx.look : (st.current && st.current.look) || '';
+    st.current = null;
+    st.fx = { id: CR.CHOICE.id, at: own ? own.at : now(), bri: pct, master: masterOf(bodies), colors: '', look, speed: null, strength: null, approx: [], by: x.by === 'follow' ? 'follow' : '' };
+    st.offAt = 0;
+    st.base = null;
+    st.last = { result, at: now(), why: '' };
+    const seen = wledSeen();
+    seenAtSet = seen ? JSON.stringify(seen) : null;
+    save();
+    push();
+    log('moods: Crescendo set (' + sent.n + ' of ' + plural(bodies.length, 'body') + ' sent)');
+    return { ok: true, result, now: nowOf(), budget: comp.budget, fx: { id: CR.CHOICE.id, name: CR.CHOICE.name, kind: 'drawn' } };
+  }
+
+  // Crescendo's map for the engine, only while Lights follow's Crescendo is on.
+  function meterMap() {
+    if (!wallMap || !st.fx || st.fx.id !== CR.CHOICE.id || st.current || !isByte(st.fx.master)) return null;
+    return CR.mapFromWall(wallMap, C.bulbXY(wallMap), Math.max(1, st.fx.master));
+  }
+  // Lights follow's effect on the wall now: its id, or '' (none, or not follow's).
+  function followFxId() { return followActive() ? st.fx.id : ''; }
   // Lights follow went off (or the speaker went away): Mood off for the effect it
   // started; anything else on the wall (Ian's own pick since) is left as it is.
   function followEnd() {
@@ -2090,7 +2166,7 @@ function createController(opts) {
   }
 
   return {
-    start, close, refresh, status, nowFlat, roomView, list, effects: effectsList, soundNow, set, fx: fxSet, followWall, followEffects: followChoices, followTaken, followFx, followEnd, followActive, syncOwed, followSyncOn, followSyncOff, off, base, bri, night, event, probe, tune, wall, looks,
+    start, close, refresh, status, nowFlat, roomView, list, effects: effectsList, soundNow, set, fx: fxSet, followWall, followEffects: followChoices, followTaken, followFx, followEnd, followActive, followFxId, meterMap, syncOwed, followSyncOn, followSyncOff, off, base, bri, night, event, probe, tune, wall, looks,
     screenAllowed, screenSet, command, http: httpCall,
     resource: build, engine: () => engine,
     debug: () => ({ director: dirHandles.size, ups: upHandles.size, pausedUntil, snapshot: copy(st.snapshot), state: copy(st) })

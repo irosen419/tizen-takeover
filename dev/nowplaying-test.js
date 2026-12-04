@@ -1006,14 +1006,14 @@ async function vizChecks() {
         return { rows: document.querySelectorAll('.np-pick-row').length, first: document.querySelector('.np-pick-row.is-focused').getAttribute('data-fx'),
           title: document.querySelector('.np-pick-title').textContent, hint: (document.querySelector('.panel-hint') || {}).textContent, out: out };
       });
-      assert(fit.rows === 8 && fit.first === 'ripple-peak' && /pared de plantas/.test(fit.title) && !fit.out.length, 'picker: ' + JSON.stringify(fit));
+      assert(fit.rows === 9 && fit.first === 'crescendo' && /pared de plantas/.test(fit.title) && !fit.out.length, 'picker: ' + JSON.stringify(fit));
       assert(/ahora no/i.test(fit.hint || ''), 'the Back hint says Not now: ' + fit.hint);
       assert((await wallNow()) === '', 'asking sends nothing to the wall');
-      // The remote: down a row (two columns), the preview follows; Up from the top stays in the picker.
+      // The remote: down a row (three columns: Crescendo and the board's eight), the preview follows; Up from the top stays in the picker.
       const focused = () => s.page.evaluate(() => { const f = document.querySelector('.panel .f.is-focused'); return f ? (f.getAttribute('data-fx') || f.getAttribute('data-np') || f.className) : ''; });
       await s.page.keyboard.press('ArrowUp');
       await sleep(80);
-      assert((await focused()) === 'ripple-peak', 'Up from the top stays: ' + await focused());
+      assert((await focused()) === 'crescendo', 'Up from the top stays: ' + await focused());
       await s.page.keyboard.press('ArrowDown');
       await sleep(80);
       assert((await focused()) === 'puddlepeak', 'down a row: ' + await focused());
@@ -1021,9 +1021,10 @@ async function vizChecks() {
       for (let i = 0; i < 4; i++) { await s.page.keyboard.press('ArrowDown'); await sleep(60); }
       assert((await focused()) === 'pick-skip', 'down past the list: Not now');
       await s.page.keyboard.press('ArrowUp');
-      await s.page.keyboard.press('ArrowUp');
+      await s.page.keyboard.press('ArrowLeft');
+      await s.page.keyboard.press('ArrowLeft');
       await sleep(80);
-      assert((await focused()) === 'noisemeter', 'up from Not now: ' + await focused());
+      assert((await focused()) === 'noisemeter', 'up from Not now, then left twice: ' + await focused());
       await rest();
       await s.page.keyboard.press('Enter');
       await until(async () => (await wallNow()) === 'noisemeter', 5000, 'the wall never got the pick');
@@ -1034,11 +1035,11 @@ async function vizChecks() {
       await s.page.evaluate(() => document.querySelector('.np-follow-menu').click());
       await until(() => s.page.evaluate(() => { const f = document.querySelector('.np-pick-row.is-focused'); return !!f && f.getAttribute('data-fx') === 'noisemeter'; }), 5000, 'the menu did not open the picker again');
       assert((await wallNow()) === 'noisemeter', 'asking again leaves the wall as it is');
-      await s.page.keyboard.press('ArrowLeft');
+      await s.page.keyboard.press('ArrowUp');
       await sleep(80);
       await rest();
       await s.page.keyboard.press('Enter');
-      await until(async () => (await wallNow()) === 'midnoise', 5000, 'the swap never reached the wall');
+      await until(async () => (await wallNow()) === 'puddlepeak', 5000, 'the swap never reached the wall');
       await until(() => s.page.evaluate(() => !document.querySelector('.np-pick')), 3000, 'the picker stayed up');
       assert((await focused()) === 'follow-menu', 'focus back on the menu: ' + await focused());
       // Off: the effect it started ends.
@@ -1048,7 +1049,7 @@ async function vizChecks() {
       // On again: the last pick has the focus; Back is Not now and leaves the wall alone.
       await rest();
       await s.page.evaluate(() => document.querySelector('.np-follow').click());
-      await until(() => s.page.evaluate(() => { const f = document.querySelector('.np-pick-row.is-focused'); return !!f && f.getAttribute('data-fx') === 'midnoise'; }), 5000, 'the last pick was not focused');
+      await until(() => s.page.evaluate(() => { const f = document.querySelector('.np-pick-row.is-focused'); return !!f && f.getAttribute('data-fx') === 'puddlepeak'; }), 5000, 'the last pick was not focused');
       await s.page.keyboard.press('Escape');
       await until(() => s.page.evaluate(() => !document.querySelector('.np-pick') && window.HUB_TEST.open() === 'nowplaying'), 3000, 'Back did not close only the picker');
       assert((await wallNow()) === '', 'Not now sent nothing');

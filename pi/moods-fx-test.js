@@ -372,13 +372,13 @@ async function main() {
     await c.close();
   });
 
-  await check('Lights follow: asks only while the wall is free; offers the 8 sound effects with both languages', async () => {
+  await check('Lights follow: asks only while the wall is free; offers Crescendo, then the 8 sound effects, with both languages', async () => {
     wall.reset();
     const c = mk(wall);
     const w = c.followWall();
     assert.strictEqual(w.ask, true);
     assert.strictEqual(w.taken, false);
-    assert.deepStrictEqual(w.effects.map((e) => e.id), ['ripple-peak', 'gravimeter', 'puddlepeak', 'juggles', 'midnoise', 'noisemeter', 'freqwave', 'waterfall']);
+    assert.deepStrictEqual(w.effects.map((e) => e.id), ['crescendo', 'ripple-peak', 'gravimeter', 'puddlepeak', 'juggles', 'midnoise', 'noisemeter', 'freqwave', 'waterfall']);
     w.effects.forEach((e) => assert.ok(e.name && e.es && e.desc && e.descEs && e.swatch.length === 3, e.id));
     assert.strictEqual(wall.calls.length, 0, 'asking sends nothing to the wall');
     await c.set('warm-glow', { pair: false });

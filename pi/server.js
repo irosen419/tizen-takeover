@@ -212,6 +212,7 @@ const tvlaunch = require('./tvlaunch');
 const ambience = require('./ambience');
 const room = require('./room');
 const musicLightsLib = require('./lights/store');
+const CRESCENDO = require('./lights/crescendo').CHOICE.id;   // Lights follow's own wall bar
 const lightsHaLib = require('./lights/ha');
 const looksLib = require('./lights/looks');
 const goveeLib = require('./lights/govee');
@@ -1123,6 +1124,8 @@ function start(options) {
     onChange: () => publishLooks(),
     // Moods' own lamp and bars looks: found by id, never listed (the Ambience row stays as it is).
     extraLooks: () => (moods ? moods.looks() : []),
+    // Crescendo's wall map for the engine (only while Lights follow's Crescendo is on).
+    meterMap: () => (moods ? moods.meterMap() : null),
     // The song's own tempo (vibe.js), only while Spotify plays.
     songBpm: () => {
       const d = state.resources.nowplaying.data;
@@ -1282,7 +1285,8 @@ function start(options) {
     put: (data) => {
       try { changeResource('moods', data); } catch (e) { /* changeResource already logged it */ }
       // Lights follow's effect may have just ended (Mood off, a mood or effect over it).
-      if (musicLights.settings().wallBy === 'follow' || (moods && moods.syncOwed())) followSyncTidy();
+      const ls = musicLights.settings();
+      if (ls.wallBy === 'follow' || ls.meter || (moods && moods.syncOwed())) followSyncTidy();
     }
   }));
   // At start the resource goes into the state quietly (no new rev), like the presets above.
@@ -1331,7 +1335,10 @@ function start(options) {
         if (on === false) { body.wall = { result: (await moods.followEnd()).result || 'ok' }; await followSyncTidy(); }
         else if (fx !== undefined) {
           body.wall = { result: (await moods.followFx(fx)).result || 'ok', fx: fx };
-          if (body.wall.result === 'ok' || body.wall.result === 'partial') body.wall.sync = await followSyncStart();
+          const took = body.wall.result === 'ok' || body.wall.result === 'partial';
+          // Crescendo: the engine draws it from the Pi's own music (no board sound sync).
+          if (took && fx === CRESCENDO) { musicLights.followMeterOn(); await followSyncTidy(); }
+          else if (took) body.wall.sync = await followSyncStart();
         } else body.wall = moods.followWall();
       } catch (e) {
         if (e && e.status === 400) throw e;
@@ -1363,9 +1370,14 @@ function start(options) {
     }
   }
   let syncTidying = Promise.resolve();
+  // Crescendo stays only while it is Lights follow's effect on the wall; board
+  // sound sync stays only while a board effect of Lights follow's is on.
   function followSyncTidy() {
     syncTidying = syncTidying.then(async () => {
-      if (closing || moods.followActive()) return;
+      if (closing) return;
+      const id = moods.followFxId();
+      if (id !== CRESCENDO) musicLights.followMeterOff();
+      if (id && id !== CRESCENDO) return;
       musicLights.followWallOff();
       // Wall sync on by hand still needs Receive: followSyncOff keeps it owed then.
       if (moods.syncOwed()) await moods.followSyncOff();
@@ -1373,7 +1385,7 @@ function start(options) {
     return syncTidying;
   }
   // Follow's effect ended while the hub was down: put back what it switched.
-  if (musicLights.settings().wallBy === 'follow' || moods.syncOwed()) {
+  if (musicLights.settings().wallBy === 'follow' || musicLights.settings().meter || moods.syncOwed()) {
     const t = setTimeout(followSyncTidy, 0);
     if (t.unref) t.unref();
   }

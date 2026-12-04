@@ -984,6 +984,7 @@
   // How each effect moves in the little preview: the strip's dots pulse,
   // bob or slide (transform and opacity only), each with its own delay.
   var PICK_MOTION = {
+    'crescendo': { kind: 'meter', dur: 4200 },
     'ripple-peak': { kind: 'pulse', from: 'mid', step: 70, dur: 1400 },
     'gravimeter': { kind: 'pulse', from: 'left', step: 45, dur: 1500 },
     'puddlepeak': { kind: 'pulse', from: 'scatter', step: 0, dur: 1300 },
@@ -1073,7 +1074,8 @@
     var show = el('div', 'np-pick-show', card);
     page.pickStrip = el('div', 'np-pick-strip', show);
     page.pickDesc = el('div', 'np-pick-desc', show);
-    var list = el('div', 'np-pick-list', card);
+    // More than eight choices (Crescendo and the board's eight): three columns, so it still fits.
+    var list = el('div', 'np-pick-list' + (pickCols() === 3 ? ' is-three' : ''), card);
     page.pickRows = {};
     // Colour dots only when the effects differ in colour (today all share one set).
     var oneSet = true;
@@ -1100,7 +1102,7 @@
     skip.setAttribute('data-key', 'np:pick:skip');
     skip.setAttribute('role', 'button');
     el('span', 'np-pick-skip-tx', skip, T('nowplaying.pickSkip', 'Not now'));
-    el('span', 'np-pick-note', foot, T('nowplaying.pickNote', 'Not now leaves the wall as it is. Each effect listens through the wall’s own microphone.'));
+    el('span', 'np-pick-note', foot, T('nowplaying.pickNote', 'Not now leaves the wall as it is. Each effect follows the music the Pi plays.'));
     page.pickSkip = skip;
     page.pickEl = box;
     showPreview(pick.focus);
@@ -1126,6 +1128,13 @@
       } else if (m.kind === 'bob') delay = i * m.step;
       else if (m.kind === 'fall') delay = (PICK_DOTS - i) * m.step;
       setAnim(d, m.dur, delay);
+    }
+    if (m.kind === 'meter') {
+      // Crescendo: one bar growing and falling back from the left, as on the wall.
+      var bar = el('i', 'np-pk-bar', strip);
+      bar.style.backgroundColor = e.swatch[1 % e.swatch.length];
+      bar.style.backgroundImage = 'linear-gradient(to right, ' + e.swatch[1 % e.swatch.length] + ', ' + e.swatch[0] + ')';
+      setAnim(bar, m.dur, 0);
     }
     if (m.kind === 'slide') {
       for (var b = 0; b < m.balls; b++) {
@@ -1181,6 +1190,8 @@
     return false;
   }
 
+  function pickCols() { return pick && pick.effects.length > 8 ? 3 : 2; }
+
   // While the picker is up, the remote stays inside it.
   function pickMove(dir, from) {
     if (!pick || !page || !page.pickEl) return undefined;
@@ -1192,12 +1203,13 @@
     var idx = -1;
     for (var i = 0; i < pick.effects.length; i++) if (page.pickRows[pick.effects[i].id] === from) idx = i;
     if (idx < 0) return undefined;
-    // Two columns, filled row by row: 0 1 / 2 3 / ...
+    // Two (or three) columns, filled row by row: 0 1 / 2 3 / ...
+    var cols = pickCols();
     var to = idx;
-    if (dir === 'left') to = idx % 2 === 1 ? idx - 1 : idx;
-    else if (dir === 'right') to = idx % 2 === 0 && idx + 1 < pick.effects.length ? idx + 1 : idx;
-    else if (dir === 'up') to = idx - 2;
-    else if (dir === 'down') to = idx + 2;
+    if (dir === 'left') to = idx % cols > 0 ? idx - 1 : idx;
+    else if (dir === 'right') to = idx % cols < cols - 1 && idx + 1 < pick.effects.length ? idx + 1 : idx;
+    else if (dir === 'up') to = idx - cols;
+    else if (dir === 'down') to = idx + cols;
     if (to >= pick.effects.length) return page.pickSkip;
     if (to < 0 || to === idx) return true;
     return page.pickRows[pick.effects[to].id];

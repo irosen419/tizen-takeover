@@ -226,7 +226,9 @@ function effectsDashboardYaml(effects) {
     '{"on": true} lamp and bars follow the Pi\'s music, and start again each time Spotify starts on Home Hub, until off;',
     '{"on": true, "fx": "<id>"} the wall runs that sound effect too, only when nothing else is on it (else nothing',
     'changes and a Home Assistant notification says the wall is in use); {"on": false} stops and ends only the effect it started.',
-    'Needs the hub with the Lights follow wall picker.'
+    'Needs the hub with the Lights follow wall picker.',
+    '"fx": "crescendo" is Crescendo: the Pi draws one bar across the wall that grows with how loud and how busy',
+    'the music is (no board effect, no microphone). It plays only with Lights follow.'
   ]));
   out.push('title: "Wall effects"');
   out.push('views:');
@@ -251,6 +253,9 @@ function effectsDashboardYaml(effects) {
   Array.prototype.push.apply(out, heading(10, 'Lights follow (same switch as the TV)'));
   Array.prototype.push.apply(out, button(10, 'Lights follow: on', 'mdi:music-note', { on: true }, 4, 'follow'));
   Array.prototype.push.apply(out, button(10, 'Lights follow: off', 'mdi:music-note-off', { on: false }, 4, 'follow'));
+  // Crescendo first: the Pi draws one bar across the wall from its own music (pi/lights/crescendo.js).
+  const cr = require('../pi/lights/crescendo.js').CHOICE;
+  Array.prototype.push.apply(out, button(10, 'Lights follow + ' + cr.name, cr.icon, { on: true, fx: cr.id }, 4, 'follow'));
   (e.effects || []).filter((x) => x.group === 'sound' && x.mic).forEach((x) => {
     Array.prototype.push.apply(out, button(10, 'Lights follow + ' + x.name, x.icon, { on: true, fx: x.id }, 4, 'follow'));
   });

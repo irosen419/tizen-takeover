@@ -20,6 +20,9 @@
  *             on with its wall effect (store.followWallOn); '' otherwise
  *             (off, or a person switched it). Only follow's own is undone
  *             when its effect ends. Never set by a person's change.
+ *   meter     true while Lights follow's Crescendo is on the wall (the
+ *             engine draws the bar, crescendo.js; store.followMeterOn).
+ *             Never set by a person's change. Default false.
  *   follow    true: Spotify starting to play on the Pi's own speaker (Spotify
  *             Soloist, "Home Hub") switches music lights on (soloistws.js).
  *             Only at the moment it starts; anything else still wins.
@@ -60,7 +63,7 @@ const paletteIds = () => PALETTES.palettes.map((p) => p.id);
 const paletteById = (id) => PALETTES.palettes.find((p) => p.id === id) || PALETTES.palettes.find((p) => p.id === PALETTES.default);
 
 function defaults() {
-  return { on: false, palette: PALETTES.default, vibrancy: 'medium', beat: 'medium', quietMin: DEFAULT_QUIET_MIN, offReason: '', gaveWay: [], look: '', lookAt: 0, wall: false, wallBy: '', follow: false, rev: 0 };
+  return { on: false, palette: PALETTES.default, vibrancy: 'medium', beat: 'medium', quietMin: DEFAULT_QUIET_MIN, offReason: '', gaveWay: [], look: '', lookAt: 0, wall: false, wallBy: '', meter: false, follow: false, rev: 0 };
 }
 
 function bad(message) {
@@ -85,6 +88,7 @@ function clean(s) {
     lookAt: Number.isInteger(s.lookAt) && s.lookAt >= 0 ? s.lookAt : 0,
     wall: s.wall === true,
     wallBy: s.wall === true && s.wallBy === 'follow' ? 'follow' : '',
+    meter: s.meter === true,
     follow: s.follow === true,
     rev: Number.isInteger(s.rev) && s.rev >= 0 ? s.rev : 0
   };

@@ -780,6 +780,8 @@
 .np-pk-bob .np-pk-led { opacity: 0.85; -webkit-animation-name: np-pk-bob; animation-name: np-pk-bob; }
 .np-pk-fall .np-pk-led { -webkit-animation-name: np-pk-fall; animation-name: np-pk-fall; }
 .np-pk-slide .np-pk-led { opacity: 0.14; }
+.np-pk-meter .np-pk-led { opacity: 0.14; }
+.np-pk-bar { position: absolute; top: 50%; left: 0; width: 100%; height: 0.42rem; margin-top: -0.21rem; border-radius: 0.21rem; -webkit-transform-origin: 0 50%; transform-origin: 0 50%; -webkit-transform: scaleX(0.6); transform: scaleX(0.6); -webkit-animation: np-pk-meter 4200ms ease-in-out infinite; animation: np-pk-meter 4200ms ease-in-out infinite; }
 .np-pk-ball { position: absolute; top: 0; left: 0; width: 100%; height: 100%; -webkit-animation: np-pk-slide 2600ms ease-in-out infinite; animation: np-pk-slide 2600ms ease-in-out infinite; }
 .np-pk-ball b { position: absolute; top: 50%; left: 0; width: 0.62rem; height: 0.62rem; margin-top: -0.31rem; border-radius: 50%; }
 .np-pick-desc { flex: 1 1 auto; min-width: 0; margin-left: 1rem; font-size: 0.95rem; line-height: 1.35; color: #a4a8b3; }
@@ -805,6 +807,8 @@
 .np-pick-sw { display: inline-block; vertical-align: middle; margin-right: 0.6rem; white-space: nowrap; }
 .np-pick-sw i { display: inline-block; width: 0.5rem; height: 0.5rem; margin-right: 0.18rem; border-radius: 50%; vertical-align: middle; }
 .np-pick-words { display: inline-block; vertical-align: middle; max-width: 15.5rem; white-space: normal; }
+.np-pick-list.is-three .np-pick-row { width: 33.333%; }
+.np-pick-list.is-three .np-pick-words { max-width: 100%; }
 .np-pick-name { display: block; font-weight: 500; line-height: 1.35; color: #f4f5f7; }
 .np-pick-wait { display: inline-block; vertical-align: middle; margin-left: 0.5rem; font-size: 0.85rem; color: #7be0a0; }
 .np-pick.is-sending .np-pick-row:not(.is-sending) { opacity: 0.45; }
@@ -852,14 +856,17 @@
 @keyframes np-pk-bob { 0%, 100% { transform: translateY(0.6rem); } 50% { transform: translateY(-0.6rem); } }
 @-webkit-keyframes np-pk-fall { 0% { opacity: 0; -webkit-transform: translateY(-0.7rem); } 30% { opacity: 1; } 70% { opacity: 0.6; -webkit-transform: translateY(0.5rem); } 100% { opacity: 0; -webkit-transform: translateY(0.7rem); } }
 @keyframes np-pk-fall { 0% { opacity: 0; transform: translateY(-0.7rem); } 30% { opacity: 1; } 70% { opacity: 0.6; transform: translateY(0.5rem); } 100% { opacity: 0; transform: translateY(0.7rem); } }
+@-webkit-keyframes np-pk-meter { 0%, 100% { -webkit-transform: scaleX(0.12); } 14% { -webkit-transform: scaleX(0.5); } 24% { -webkit-transform: scaleX(0.38); } 46% { -webkit-transform: scaleX(0.82); } 58% { -webkit-transform: scaleX(1); } 70% { -webkit-transform: scaleX(0.66); } 86% { -webkit-transform: scaleX(0.3); } }
+@keyframes np-pk-meter { 0%, 100% { transform: scaleX(0.12); } 14% { transform: scaleX(0.5); } 24% { transform: scaleX(0.38); } 46% { transform: scaleX(0.82); } 58% { transform: scaleX(1); } 70% { transform: scaleX(0.66); } 86% { transform: scaleX(0.3); } }
 @-webkit-keyframes np-pk-slide { 0%, 100% { -webkit-transform: translateX(0); } 50% { -webkit-transform: translateX(96%); } }
 @keyframes np-pk-slide { 0%, 100% { transform: translateX(0); } 50% { transform: translateX(96%); } }
 
 /* The quick-fade rung and reduced motion: still bulbs, half lit. */
 .motion-fade .np-pick, .motion-fade .np-pick-card { -webkit-animation: none; animation: none; }
+.motion-fade .np-pk-bar { -webkit-animation: none; animation: none; }
 .motion-fade .np-pk-led, .motion-fade .np-pk-ball { -webkit-animation: none; animation: none; opacity: 0.7; }
 @media (prefers-reduced-motion: reduce) {
-  .np-pick, .np-pick-card, .np-pk-led, .np-pk-ball { -webkit-animation: none; animation: none; }
+  .np-pick, .np-pick-card, .np-pk-led, .np-pk-ball, .np-pk-bar { -webkit-animation: none; animation: none; }
   .np-pk-led { opacity: 0.7; }
 }
 
