@@ -372,6 +372,81 @@ async function main() {
     await c.close();
   });
 
+  await check('Lights follow: asks only while the wall is free; offers the 8 sound effects with both languages', async () => {
+    wall.reset();
+    const c = mk(wall);
+    const w = c.followWall();
+    assert.strictEqual(w.ask, true);
+    assert.strictEqual(w.taken, false);
+    assert.deepStrictEqual(w.effects.map((e) => e.id), ['ripple-peak', 'gravimeter', 'puddlepeak', 'juggles', 'midnoise', 'noisemeter', 'freqwave', 'waterfall']);
+    w.effects.forEach((e) => assert.ok(e.name && e.es && e.desc && e.descEs && e.swatch.length === 3, e.id));
+    assert.strictEqual(wall.calls.length, 0, 'asking sends nothing to the wall');
+    await c.set('warm-glow', { pair: false });
+    assert.deepStrictEqual(c.followWall(), { ask: false, effects: [], taken: true }, 'a mood is on');
+    await c.off({});
+    await c.fx('candle', {});
+    assert.strictEqual(c.followWall().ask, false, 'an effect is on');
+    await c.base('sections', {});
+    assert.strictEqual(c.followWall().ask, false, 'Wall sections is on');
+    await c.base('off', {});
+    assert.strictEqual(c.followWall().ask, true, 'Wall off counts as free');
+    await c.close();
+    const none = ctl.createController({ env: {}, dataDir: tmpDir() });
+    assert.strictEqual(none.followWall().ask, false, 'no wall set up');
+    await none.close();
+  });
+
+  await check('Lights follow: the picked effect plays (marked as follow\'s), a restart keeps the mark, and its end is Mood off', async () => {
+    wall.reset();
+    const dir = tmpDir();
+    const c = mk(wall, dir);
+    const r = await c.followFx('juggles');
+    assert.strictEqual(r.result, 'ok');
+    assert.strictEqual(c.nowFlat().fx, 'juggles');
+    assert.strictEqual(c.debug().state.fx.by, 'follow');
+    await c.fx(null, { bri: 60 });
+    assert.strictEqual(c.debug().state.fx.by, 'follow', 'a change to the same effect keeps the mark');
+    await c.close();
+    const c2 = mk(wall, dir);
+    assert.strictEqual(c2.debug().state.fx.by, 'follow', 'kept across a restart');
+    const e = await c2.followEnd();
+    assert.strictEqual(e.result, 'ok');
+    assert.strictEqual(c2.nowFlat().fx || '', '');
+    assert.strictEqual(wall.state().ps, 2, 'the wall is back as it was');
+    await c2.close();
+  });
+
+  await check('Lights follow: never touches Ian\'s own wall (a pick made since, or one before), refuses a non-sound effect', async () => {
+    wall.reset();
+    const c = mk(wall);
+    await c.followFx('gravimeter');
+    await c.fx('candle', {});
+    const posts = bodies(wall).length;
+    assert.strictEqual((await c.followEnd()).result, 'ignored', 'another effect picked since');
+    assert.strictEqual(bodies(wall).length, posts, 'nothing sent');
+    assert.strictEqual(c.nowFlat().fx, 'candle');
+    assert.strictEqual((await c.followFx('waterfall')).result, 'taken', 'the wall is taken by then');
+    assert.strictEqual(c.nowFlat().fx, 'candle');
+    await c.off({});
+    await c.followFx('gravimeter');
+    await c.set('warm-glow', { pair: false });
+    assert.strictEqual((await c.followEnd()).result, 'ignored', 'a mood since');
+    assert.strictEqual(c.nowFlat().id, 'warm-glow');
+    await expectFail(c.followFx('candle'), 400, 'sound effects');
+    await expectFail(c.followFx('lake-1'), 400, 'sound effects');
+    await c.close();
+  });
+
+  await check('server: the Home Assistant follow command takes { on } and { on: true, fx } only', () => {
+    const srv = require('./server');
+    const ok = (d) => srv.normalizeCommand({ type: 'follow', data: d }).data;
+    assert.deepStrictEqual(ok({ on: true }), { on: true });
+    assert.deepStrictEqual(ok({ on: false }), { on: false });
+    assert.deepStrictEqual(ok({ on: true, fx: 'juggles' }), { on: true, fx: 'juggles' });
+    ['{}', '{"on":"yes"}', '{"on":false,"fx":"juggles"}', '{"on":true,"fx":"Jug!"}', '{"on":true,"id":"x"}']
+      .forEach((j) => assert.throws(() => ok(JSON.parse(j)), /./, j));
+  });
+
   await check('hubctl and the mailbox: the fx lines, the command and its arguments', () => {
     assert.strictEqual(typeof hubctl.moodsFxText, 'function');
     assert.ok(mailbox.COMMANDS['moods.fx'], 'moods.fx');

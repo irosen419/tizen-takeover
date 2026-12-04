@@ -59,6 +59,10 @@
  *   POST /linktests      one watch link test answer from the About panel
  *   POST /tvremote/run   start a two-step launch from the Pi (tvremote.js): { id, appId, ... }
  *   POST /shows/watched  the TV marks an episode watched: { id, season, number }
+ *   POST /lights/follow  the Lights follow switch on Now Playing: { on } (on also asks
+ *                        { wall: { ask, effects } }: the board's sound effects, offered only
+ *                        while nothing Ian picked is on the wall), { on: true, fx } plays the
+ *                        one picked; off ends the effect it started (Mood off) and nothing else
  *   POST /shows/unwatch  the TV takes a watched mark off an episode: { id, season, number }
  *   POST /shows/upto     the TV marks a show watched up to an episode: { id, season, number }
  *   POST /shows/caughtup the TV marks a show caught up (every aired episode): { id }
@@ -636,6 +640,17 @@ function normalizeCommand(body) {
   if (type === 'home' || type === 'reload' || type === 'stop') return { type: type, data: {} };
   // Plant wall moods (Home Assistant's dashboard): handled on the Pi, never sent to a screen.
   if (type === 'mood') return { type: type, data: normalizeMood(data) };
+  // Home Assistant's Follow music: { on: true|false, fx? } (fx: a sound effect for the wall).
+  if (type === 'follow') {
+    Object.keys(data).forEach((k) => { if (k !== 'on' && k !== 'fx') throw bad('"follow" takes only "on" and "fx"'); });
+    if (typeof data.on !== 'boolean') throw bad('"follow" needs { "on": true } or { "on": false }');
+    if (data.fx !== undefined && data.fx !== null) {
+      if (data.on !== true) throw bad('"fx" goes with { "on": true }');
+      if (typeof data.fx !== 'string' || !/^[a-z0-9][a-z0-9-]{0,39}$/.test(data.fx)) throw bad('"fx" must be an effect id, like ripple-peak');
+      return { type: type, data: { on: true, fx: data.fx } };
+    }
+    return { type: type, data: { on: data.on } };
+  }
   // For the TV only (the Home Assistant dashboard): another screen ignores them.
   if (type === 'layout' || type === 'scene' || type === 'visualizer') {
     const screen = data.screen === undefined || data.screen === null ? 'tv' : data.screen;
@@ -648,7 +663,7 @@ function normalizeCommand(body) {
     if (typeof data.name !== 'string' || !screenreport.SCENE_RE.test(data.name)) throw bad('"scene" needs an animation id, like fetch or band');
     return { type: type, data: { name: data.name, screen: screen } };
   }
-  throw bad('unknown command type (use show, home, say, play, stop, reload, layout, scene, visualizer or mood)');
+  throw bad('unknown command type (use show, home, say, play, stop, reload, layout, scene, visualizer, mood or follow)');
 }
 
 // { id } | { id: "off" } | { bri } | { night } (the Menorah mood on now) | { event, n? }, with pair, night, bri and sound beside an id.
@@ -1188,6 +1203,8 @@ function start(options) {
     if (was) return { status: 200, body: { ok: true, speaker: 'gone' } };
     const paused = soloist.pause();
     const lightsOff = heard ? musicLights.speakerGone() : false;
+    // The wall effect Lights follow started has nothing left to hear either.
+    if (heard) followEndQuiet();
     log('speaker: disconnected' + (paused ? ', Spotify paused' : '') + (lightsOff ? ', music lights off' : ''));
     if (paused) soloistPoll();
     return { status: 200, body: { ok: true, speaker: 'gone', paused: paused, lightsOff: lightsOff }, note: 'gone' };
@@ -1250,6 +1267,40 @@ function start(options) {
   }));
   // At start the resource goes into the state quietly (no new rev), like the presets above.
   state.resources.moods = { rev: state.resources.moods.rev, data: moods.start() };
+
+  /* --- Lights follow and the plant wall --- */
+
+  // { on, fx? } from the Now Playing switch (POST /lights/follow) or Home
+  // Assistant (command "follow"). On: follow on (music lights on now); without
+  // fx the answer says whether to ask which wall effect (wall.ask, wall.effects),
+  // with fx that effect plays if the wall is still free. Off: follow off, and the
+  // wall effect Lights follow started ends (Mood off); Ian's own wall is left.
+  // Resolves { status, body }; never rejects.
+  async function followSet(b) {
+    try {
+      const on = isObj(b) ? b.on : undefined;
+      const fx = isObj(b) ? b.fx : undefined;
+      if (fx !== undefined && on !== true) throw bad('"fx" goes with { "on": true }');
+      const set = musicLights.settings();
+      if (fx === undefined || set.follow !== true || set.on !== true) musicLights.followSwitch(on);
+      const body = { ok: true, lightlooks: musicLights.screenData() };
+      try {
+        if (on === false) body.wall = { result: (await moods.followEnd()).result || 'ok' };
+        else if (fx !== undefined) body.wall = { result: (await moods.followFx(fx)).result || 'ok', fx: fx };
+        else body.wall = moods.followWall();
+      } catch (e) {
+        if (e && e.status === 400) throw e;
+        log('lights follow: the wall did not take it');
+        body.wall = { result: 'failed' };
+      }
+      return { status: 200, body: body };
+    } catch (e) {
+      return { status: e && e.status ? e.status : 500, body: { ok: false, error: e && e.status ? e.message : 'the server had a problem' } };
+    }
+  }
+  function followEndQuiet() {
+    moods.followEnd().catch(() => log('lights follow: the wall effect could not be ended'));
+  }
 
   // The control API's /api/moods* (sub is '/moods', '/moods/set', ...). Never rejects.
   function moodsCall(method, sub, body) {
@@ -2354,6 +2405,7 @@ function start(options) {
         if (route === '/api/lights') {
           if (method === 'GET') return reply(200, Object.assign({ ok: true }, musicLights.status()));
           const st = musicLights.change(body);
+          if (isObj(body) && body.follow === false) followEndQuiet();   // ./hub lights follow off
           return reply(200, Object.assign({ ok: true }, st), st.settings.on ? 'on' : 'off');
         }
         if (route === '/api/lights/engine') return reply(200, musicLights.engineReport(body), 'engine');
@@ -2531,6 +2583,10 @@ function start(options) {
           const cmd = normalizeCommand(body);
           if (cmd.type === 'mood') {
             moods.command(cmd.data).then((a) => reply(a.status, a.body, 'mood, ' + a.note));
+            return undefined;
+          }
+          if (cmd.type === 'follow') {
+            followSet(cmd.data).then((a) => reply(a.status, a.body, 'follow ' + (cmd.data.on ? 'on' : 'off') + (a.body.wall ? ', wall ' + (a.body.wall.result || (a.body.wall.ask ? 'ask' : 'left')) : '')));
             return undefined;
           }
           const r = sendCommand(cmd);
@@ -3139,18 +3195,13 @@ function start(options) {
       return undefined;
     }
     if (route === '/lights/follow') {
-      // The Lights follow switch on Now Playing: { on: true|false }. Rate-limited like Ambience.
+      // The Lights follow switch on Now Playing: { on: true|false, fx? } (followSet). Rate-limited like Ambience.
       if (!lights.screenAllowed()) {
         req.resume();
         return sendJson(res, 429, { ok: false, error: 'slow down' }, cors);
       }
       readBody(req, res, (body) => {
-        try {
-          musicLights.followSwitch(isObj(body) ? body.on : undefined);
-          sendJson(res, 200, { ok: true, lightlooks: musicLights.screenData() }, cors);
-        } catch (e) {
-          sendJson(res, e && e.status ? e.status : 500, { ok: false, error: e && e.status ? e.message : 'the server had a problem' }, cors);
-        }
+        followSet(body).then((a) => sendJson(res, a.status, a.body, cors));
       });
       return undefined;
     }

@@ -46,6 +46,7 @@ const childProcess = require('child_process');
 const { chromium } = require('playwright');
 const mockSpotify = require('./mock-spotify');
 const mockHa = require('./mock-ha');
+const mockWall = require('./mock-wall');
 
 const ROOT = path.join(__dirname, '..');
 const TOKEN = 'preview-token-not-a-secret-000000';
@@ -102,7 +103,9 @@ async function startPi(env, withHa, extra) {
     spotify: { accounts: mock.url, api: mock.url, vibe: mock.url, allowHttp: true, playMs: 400, idleMs: 400, awayMs: 400 },
     allsoundsEnv: withHa ? { HA_URL: ha.url, HA_TOKEN: ha.token } : {},
     allsounds: { allowHttp: true, manual: true, timeoutMs: 400 },
-    soloist: (extra && extra.soloist) || undefined
+    soloist: (extra && extra.soloist) || undefined,
+    moodsEnv: (extra && extra.wall) ? { WLED_URL: extra.wall.url } : undefined,
+    moods: (extra && extra.wall) ? { presetSettleMs: 0, presetPollMs: 5 } : undefined
   });
   await h.ready;
   const pi = { h: h, port: port, url: 'http://127.0.0.1:' + port, dir: dir };
@@ -960,6 +963,94 @@ async function vizChecks() {
     await s.page.evaluate(() => window.HUB_I18N.setLang('en'));
     assert(s.errors.length === 0, 'page errors: ' + s.errors.join(' | '));
     await s.context.close();
+  });
+
+  await check('wall effect picker: Lights follow on with a free wall asks (Spanish fits, remote stays inside), OK plays the pick on the wall, off ends it, Not now and a taken wall leave it alone', async () => {
+    const wall = await mockWall.start();
+    const w = await startPi('signed-in', false, { wall: wall });
+    const wallNow = async () => (await control(w, 'GET', '/api/moods/now')).fx || '';
+    const rest = () => sleep(1300);   // the screens' rate limit
+    try {
+      mock.set('long');
+      await control(w, 'POST', '/api/spotify/refresh', {});
+      const s = await open(w, ONLY(3, 2), { query: '&viz=classic', locale: 'es-ES' });
+      await until(async () => /^Canción para una mañana/.test((await tileText(s.page)).title || ''), 6000, 'no long song');
+      await s.page.evaluate(() => window.HUB_I18N.setLang('es'));
+      await s.page.evaluate(() => { try { localStorage.removeItem('homeHub.nowplaying.wallfx.v1'); } catch (e) { /* */ } window.HUB_TEST.openPanel('nowplaying'); });
+      await until(() => s.page.evaluate(() => window.HUB_TEST.open() === 'nowplaying' && !window.HUB_TEST.busy() && !!document.querySelector('.np-follow')), 4000, 'no switch');
+      await s.page.evaluate(() => document.querySelector('.np-follow').click());
+      await until(() => s.page.evaluate(() => !!document.querySelector('.np-pick .np-pick-row.is-focused')), 5000, 'no picker, or no focus in it');
+      const fit = await s.page.evaluate(() => {
+        const out = [];
+        const body = document.querySelector('.panel-body').getBoundingClientRect();
+        const card = document.querySelector('.np-pick-card');
+        if (card.scrollHeight > card.clientHeight + 1) out.push('the card is cut at the bottom');
+        document.querySelectorAll('.np-pick-row, .np-pick-skip, .np-pick-title, .np-pick-desc, .np-pick-note').forEach((n) => {
+          const r = n.getBoundingClientRect();
+          if (r.bottom > body.bottom + 1 || r.right > body.right + 1) out.push('outside the page: ' + n.textContent);
+          if (n.scrollWidth > n.clientWidth + 1) out.push('cut: ' + n.textContent);
+        });
+        return { rows: document.querySelectorAll('.np-pick-row').length, first: document.querySelector('.np-pick-row.is-focused').getAttribute('data-fx'),
+          title: document.querySelector('.np-pick-title').textContent, hint: (document.querySelector('.panel-hint') || {}).textContent, out: out };
+      });
+      assert(fit.rows === 8 && fit.first === 'ripple-peak' && /pared de plantas/.test(fit.title) && !fit.out.length, 'picker: ' + JSON.stringify(fit));
+      assert(/ahora no/i.test(fit.hint || ''), 'the Back hint says Not now: ' + fit.hint);
+      assert((await wallNow()) === '', 'asking sends nothing to the wall');
+      // The remote: down a row (two columns), the preview follows; Up from the top stays in the picker.
+      const focused = () => s.page.evaluate(() => { const f = document.querySelector('.panel .f.is-focused'); return f ? (f.getAttribute('data-fx') || f.getAttribute('data-np') || f.className) : ''; });
+      await s.page.keyboard.press('ArrowUp');
+      await sleep(80);
+      assert((await focused()) === 'ripple-peak', 'Up from the top stays: ' + await focused());
+      await s.page.keyboard.press('ArrowDown');
+      await sleep(80);
+      assert((await focused()) === 'puddlepeak', 'down a row: ' + await focused());
+      assert(/^Charcos/.test(await s.page.evaluate(() => document.querySelector('.np-pick-desc').textContent)), 'the preview follows the focus');
+      for (let i = 0; i < 4; i++) { await s.page.keyboard.press('ArrowDown'); await sleep(60); }
+      assert((await focused()) === 'pick-skip', 'down past the list: Not now');
+      await s.page.keyboard.press('ArrowUp');
+      await s.page.keyboard.press('ArrowUp');
+      await sleep(80);
+      assert((await focused()) === 'noisemeter', 'up from Not now: ' + await focused());
+      await rest();
+      await s.page.keyboard.press('Enter');
+      await until(async () => (await wallNow()) === 'noisemeter', 5000, 'the wall never got the pick');
+      await until(() => s.page.evaluate(() => !document.querySelector('.np-pick')), 3000, 'the picker stayed up');
+      assert((await s.page.evaluate(() => localStorage.getItem('homeHub.nowplaying.wallfx.v1'))) === '"noisemeter"', 'remembered for next time');
+      // Off: the effect it started ends.
+      await rest();
+      await s.page.evaluate(() => document.querySelector('.np-follow').click());
+      await until(async () => (await wallNow()) === '', 5000, 'the effect stayed on after the switch went off');
+      // On again: the last pick has the focus; Back is Not now and leaves the wall alone.
+      await rest();
+      await s.page.evaluate(() => document.querySelector('.np-follow').click());
+      await until(() => s.page.evaluate(() => { const f = document.querySelector('.np-pick-row.is-focused'); return !!f && f.getAttribute('data-fx') === 'noisemeter'; }), 5000, 'the last pick was not focused');
+      await s.page.keyboard.press('Escape');
+      await until(() => s.page.evaluate(() => !document.querySelector('.np-pick') && window.HUB_TEST.open() === 'nowplaying'), 3000, 'Back did not close only the picker');
+      assert((await wallNow()) === '', 'Not now sent nothing');
+      assert((await control(w, 'GET', '/api/lights')).settings.follow === true, 'Lights follow stays on');
+      // Ian's own effect on the wall: no question, and the switch's off leaves it.
+      await rest();
+      await s.page.evaluate(() => document.querySelector('.np-follow').click());
+      await until(async () => (await control(w, 'GET', '/api/lights')).settings.follow === false, 4000, 'not off');
+      await control(w, 'POST', '/api/moods/fx', { id: 'candle' });
+      await rest();
+      await s.page.evaluate(() => document.querySelector('.np-follow').click());
+      await until(async () => (await control(w, 'GET', '/api/lights')).settings.follow === true, 4000, 'not on');
+      await sleep(600);
+      assert(!(await s.page.evaluate(() => !!document.querySelector('.np-pick'))), 'no picker while the wall is taken');
+      await rest();
+      await s.page.evaluate(() => document.querySelector('.np-follow').click());
+      await until(async () => (await control(w, 'GET', '/api/lights')).settings.follow === false, 4000, 'not off again');
+      await sleep(300);
+      assert((await wallNow()) === 'candle', 'Ian\'s own effect left on');
+      mock.set('playing');
+      await s.page.evaluate(() => window.HUB_I18N.setLang('en'));
+      assert(s.errors.length === 0, 'page errors: ' + s.errors.join(' | '));
+      await s.context.close();
+    } finally {
+      await stopPi(w);
+      await wall.close();
+    }
   });
 
   await check('another sound: the TV\'s own sound shows on the page (never the tile) while Spotify is quiet, with the button and the visualizer; Spotify playing wins', async () => {
