@@ -348,6 +348,18 @@ async function main() {
     assert.deepStrictEqual(h._debug().commands, 0);
   });
 
+  await check('GET /api/room/now: the room readout, read only, token only; nothing set up compares nothing', async () => {
+    const r = await request(P, 'GET', '/api/room/now', { token: TOKEN });
+    assert.strictEqual(r.status, 200);
+    assert.deepStrictEqual(r.json.order, ['wall', 'lamps', 'bulbs', 'speaker', 'spotify']);
+    assert.strictEqual(r.json.mismatches, 0);
+    assert.deepStrictEqual([r.json.wall.note, r.json.bulbs.note], ['not set up', 'not set up']);
+    assert.deepStrictEqual([r.json.lamps.holder, r.json.lamps.seen.what], ['outside', 'engine not reporting']);
+    assert.strictEqual((await request(P, 'GET', '/api/room/now')).status, 401);
+    assert.strictEqual((await request(P, 'POST', '/api/room/now', { token: TOKEN, body: {} })).status, 405);
+    assert.deepStrictEqual(h._debug().commands, 0);
+  });
+
   /* ---------- to-do ---------- */
 
   await check('POST /api/todo adds at the top with a server id', async () => {

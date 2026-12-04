@@ -18,7 +18,7 @@
  * followEnd() is Mood off for that effect alone, never for Ian's own pick.
  *   createController({ env, dataDir, log, now, request, engine, lights, wledSeen,
  *                      timers, rng, put, current, today, timeoutMs })
- *     -> { start (-> the resource, to hold without a push), close, refresh, status, nowFlat, list, set(id, opts), off(opts),
+ *     -> { start (-> the resource, to hold without a push), close, refresh, status, nowFlat, roomView (room readout), list, set(id, opts), off(opts),
  *          base('off' | 'sections', opts) (Wall off: WLED off; Wall sections: the sections preset),
  *          bri(pct, id, opts), night(n, opts) (the Menorah mood on now), event(name, n, opts), probe(opts), tune(id, t), wall(override),
  *          looks, screenAllowed, screenSet(body), command(data), http(method, sub, body),
@@ -1768,6 +1768,13 @@ function createController(opts) {
     return Object.assign({ ok: true, id: n.id, name, wall: n.wall || st.base || '', on: !!st.current, bri: n.bri, path: n.path, stale: n.stale, night: n.night, pair: n.pair, since: n.at, sound: !!n.sound }, n.fx ? { fx: n.fx } : {});
   }
 
+  // For the room readout (pi/room.js): nowFlat plus who started a wall effect.
+  // Read only.
+  function roomView() {
+    const n = nowFlat();
+    return { configured: !!cfg.wledUrl && !catProblem, id: n.id, name: n.name, wall: n.wall, fx: n.fx || '', bri: n.bri, since: n.since, stale: !!n.stale, by: !st.current && st.fx && st.fx.by === 'follow' ? 'follow' : '' };
+  }
+
   function list() {
     return build().moods.map((m) => ({ id: m.id, name: m.name, group: m.group, bri: m.bri, tags: m.tags, night: !!(m.param && m.param.night), sound: !!m.sound }));
   }
@@ -2002,7 +2009,7 @@ function createController(opts) {
   }
 
   return {
-    start, close, refresh, status, nowFlat, list, effects: effectsList, soundNow, set, fx: fxSet, followWall, followEffects: followChoices, followTaken, followFx, followEnd, off, base, bri, night, event, probe, tune, wall, looks,
+    start, close, refresh, status, nowFlat, roomView, list, effects: effectsList, soundNow, set, fx: fxSet, followWall, followEffects: followChoices, followTaken, followFx, followEnd, off, base, bri, night, event, probe, tune, wall, looks,
     screenAllowed, screenSet, command, http: httpCall,
     resource: build, engine: () => engine,
     debug: () => ({ director: dirHandles.size, ups: upHandles.size, pausedUntil, snapshot: copy(st.snapshot), state: copy(st) })

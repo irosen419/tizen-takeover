@@ -509,6 +509,8 @@ function createController(o) {
   // What each light said last: id -> { on, pct, reachable, tone }
   let seen = {};
   let wledSeen = null;           // { reachable, on, bri }
+  let seenAt = 0;                // when Home Assistant last answered a read (the room readout)
+  let wledAt = 0;                // when the wall was last read, answering or not
   const held = cleanData(o.current ? o.current() : null);
   let lastScene = held.active;   // the scene last applied, while it still holds
   let lastMood = held.wled ? held.wled.mood : null;
@@ -624,12 +626,14 @@ function createController(o) {
     return wledCall().then((r) => {
       if (r.status !== 200 || !isObj(r.json) || typeof r.json.on !== 'boolean') throw new Error('reply');
       wledSeen = { reachable: true, on: r.json.on, bri: isInt(r.json.bri, 0, 255) ? r.json.bri : 0 };
+      wledAt = now();
       if (wledFails) log('ambience: plant wall answering again');
       wledFails = 0;
     }).catch(() => {
       wledFails += 1;
       if (wledFails === 1) log('ambience: plant wall did not answer');
       wledSeen = { reachable: false, on: wledSeen ? wledSeen.on : false, bri: wledSeen ? wledSeen.bri : 0 };
+      wledAt = now();
     });
   }
 
@@ -671,6 +675,7 @@ function createController(o) {
         haProblem = '';
       }
       if (haProblem !== 'auth') seen = fresh;
+      if (answered) seenAt = now();
       put();
       return { ok: !haProblem, answered: answered, total: lights.length };
     });
@@ -903,6 +908,24 @@ function createController(o) {
     };
   }
 
+  // For the room readout (pi/room.js): what Home Assistant's lights showed at
+  // the last read, the scene the hub last applied, and the wall as last read.
+  // Read only; names only, never an entity id or an address.
+  function roomView() {
+    const d = build();
+    const last = d.lastResult && d.lastResult.scene ? d.lastResult : null;
+    const nameOf = (id) => { const sc = id ? sceneById(id) : null; return sc ? sc.name : ''; };
+    const at = last ? Date.parse(last.at) : NaN;
+    return {
+      configured: !!env.configured, problem: d.problem || '',
+      lights: (d.lights || []).map((l) => ({ name: l.name, on: l.on, pct: l.pct, reachable: l.reachable })),
+      active: d.active || null, activeName: nameOf(d.active),
+      last: last ? { scene: last.scene, name: nameOf(last.scene), result: last.result, at: Number.isFinite(at) ? at : null } : null,
+      seenAt: seenAt || null,
+      wall: wledOn() && wledSeen ? { reachable: !!wledSeen.reachable, on: !!wledSeen.on, bri: wledSeen.bri || 0, at: wledAt || null } : null
+    };
+  }
+
   // Counts only, for GET /api/status.
   function summary() {
     const d = build();
@@ -931,7 +954,7 @@ function createController(o) {
   }
 
   return {
-    start: start, close: close, poll: poll, status: status, summary: summary,
+    start: start, close: close, poll: poll, status: status, summary: summary, roomView: roomView,
     applyScene: applyScene, setLight: setLight, applyMood: applyMood,
     setConfig: setConfig, resetConfig: resetConfig, getConfig: getConfig,
     screenAllowed: screenAllowed, screensChanged: screensChanged,
