@@ -1276,12 +1276,15 @@ function start(options) {
   // with fx that effect plays if the wall is still free. Off: follow off, and the
   // wall effect Lights follow started ends (Mood off); Ian's own wall is left.
   // Resolves { status, body }; never rejects.
-  async function followSet(b) {
+  async function followSet(b, screen) {
     try {
       const on = isObj(b) ? b.on : undefined;
       const fx = isObj(b) ? b.fx : undefined;
       if (fx !== undefined && on !== true) throw bad('"fx" goes with { "on": true }');
+      if (fx !== undefined && !moods.followEffects().some((e) => e.id === fx)) throw bad('pick one of the sound effects for Lights follow');
       const set = musicLights.settings();
+      // A screen's pick that lands after follow went off elsewhere does not turn it back on.
+      if (screen && fx !== undefined && set.follow !== true) return { status: 200, body: { ok: true, lightlooks: musicLights.screenData(), wall: { result: 'off' } } };
       if (fx === undefined || set.follow !== true || set.on !== true) musicLights.followSwitch(on);
       const body = { ok: true, lightlooks: musicLights.screenData() };
       try {
@@ -3201,7 +3204,7 @@ function start(options) {
         return sendJson(res, 429, { ok: false, error: 'slow down' }, cors);
       }
       readBody(req, res, (body) => {
-        followSet(body).then((a) => sendJson(res, a.status, a.body, cors));
+        followSet(body, true).then((a) => sendJson(res, a.status, a.body, cors));
       });
       return undefined;
     }

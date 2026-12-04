@@ -1246,6 +1246,7 @@ function createController(opts) {
     const x = fxArgs(opt);
     const dry = x.dry === true || cfg.dry;
     const own = st.fx;
+    const named = id !== undefined && id !== null;   // an effect asked for by name is that caller's own pick
     if (id === undefined || id === null) {
       if (!own) throw err(409, 'no wall effect is on; say which one (./hub moods fx lists them)');
       id = own.id;
@@ -1395,9 +1396,10 @@ function createController(opts) {
     st.fx = {
       id: e.id, at: now(), bri: e.kind === 'effect' ? pct : (Number.isInteger(x.bri) ? x.bri : null), master,
       colors: e.kind === 'effect' && e.via !== 'own' ? colors : '', look, speed: e.kind === 'effect' ? speed : null, strength: e.kind === 'effect' ? strength : null, approx,
-      // Who started it: "follow" = the Lights follow switch (its off ends it); a change
-      // to the same effect keeps that, another effect is someone's own pick.
-      by: opt && opt.by === 'follow' ? 'follow' : (same && own.by) || ''
+      // Who started it: "follow" = the Lights follow switch (its off ends it). A colour,
+      // speed or brightness change keeps that; an effect asked for by name (the same
+      // one too) is someone's own pick.
+      by: opt && opt.by === 'follow' ? 'follow' : (same && !named && own.by) || ''
     };
     st.offAt = 0;
     st.base = null;
@@ -1912,7 +1914,9 @@ function createController(opts) {
   function followFx(id) {
     return queue(() => {
       if (typeof id !== 'string' || !followChoices().some((e) => e.id === id)) throw bad('pick one of the sound effects for Lights follow');
-      if (wallTaken()) return { ok: true, result: 'taken', applied: false, now: nowOf() };
+      // Lights follow's own effect may be swapped for another (Home Assistant's Follow buttons).
+      const ownFollow = !!(st.fx && st.fx.by === 'follow' && !st.current);
+      if (wallTaken() && !ownFollow) return { ok: true, result: 'taken', applied: false, now: nowOf() };
       return doFx(id, { by: 'follow' });
     });
   }
@@ -1921,6 +1925,14 @@ function createController(opts) {
   function followEnd() {
     return queue(() => {
       if (!st.fx || st.fx.by !== 'follow') return { ok: true, result: 'ignored', applied: false, now: nowOf() };
+      // The wall was changed outside the hub since (the board's own page, an
+      // Ambience scene): that is Ian's now, so the mark goes and nothing is sent.
+      if (stale()) {
+        st.fx.by = '';
+        save();
+        log('moods: the wall changed since Lights follow set it, left as it is');
+        return { ok: true, result: 'ignored', applied: false, now: nowOf() };
+      }
       log('moods: the wall effect Lights follow started ends');
       return doOff({});
     });
@@ -1964,7 +1976,7 @@ function createController(opts) {
   }
 
   return {
-    start, close, refresh, status, nowFlat, list, effects: effectsList, soundNow, set, fx: fxSet, followWall, followFx, followEnd, off, base, bri, night, event, probe, tune, wall, looks,
+    start, close, refresh, status, nowFlat, list, effects: effectsList, soundNow, set, fx: fxSet, followWall, followEffects: followChoices, followFx, followEnd, off, base, bri, night, event, probe, tune, wall, looks,
     screenAllowed, screenSet, command, http: httpCall,
     resource: build, engine: () => engine,
     debug: () => ({ director: dirHandles.size, ups: upHandles.size, pausedUntil, snapshot: copy(st.snapshot), state: copy(st) })

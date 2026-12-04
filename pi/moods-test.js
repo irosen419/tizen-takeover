@@ -1647,7 +1647,14 @@ async function main() {
     await api('POST', '/api/moods/off', {});
     await pause();
     assert.strictEqual((await scr('POST', '/lights/follow', { on: false, fx: 'juggles' })).status, 400);
+    r = await scr('POST', '/lights/follow', { on: true, fx: 'juggles' });
+    assert.strictEqual(r.body.wall.result, 'off', 'a late screen pick does not turn follow back on');
+    assert.strictEqual((await lightsSt()).settings.follow, false);
+    assert.strictEqual((await nowOf()).fx, undefined);
+    await pause();
     assert.strictEqual((await scr('POST', '/lights/follow', { on: true, fx: 'candle' })).status, 400, 'only the sound effects');
+    assert.strictEqual((await api('POST', '/api/command', { type: 'follow', data: { on: true, fx: 'candle' } })).status, 400);
+    assert.strictEqual((await lightsSt()).settings.follow, false, 'a refused pick switches nothing on');
     // Home Assistant: { type: "follow" }, and ./hub lights follow off.
     r = await api('POST', '/api/command', { type: 'follow', data: { on: true, fx: 'waterfall' } });
     assert.strictEqual(r.status, 200, JSON.stringify(r.body));

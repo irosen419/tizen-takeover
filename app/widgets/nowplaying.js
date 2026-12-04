@@ -1087,6 +1087,8 @@
       if (res === 'ok' || res === 'partial') {
         closePick();
         if (C && C.toast) C.toast(T('nowplaying.pickDone', 'The wall follows the music: {name}', { name: name }), 3500);
+      } else if (res === 'off') {
+        closePick();   // Lights follow went off elsewhere meanwhile: nothing to start
       } else if (res === 'taken') {
         closePick();
         if (C && C.toast) C.toast(T('nowplaying.pickTaken', 'Something is already on the wall, so it stays as it is'), 4000);
@@ -1528,7 +1530,7 @@
       if (what === 'viz') pressViz(ctx);
       else if (what === 'follow') pressFollow();
       else if (what === 'pick') pressPick(target.getAttribute('data-fx'));
-      else if (what === 'pick-skip') closePick();
+      else if (what === 'pick-skip' && !pick.sending) closePick();   // a pick on its way finishes first
     }),
 
     onFocus: safe(function (target) {
@@ -1544,7 +1546,7 @@
     // Back with the picker up: Not now (the wall left alone, Lights follow stays on).
     onBack: function () {
       if (!pick) return false;
-      safe(closePick)();
+      if (!pick.sending) safe(closePick)();   // a pick on its way finishes first (its answer closes the picker)
       return true;
     },
 
@@ -1562,6 +1564,7 @@
 
     onClose: function (ctx) {
       pick = null;
+      followPress++;   // an answer still on its way opens no picker on a later page
       vizWanted = false;
       vizPress++;
       page = null;

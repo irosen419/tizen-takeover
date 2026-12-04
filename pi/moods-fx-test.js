@@ -406,6 +406,9 @@ async function main() {
     assert.strictEqual(c.debug().state.fx.by, 'follow');
     await c.fx(null, { bri: 60 });
     assert.strictEqual(c.debug().state.fx.by, 'follow', 'a change to the same effect keeps the mark');
+    assert.strictEqual((await c.followFx('waterfall')).result, 'ok', 'follow may swap its own effect');
+    assert.strictEqual(c.nowFlat().fx, 'waterfall');
+    assert.strictEqual(c.debug().state.fx.by, 'follow');
     await c.close();
     const c2 = mk(wall, dir);
     assert.strictEqual(c2.debug().state.fx.by, 'follow', 'kept across a restart');
@@ -432,8 +435,28 @@ async function main() {
     await c.set('warm-glow', { pair: false });
     assert.strictEqual((await c.followEnd()).result, 'ignored', 'a mood since');
     assert.strictEqual(c.nowFlat().id, 'warm-glow');
+    await c.off({});
+    await c.followFx('juggles');
+    await c.fx('juggles', {});
+    assert.strictEqual(c.debug().state.fx.by, '', 'the same effect asked for by name is Ian\'s own pick');
+    assert.strictEqual((await c.followEnd()).result, 'ignored');
+    assert.strictEqual(c.nowFlat().fx, 'juggles');
     await expectFail(c.followFx('candle'), 400, 'sound effects');
     await expectFail(c.followFx('lake-1'), 400, 'sound effects');
+    await c.close();
+  });
+
+  await check('Lights follow: a wall changed outside the hub since (stale) is left alone and loses the mark', async () => {
+    wall.reset();
+    let seen = null;
+    const c = mk(wall, null, { wledSeen: () => seen });
+    seen = { reachable: true, on: true, bri: 128 };
+    await c.followFx('midnoise');
+    seen = { reachable: true, on: false, bri: 128 };   // turned off on the board's own page
+    const posts = bodies(wall).length;
+    assert.strictEqual((await c.followEnd()).result, 'ignored');
+    assert.strictEqual(bodies(wall).length, posts, 'nothing sent');
+    assert.strictEqual(c.debug().state.fx.by, '');
     await c.close();
   });
 
