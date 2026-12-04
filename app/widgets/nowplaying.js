@@ -904,7 +904,10 @@
       }
       // On, and the wall is free: ask which effect it runs (each time).
       if (want && !err && follow === true && r && r.wall && r.wall.ask === true) openPick(r.wall.effects);
-      else if (!want) closePick();
+      // The wall is in use: say so, rather than leave it looking ignored.
+      else if (want && !err && follow === true && r && r.wall && r.wall.taken === true) {
+        if (C && C.toast) C.toast(T('nowplaying.pickTaken', 'Something is already on the wall, so it stays as it is'), 4000);
+      } else if (!want) closePick();
     }));
   }
 

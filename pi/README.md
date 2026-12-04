@@ -300,7 +300,7 @@ It says `Saved: 3 lights, 5 scenes, 3 moods. Screens that are on change now.` or
 - `./hub ambience scenes`: the ids of the scenes, lights and moods.
 - `./hub ambience scene chill`: apply a scene. `Chill night: applied (2 of 2 lights answered).` or `Chill night: partly applied (1 of 2 lights answered; Sengled lamp didn't answer).`
 - `./hub ambience light geeni 40` (or `on`, `off`): one light.
-- `./hub ambience mood dim`: a plant wall mood.
+- `./hub ambience mood dim`: a plant wall mood. A mood that only turns the wall off (`off`, and a scene's `"wled": "off"`) goes through Moods as Wall off, so a mood or wall effect on it ends there too.
 - `./hub ambience reset`: back to the defaults (no lights; the three plant wall moods Off, Dim and Bright).
 
 From the cloud, the Claude mailbox has the same: `ambience.status`, `ambience.scene` `{ "id": "chill" }`, `ambience.light` `{ "id": "geeni", "pct": 40 }` (or `"on": true|false`), `ambience.mood`, `ambience.set` `{ "config": { ... } }` and `ambience.reset`.
