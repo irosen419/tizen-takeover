@@ -70,8 +70,8 @@ function weekOf(date) {
 // items: [{ key, size }]. Keeps the newest `daily` backups, then the newest
 // backup of each of the next `weekly` older weeks. Keys that are not
 // ha-YYYY-MM-DD.tar.gz.age are never touched.
-// Returns { keep: [key], drop: [key], other: n }.
-function planPrune(items, keep) {
+// protect: a key never dropped. Returns { keep: [key], drop: [key], other: n }.
+function planPrune(items, keep, protect) {
   const k = keep || KEEP;
   const ours = [];
   let other = 0;
@@ -91,6 +91,8 @@ function planPrune(items, keep) {
     kept.push(b);
   });
   const keepKeys = kept.map((b) => b.key);
+  // The file just uploaded always stays (a clock that was behind gives it an old date).
+  if (protect && ours.some((b) => b.key === protect) && keepKeys.indexOf(protect) < 0) keepKeys.push(protect);
   return { keep: keepKeys, drop: ours.filter((b) => keepKeys.indexOf(b.key) < 0).map((b) => b.key), other: other };
 }
 
@@ -124,9 +126,19 @@ function writeState(file, patch) {
   return s;
 }
 
-async function prune(s3, dryRun, log) {
+// An error as one line with no host, address or path. Network errors (DNS,
+// timeouts) name the host in their text, so only their code is kept.
+function safeMessage(e, cfg) {
+  if (e && e.code && /^[A-Z_]+$/.test(e.code)) return 'network error ' + e.code;
+  let msg = String(e && e.message || e);
+  if (cfg && cfg.url && cfg.url.hostname) msg = msg.split(cfg.url.hostname).join('<host>');
+  return msg.replace(/https?:\/\/\S+/g, '<address>').replace(/\b\d{1,3}(\.\d{1,3}){3}(:\d+)?\b/g, '<address>')
+    .replace(/[\w.-]*\.(com|net|dev|org|io)\b/gi, '<host>').replace(/\/\S+/g, '<path>').slice(0, 160);
+}
+
+async function prune(s3, dryRun, log, protect) {
   const items = await s3.list('ha-');
-  const plan = planPrune(items);
+  const plan = planPrune(items, KEEP, protect);
   if (!dryRun) {
     for (const key of plan.drop) await s3.del(key);
   }
@@ -167,8 +179,16 @@ async function main(o) {
       const found = (await s3.list(key)).filter((i) => i.key === key)[0];
       if (!found || Number(found.size) !== st.size) throw new Error('the uploaded size does not match');
       log('uploaded ' + mb(st.size));
-      const plan = await prune(s3, false, log);
-      writeState(sf, { lastOkAt: now().toISOString(), lastDate: argv[2], lastBytes: st.size, kept: plan.keep.length, lastProblem: '' });
+      writeState(sf, { lastOkAt: now().toISOString(), lastDate: argv[2], lastBytes: st.size, lastProblem: '' });
+      // A prune that fails does not undo a good upload: noted, tried again tomorrow.
+      try {
+        const plan = await prune(s3, false, log, key);
+        writeState(sf, { kept: plan.keep.length });
+      } catch (e) {
+        log('prune failed: ' + safeMessage(e, c.cfg));
+        writeState(sf, { lastProblem: 'prune failed' });
+        return 1;
+      }
       return 0;
     }
     if (cmd === 'list') {
@@ -197,9 +217,7 @@ async function main(o) {
     await prune(s3, argv.indexOf('--dry-run') >= 0, log);
     return 0;
   } catch (e) {
-    // R2 errors carry only a status and an error code, never the request.
-    const msg = String(e && e.message || e).replace(/https?:\/\/\S+/g, '<address>').slice(0, 160);
-    log(cmd + ' failed: ' + msg);
+    log(cmd + ' failed: ' + safeMessage(e, c.cfg));
     if (cmd === 'upload') writeState(sf, { lastFailAt: now().toISOString(), lastProblem: cmd + ' failed' });
     return 1;
   } finally {
@@ -212,4 +230,4 @@ if (require.main === module) {
     .then((code) => { process.exitCode = code; }, (e) => { console.log('ha-backup: ' + (e && e.message || e)); process.exitCode = 1; });
 }
 
-module.exports = { configFrom, planPrune, weekOf, keyFor, readEnv, main, KEEP, KEY_RE };
+module.exports = { configFrom, planPrune, safeMessage, weekOf, keyFor, readEnv, main, KEEP, KEY_RE };

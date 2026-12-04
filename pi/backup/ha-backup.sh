@@ -42,11 +42,14 @@ envval() { # value of $1 from the environment, else from pi/.env
   fi
   printf '%s' "$v"
 }
-node_run() { # node pi/habackup.js ..., with the host's node or the hub's image
+node_run() { # node pi/habackup.js ..., with the host's node, else node:22-alpine in Docker
   if command -v node >/dev/null 2>&1; then
     node "$PI/habackup.js" "$@"
   else
-    say "node is not installed on this Pi"; return 1
+    # The state file and any file argument live under $HOME or the temp folder: mount both.
+    docker run --rm --user "$(id -u):$(id -g)" -e HOME="$HOME" -e HA_BACKUP_STATE="${HA_BACKUP_STATE:-}" \
+      -v "$PI:$PI:ro" -v "$HOME:$HOME" -v "${TMPDIR:-/tmp}:${TMPDIR:-/tmp}" -v "${XDG_RUNTIME_DIR:-/tmp}:${XDG_RUNTIME_DIR:-/tmp}" \
+      -w "$PI" node:22-alpine node "$PI/habackup.js" "$@"
   fi
 }
 fail() { say "$1"; node_run fail "$1" >/dev/null 2>&1; exit 1; }
@@ -68,6 +71,10 @@ case "$MODE" in
     else
       printf '\nHH_HA_BACKUPS_AGE_RECIPIENT=%s\n' "$PUB" >> "$ENVF"
     fi
+    # Only show the private key once the public one is really saved.
+    if [ "$(sed -n 's/^HH_HA_BACKUPS_AGE_RECIPIENT=//p' "$ENVF" 2>/dev/null | tail -n 1 | tr -d "\"' \r")" != "$PUB" ]; then
+      KEY=""; say "could not save the public key in pi/.env (is it writable?); nothing was shown, nothing changed"; exit 1
+    fi
     echo
     echo "Save the line that starts with AGE-SECRET-KEY in your password manager NOW"
     echo "(as \"Home Hub HA backup key\"). It is not saved on the Pi, and without it"
@@ -83,7 +90,8 @@ case "$MODE" in
     command -v age >/dev/null 2>&1 || { say "age is not installed (sudo apt install -y age)"; exit 1; }
     W=$(mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/ha-verify.XXXXXX") || exit 1
     chmod 700 "$W"
-    trap 'rm -rf "$W"' EXIT INT TERM
+    trap 'rm -rf "$W"' EXIT
+    trap 'exit 1' INT TERM
     node_run fetch "${2:-latest}" "$W/b.age" || exit 1
     printf 'Paste the AGE-SECRET-KEY line, then Enter (it is not shown): '
     stty -echo 2>/dev/null; IFS= read -r K; stty echo 2>/dev/null; echo
@@ -111,18 +119,33 @@ command -v age >/dev/null 2>&1 || fail "age is not installed (sudo apt install -
 HA_DIR="${HA_BACKUP_HA_DIR:-$HOME/homeassistant/config}"
 DATA="${HA_BACKUP_DATA_DIR:-$PI/data}"
 [ -f "$HA_DIR/configuration.yaml" ] || fail "the Home Assistant config folder was not found"
+HOW_SET="${HA_BACKUP_TAR:-auto}"
+
+# A missed run fires right at boot (Persistent=true), and a user unit cannot
+# wait for the system's network, clock or Docker. Wait here, up to 5 minutes.
+i=0
+while [ "$i" -lt 30 ]; do
+  ready=1
+  if command -v timedatectl >/dev/null 2>&1 && [ "$(timedatectl show -p NTPSynchronized --value 2>/dev/null)" = no ]; then ready=0; fi
+  if [ "$HOW_SET" != host ] && ! docker inspect homeassistant >/dev/null 2>&1; then ready=0; fi
+  [ "$ready" = 1 ] && break
+  [ -n "${HA_BACKUP_NO_WAIT:-}" ] && break
+  i=$((i + 1)); sleep 10
+done
+[ "$ready" = 1 ] || [ -n "${HA_BACKUP_NO_WAIT:-}" ] || fail "the clock or Docker was not ready after 5 minutes"
 
 DATE=$(TZ=America/Chicago date +%Y-%m-%d)
 W=$(mktemp -d "${TMPDIR:-/tmp}/ha-backup.XXXXXX") || fail "no temp folder"
 chmod 700 "$W"
-trap 'rm -rf "$W"' EXIT INT TERM
+trap 'rm -rf "$W"' EXIT
+trap 'exit 1' INT TERM
 OUT="$W/ha-$DATE.tar.gz.age"
 
 # One run at a time.
 LOCK="${XDG_RUNTIME_DIR:-/tmp}/ha-backup.lock"
 [ -n "$(find "$LOCK" -maxdepth 0 -mmin +180 2>/dev/null)" ] && rmdir "$LOCK" 2>/dev/null
 mkdir "$LOCK" 2>/dev/null || { say "another backup is running"; exit 0; }
-trap 'rm -rf "$W" "$LOCK"' EXIT INT TERM
+trap 'rm -rf "$W" "$LOCK"' EXIT
 
 # Who reads the files: the host's tar, or (when HA left root-owned files,
 # which this user cannot read) tar inside HA's own image, read-only, no network.
@@ -166,7 +189,8 @@ TAR_RC=$(cat "$W/tar.rc" 2>/dev/null || echo 9)
 # GNU tar answers 1 when a file changed while it was read: the copy is still usable.
 case "$TAR_RC" in
   0) ;;
-  1) say "note: a file changed while it was copied" ;;
+  1) [ "$HOW" = host ] || fail "tar failed (docker)" # busybox: 1 means any error
+     say "note: a file changed while it was copied" ;;
   9) fail "tar via docker: the homeassistant container was not found" ;;
   *) fail "tar failed ($HOW)" ;;
 esac
@@ -191,5 +215,9 @@ if [ -n "${HA_BACKUP_COPY_DIR:-}" ]; then
   fi
 fi
 
-node_run upload "$OUT" "$DATE" || exit 1
+if ! node_run upload "$OUT" "$DATE"; then
+  say "trying the upload again in 2 minutes"
+  sleep 120
+  node_run upload "$OUT" "$DATE" || exit 1
+fi
 exit 0

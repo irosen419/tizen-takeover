@@ -105,6 +105,21 @@ const ENV = { HH_HA_BACKUPS_S3_URL: 'https://acct.r2.cloudflarestorage.com', HH_
     assert.ok(p.drop.every((k) => hb.KEY_RE.test(k)));
   });
 
+  await check('planPrune: the file just uploaded stays even with an old date (clock behind)', () => {
+    const items = []; for (let i = 0; i < 60; i++) items.push({ key: keyOf(daysBack(i)) });
+    const stale = keyOf(daysBack(40));
+    assert.ok(hb.planPrune(items).drop.indexOf(stale) >= 0);
+    assert.ok(hb.planPrune(items, hb.KEEP, stale).drop.indexOf(stale) < 0);
+  });
+
+  await check('safeMessage: network errors give only their code; no host, address or path', () => {
+    const cfg = hb.configFrom(ENV).cfg;
+    const dns = Object.assign(new Error('getaddrinfo EAI_AGAIN acct.r2.cloudflarestorage.com'), { code: 'EAI_AGAIN' });
+    assert.strictEqual(hb.safeMessage(dns, cfg), 'network error EAI_AGAIN');
+    const m = hb.safeMessage(new Error('connect to 10.1.2.3:443 at acct.r2.cloudflarestorage.com for /home/x/y'), cfg);
+    assert.ok(!/10\.1|cloudflarestorage|home\/x/.test(m), m);
+  });
+
   await check('keyFor refuses a date that is not YYYY-MM-DD', () => {
     assert.throws(() => hb.keyFor('../x'));
     assert.strictEqual(hb.keyFor('2030-01-31'), 'ha-2030-01-31.tar.gz.age');
@@ -144,6 +159,24 @@ const ENV = { HH_HA_BACKUPS_S3_URL: 'https://acct.r2.cloudflarestorage.com', HH_
     assert.ok(s3.calls.every((c) => c.indexOf('del') !== 0));
     assert.ok(/does not match/.test(logs.join(' ')));
     assert.ok(JSON.parse(fs.readFileSync(stateFile, 'utf8')).lastFailAt);
+  });
+
+  await check('upload: a failed prune keeps the good upload as the last good backup', async () => {
+    const s3 = fakeS3([keyOf(daysBack(1))]);
+    s3.del = async () => { throw new Error('R2 answered HTTP 403 AccessDenied'); };
+    const old = []; for (let i = 1; i < 20; i++) old.push(keyOf(daysBack(i)));
+    old.forEach((k) => { s3.store[k] = Buffer.from('x'); });
+    const file = path.join(tmp, 'b3.age');
+    fs.writeFileSync(file, Buffer.alloc(3000, 1));
+    const sf = path.join(tmp, 'state2.json');
+    const logs = [];
+    const code = await hb.main({ argv: ['upload', file, daysBack(0)], env: Object.assign({ HA_BACKUP_STATE: sf }, ENV), s3: s3,
+      log: (l) => logs.push(l), now: () => new Date(Date.UTC(2030, 0, 31, 9, 30)) });
+    assert.strictEqual(code, 1);
+    const st = JSON.parse(fs.readFileSync(sf, 'utf8'));
+    assert.strictEqual(st.lastOkAt, '2030-01-31T09:30:00.000Z');
+    assert.strictEqual(st.lastProblem, 'prune failed');
+    assert.ok(/prune failed/.test(logs.join(' ')));
   });
 
   await check('upload without settings: one plain line, exit 1', async () => {
@@ -202,7 +235,7 @@ const ENV = { HH_HA_BACKUPS_S3_URL: 'https://acct.r2.cloudflarestorage.com', HH_
     fs.writeFileSync(keyFile, keyText, { mode: 0o600 });
     const run = (args, extra) => cp.spawnSync('sh', [script].concat(args), {
       encoding: 'utf8',
-      env: Object.assign({}, process.env, { HOME: tmp, TMPDIR: tmp, XDG_RUNTIME_DIR: tmp, HA_BACKUP_HA_DIR: ha, HA_BACKUP_DATA_DIR: data, HA_BACKUP_TAR: 'host', HA_BACKUP_STATE: stateFile, HA_BACKUP_ENV_FILE: envFile }, extra || {})
+      env: Object.assign({}, process.env, { HOME: tmp, TMPDIR: tmp, XDG_RUNTIME_DIR: tmp, HA_BACKUP_HA_DIR: ha, HA_BACKUP_DATA_DIR: data, HA_BACKUP_TAR: 'host', HA_BACKUP_NO_WAIT: '1', HA_BACKUP_STATE: stateFile, HA_BACKUP_ENV_FILE: envFile }, extra || {})
     });
 
     await check('ha-backup.sh --dry-run: encrypted, right files in, big and private ones out', () => {

@@ -50,7 +50,9 @@ sudo apt install -y age && ~/code/tizen-takeover/pi/backup/ha-backup.sh --setup-
 cd ~/code/tizen-takeover/pi && backup/ha-backup.sh --dry-run && backup/ha-backup.sh && backup/ha-backup.sh --list
 ```
 
-3. Turn the timer on:
+3. Turn the timer on (it runs while nobody is logged in only with linger,
+   which the Pi's other user timers already need; `loginctl show-user $(id -un) -p Linger`
+   should say `Linger=yes`):
 
 ```
 mkdir -p ~/.config/systemd/user && cp ~/code/tizen-takeover/pi/backup/ha-backup.service ~/code/tizen-takeover/pi/backup/ha-backup.timer ~/.config/systemd/user/ && systemctl --user daemon-reload && systemctl --user enable --now ha-backup.timer && systemctl --user list-timers ha-backup.timer
