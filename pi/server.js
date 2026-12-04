@@ -1273,6 +1273,8 @@ function start(options) {
     current: () => state.resources.moods.data,
     put: (data) => {
       try { changeResource('moods', data); } catch (e) { /* changeResource already logged it */ }
+      // Lights follow's effect may have just ended (Mood off, a mood or effect over it).
+      if (musicLights.settings().wallBy === 'follow' || (moods && moods.syncOwed())) followSyncTidy();
     }
   }));
   // At start the resource goes into the state quietly (no new rev), like the presets above.
@@ -1309,9 +1311,11 @@ function start(options) {
       if (fx === undefined || set.follow !== true || set.on !== true) musicLights.followSwitch(on);
       const body = { ok: true, lightlooks: musicLights.screenData() };
       try {
-        if (on === false) body.wall = { result: (await moods.followEnd()).result || 'ok' };
-        else if (fx !== undefined) body.wall = { result: (await moods.followFx(fx)).result || 'ok', fx: fx };
-        else body.wall = moods.followWall();
+        if (on === false) { body.wall = { result: (await moods.followEnd()).result || 'ok' }; await followSyncTidy(); }
+        else if (fx !== undefined) {
+          body.wall = { result: (await moods.followFx(fx)).result || 'ok', fx: fx };
+          if (body.wall.result === 'ok' || body.wall.result === 'partial') body.wall.sync = await followSyncStart();
+        } else body.wall = moods.followWall();
       } catch (e) {
         if (e && e.status === 400) throw e;
         log('lights follow: the wall did not take it');
@@ -1323,7 +1327,38 @@ function start(options) {
     }
   }
   function followEndQuiet() {
-    moods.followEnd().catch(() => log('lights follow: the wall effect could not be ended'));
+    moods.followEnd().catch(() => log('lights follow: the wall effect could not be ended')).then(followSyncTidy);
+  }
+
+  // Wall sync for Lights follow's effect: the board's sound effects listen with
+  // its own mic, which barely hears the Pi's speaker, so while follow's effect
+  // is on, wall sync sends it the Pi's music and the board is set to Receive.
+  // Both go back when that effect ends (follow off, the speaker gone, Mood off,
+  // a mood or another effect over it), and only what follow itself switched:
+  // wall sync a person switched on, or a board already on Receive, is left.
+  async function followSyncStart() {
+    try {
+      musicLights.followWallOn();
+      return (await moods.followSyncOn()).result || 'ok';
+    } catch (e) {
+      log('lights follow: the board\'s sound sync could not be set');
+      return 'failed';
+    }
+  }
+  let syncTidying = Promise.resolve();
+  function followSyncTidy() {
+    syncTidying = syncTidying.then(async () => {
+      if (closing || moods.followActive()) return;
+      musicLights.followWallOff();
+      // Wall sync on by hand still needs Receive: followSyncOff keeps it owed then.
+      if (moods.syncOwed()) await moods.followSyncOff();
+    }).catch(() => log('lights follow: the board\'s sound sync could not be put back'));
+    return syncTidying;
+  }
+  // Follow's effect ended while the hub was down: put back what it switched.
+  if (musicLights.settings().wallBy === 'follow' || moods.syncOwed()) {
+    const t = setTimeout(followSyncTidy, 0);
+    if (t.unref) t.unref();
   }
 
   // The control API's /api/moods* (sub is '/moods', '/moods/set', ...). Never rejects.
@@ -2430,6 +2465,7 @@ function start(options) {
           if (method === 'GET') return reply(200, Object.assign({ ok: true }, musicLights.status()));
           const st = musicLights.change(body);
           if (isObj(body) && body.follow === false) followEndQuiet();   // ./hub lights follow off
+          else if (isObj(body) && body.wall === false && moods.syncOwed()) followSyncTidy();   // the board back once wall sync is off
           return reply(200, Object.assign({ ok: true }, st), st.settings.on ? 'on' : 'off');
         }
         if (route === '/api/lights/engine') return reply(200, musicLights.engineReport(body), 'engine');

@@ -649,6 +649,31 @@ async function main() {
     assert.strictEqual(storeLib.createStore({ dataDir: dir }).settings().on, false, 'kept across a restart');
   });
 
+  await check('store: Lights follow\'s wall sync is marked as its own, undone only while still its own, and never set by a person', () => {
+    const dir = tmpDir();
+    const st = storeLib.createStore({ dataDir: dir });
+    assert.strictEqual(st.settings().wallBy, '');
+    assert.strictEqual(st.followWallOn(), true);
+    assert.deepStrictEqual([st.settings().wall, st.settings().wallBy], [true, 'follow']);
+    assert.strictEqual(st.followWallOn(), false, 'already on');
+    assert.strictEqual(storeLib.createStore({ dataDir: dir }).settings().wallBy, 'follow', 'kept across a restart');
+    assert.strictEqual(st.followWallOff(), true);
+    assert.deepStrictEqual([st.settings().wall, st.settings().wallBy], [false, '']);
+    assert.strictEqual(st.followWallOff(), false, 'nothing to undo');
+    // A person's switch is theirs.
+    st.change({ wall: true });
+    assert.strictEqual(st.followWallOn(), false);
+    assert.strictEqual(st.followWallOff(), false, 'his wall sync stays on');
+    assert.strictEqual(st.settings().wall, true);
+    st.change({ wall: false });
+    st.followWallOn();
+    st.change({ wall: true });
+    assert.strictEqual(st.settings().wallBy, '', 'switched by hand while follow had it: his now');
+    assert.strictEqual(st.followWallOff(), false);
+    assert.throws(() => st.change({ wallBy: 'follow' }), /400|not|unknown|only/i);
+    assert.strictEqual(settingsLib.clean({ wall: false, wallBy: 'follow' }).wallBy, '', 'no mark without wall sync');
+  });
+
   await check('store: extraLooks (Moods\' own looks) are picked by id and painted, never listed', () => {
     const extra = [{ id: 'mood-test', name: 'Test', lamp: { brightness: 20, color: [255, 0, 0] }, bars: { brightness: 20, color: [0, 0, 255] } }];
     const st = storeLib.createStore({ dataDir: tmpDir(), extraLooks: () => extra });
