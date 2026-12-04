@@ -1,6 +1,8 @@
 # Spotify Soloist: Spotify's own Spotify Connect player, so the Pi shows up
 # in the Spotify app as a speaker ("Home Hub") and plays through PipeWire to
 # the Bluetooth speaker. The music lights hear it like any other Pi sound.
+# It runs in the Docker container "soloist" (image home-hub-soloist, Debian
+# trixie, for its newer glibc); soloist.sh run starts it with docker run.
 # A systemd user unit, installed by ./hub soloist setup (see pi/README.md,
 # "Spotify on the Pi"). Undo: ./hub soloist remove.
 # %h is your home folder; setup puts in the real path of the repo.
@@ -12,11 +14,17 @@ Wants=network-online.target
 [Service]
 Type=simple
 ExecStart=/bin/sh %h/code/tizen-takeover/pi/soloist/soloist.sh run
+# removes the container, also when docker run was killed
+ExecStopPost=/bin/sh %h/code/tizen-takeover/pi/soloist/soloist.sh stop
+# The restart policy lives here, not in Docker (also covers Docker starting
+# later than this unit after a boot).
 Restart=on-failure
 RestartSec=20
 # 10 = this Soloist build has expired; the weekly update fixes that.
 RestartPreventExitStatus=10
-TimeoutStopSec=8
+# 143 = stopped by SIGTERM (a normal stop or restart), not a failure
+SuccessExitStatus=143
+TimeoutStopSec=15
 
 [Install]
 WantedBy=default.target

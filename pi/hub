@@ -8,7 +8,7 @@
 
 cd "$(dirname "$0")" || exit 1
 
-# Spotify Soloist runs on the Pi host itself (soloist/soloist.sh).
+# Spotify Soloist: soloist/soloist.sh (a Docker container, started by a user unit).
 if [ "$1" = "soloist" ]; then
   shift
   exec sh soloist/soloist.sh "$@"
