@@ -15,8 +15,8 @@
  *     only opacity and transform and ends with .css-end; hub.html, touch.html,
  *     dev/styles-test.js ORDER, app/touch.js and app/config.js know Moods; every
  *     word the widget prints has Spanish in app/i18n.js;
- *   - the "Moods test" layout (moods 8x6, ambience 4x6) fills the grid, Main
- *     is untouched;
+ *   - the "Moods test" layout is retired (its shape, moods 8x6 beside
+ *     ambience 4x6, is kept here for the pages), Main is untouched;
  *   - the wall drawing places 162 bulbs, LEDs 0 to 161, none for 162 or 163;
  *   - the tile at 1x1, 3x1, 6x1, 3x2, 6x2, 6x4 and 8x6 in English, Spanish and
  *     Spanish +25% with accents: something to read, nothing outside the tile,
@@ -164,7 +164,8 @@ const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
 const box = {};
 vm.runInNewContext(read('app/config.js') + '\nthis.c = HUB_CONFIG;', box);
 const CFG = box.c;
-const TEST = CFG.layouts.filter((l) => l.id === 'moods-test')[0];
+// The retired "Moods test" layout's shape (Moods 8x6 beside Vibes 4x6), kept for these pages.
+const TEST = { layout: [{ widget: 'moods', x: 0, y: 0, w: 8, h: 6 }, { widget: 'ambience', x: 8, y: 0, w: 4, h: 6 }] };
 
 // Every moods Spanish text 25% longer, with accents, before the widget loads.
 const GROW = new Function('var real; Object.defineProperty(window, "HUB_I18N", { configurable: true, get: function () { return real; }, set: function (v) {' +
@@ -370,12 +371,8 @@ async function startRealPi(o) {
       assert(Object.keys(keys).length > 40 && !missing.length, 'no Spanish for ' + missing.join(', '));
     });
 
-    await check('the "Moods test" layout: moods 8x6 beside ambience 4x6, filling the grid; Main untouched', () => {
-      assert(TEST && TEST.name === 'Moods test' && TEST.rotate === false, 'no Moods test layout');
-      assert(TEST.layout.map((e) => e.widget + e.x + e.y + e.w + e.h).join() === 'moods0086,ambience8046', JSON.stringify(TEST.layout));
-      const cells = {};
-      TEST.layout.forEach((e) => { for (let x = e.x; x < e.x + e.w; x++) for (let y = e.y; y < e.y + e.h; y++) { assert(!cells[x + ',' + y], 'overlap'); cells[x + ',' + y] = 1; } });
-      assert(Object.keys(cells).length === 72, 'not 72 cells');
+    await check('the "Moods test" layout is retired (Vibes test is the one lights test layout); Main untouched', () => {
+      assert(!CFG.layouts.some((l) => l.id === 'moods-test'), 'config.js still has the Moods test layout');
       const main = CFG.layouts.filter((l) => l.id === 'main')[0];
       assert(main && !main.layout.some((e) => e.widget === 'moods') && !CFG.layout.some((e) => e.widget === 'moods'), 'Main or the stock layout changed');
     });

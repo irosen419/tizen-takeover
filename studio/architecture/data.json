@@ -1277,9 +1277,10 @@
        "title": "Vibes (Ambience)",
        "kind": "component",
        "status": "unverified",
-       "summary": "The Vibes tile (Vibras; widget id ambience): room-light scenes, a row per room light (Grow Lights, Geeni Lamp, Desk Lamp), the floor lamp and bars presets, plant wall moods.",
+       "summary": "The Vibes tile (Vibras; widget id ambience): room-light scenes, a row per room light (Grow Lights, Geeni Lamp, Desk Lamp), the floor lamp and bars presets, plant wall moods, Follow music.",
        "details": [
-        "Big scene cards (first: Chill night), a bar per light with Left/Right in 10% steps, optional plant wall mood chips. The TV never talks to Home Assistant or WLED; it asks the Pi."
+        "Big scene cards (first: Chill night), a bar per light with Left/Right in 10% steps, optional plant wall mood chips. The TV never talks to Home Assistant or WLED; it asks the Pi.",
+        "Follow music (was Now Playing's Lights follow bulb): a switch, off by default, posting POST /lights/follow; switched on with the plant wall free, the wall effect choices show inline (Crescendo first), and Change wall effect asks again while on. Hidden on a Pi whose lightlooks resource has no follow. On Main and the Vibes test layout (beside Now Playing)."
        ],
        "files": [
         "app/widgets/ambience.js"
@@ -1288,6 +1289,11 @@
         {
          "to": "pi.ambience",
          "label": "scenes and light levels over the live line",
+         "dir": "both"
+        },
+        {
+         "to": "pi.lights",
+         "label": "Follow music: POST /lights/follow, lightlooks in",
          "dir": "both"
         }
        ],
@@ -1304,7 +1310,7 @@
        "summary": "The plant wall's moods on the TV, the wall tablet and the phone: a drawing of the wall lit in the mood's colours, a rail of mood cards, brightness and Lamp and bars.",
        "details": [
         "Focus on a card previews it on the drawing; OK sends it to the Pi and the Pi's push confirms it, or it rolls back with a plain line. The drawing is built from the wall map in the moods resource, so a wall fix moves it too.",
-        "Lives on its own Moods test layout beside Ambience. The TV never talks to WLED; it sends saved mood ids to the Pi."
+        "On no TV layout since the Moods test layout was retired (the phone and tablet open it). The TV never talks to WLED; it sends saved mood ids to the Pi."
        ],
        "files": [
         "app/widgets/moods.js",

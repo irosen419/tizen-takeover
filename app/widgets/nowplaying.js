@@ -48,23 +48,11 @@
  * middle, without a readable picture the mood's colors), and the page
  * shrinks to a small card in the upper left (fitCard). At the still wash
  * level the page keeps its big picture layout. HUB_CONFIG.widgets.nowplaying
- * Beside it, the Lights follow bulb (data-np="follow", role=switch; lit when on): the
- * Pi's music lights setting "follow" (its "lightlooks" resource says where
- * it stands; an older Pi says nothing and there is no switch). OK posts
- * /lights/follow { on }: on also switches the lamp and bars on now, off
- * switches them off. Off by default; nothing on the hub turns it on.
- * When the Pi's answer to "on" says the plant wall is free (wall.ask: no mood,
- * wall effect or Wall sections on it), the page asks which of the board's
- * sound effects the wall should run (the picker, .np-pick, every time): OK on
- * one posts { on: true, fx }; "Not now" or Back leaves the wall alone. The
- * Pi ends that effect when the switch goes off; Ian's own wall is never touched.
- * While Lights follow is on, a wall effect button (three lines, data-np=
- * "follow-menu") sits right after the bulb: OK posts { on: true, ask: true },
- * which changes nothing on the Pi, and opens the picker again when the wall is
- * free or holds Lights follow's own effect (so it can be swapped).
  * .visualizer false (or ?viz=off) is a hard off: no button. The Pi adds the
  * song's "vibe" (data.vibe) a moment after the song; it is not part of
  * signature(), so it changes the visualizer in place, never redraws the page.
+ * The Lights follow bulb and wall effect picker that sat beside the button
+ * moved to Vibes as Follow music (app/widgets/ambience.js).
  *
  * A new song (another track id or title than the last one this run) shows
  * the tile's "New song" activity chip (ctx.activity('nowplaying'), see
@@ -96,12 +84,6 @@
   var vizAskedAt = 0;     // the hub was asked to open the visualizer (HUB_NP_REMOTE.viz)
   var vizPress = 0;        // counts presses, so an old press's check never undoes a new one
   var otherAt = { key: '', pos: 0, at: 0, playing: false };   // where a non-Spotify sound is, counted here
-  var follow = null;       // Lights follow (the Pi's music lights "follow"): true, false, or null (an older Pi: no switch)
-  var followAsk = null;    // { on, at }: a tap on its way to the Pi
-  var FOLLOW_WAIT_MS = 12000;  // longer than live.js's post timeout (10 s), so a tap's answer always lands first
-  var followPress = 0;      // counts Lights follow taps, so an old tap's answer never opens the picker
-  var pick = null;         // the wall effect question after Lights follow went on: { effects, focus, sending } while open
-  var PICK_KEY = 'homeHub.nowplaying.wallfx.v1';   // the last effect picked on this screen (the first focus next time)
 
   /* ---------- small helpers ---------- */
 
@@ -719,20 +701,13 @@
     } else if (hasSong && v.kind === 'idle') {
       el('div', 'np-chips', foot);
     }
-    // The Visualizer button and the Lights follow switch, while something
-    // plays or is paused.
+    // The Visualizer button, while something plays or is paused. (Lights
+    // follow moved to Vibes as Follow music: app/widgets/ambience.js.)
     var showViz = sounding && canViz(v);
-    // The switch only beside the button (a hard-off visualizer has neither,
-    // so OK on opening still goes to Full screen, never to the lights).
-    var showFollow = showViz && canFollow();
     if (showViz) {
       var row = el('div', 'np-actions', foot);
       page.vizRow = row;
       vizButton(row, full && vizWanted);
-      // The expanded page puts the switch on its own line, so the bottom
-      // right keeps its room for the band's corner visits.
-      if (showFollow && !full) el('div', 'np-break', row);
-      if (showFollow) followButton(row);
     }
     // Full screen with the visualizer moving: a small card in the upper left.
     page.compact = full && sounding && vizWanted && safe(vizCompact)() === true;
@@ -741,7 +716,6 @@
     fitPage(body);
     safe(vizSync)();
     safe(bandSync)();
-    if (pick) safe(drawPick)();
   }
 
   // The picture as large as the room allows, then the words in what is left.
@@ -846,391 +820,6 @@
     el('span', 'np-viz-tx', b, word);
     page.vizBtn = b;
     return b;
-  }
-
-  /* ---------- the Lights follow switch ---------- */
-
-  // The Pi's music lights (lamp and bars) follow the music while it is on.
-  // Off by default; nothing on the hub turns it on but this tap (or ./hub
-  // lights follow on). Shown only when the Pi says where it stands.
-  function canFollow() {
-    return typeof follow === 'boolean' && !!C && !!C.live && typeof C.live.post === 'function';
-  }
-
-  // What the switch shows: a tap on its way, else the Pi's word.
-  function followShown() {
-    if (followAsk && now() - followAsk.at < FOLLOW_WAIT_MS) return followAsk.on;
-    return follow === true;
-  }
-
-  // A pill like the Visualizer's: a light bulb and the words. The bulb is
-  // the switch: unlit (a grey outline) when off, lit when on (warm glass,
-  // rays and a soft glow, faded in with opacity only). A longer Spanish word
-  // only makes the pill wider. Never the first focus (OK there stays Full
-  // screen or the Visualizer). In the small card only the bulb shows (the
-  // word is its aria-label), so the card keeps one row. While it is on, the
-  // wall effect button (three lines) sits right after it.
-  var BULB_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' +
-    '<g class="np-bulb-rays"><path d="M12 .9v1.2M3.6 4.3l.9.9M20.4 4.3l-.9.9M1 11.6h1.3M21.7 11.6H23"/></g>' +
-    '<path class="np-bulb-glass" d="M12 4.2a5.6 5.6 0 0 0-3.4 10.1c.6.5 1 1.1 1 1.9V16.6h4.8v-.4c0-.8.4-1.4 1-1.9A5.6 5.6 0 0 0 12 4.2z"/>' +
-    '<path d="M9.8 19.3h4.4M10.6 22h2.8"/></svg>';
-  function followButton(row) {
-    var on = followShown();
-    var sending = !!followAsk && now() - followAsk.at < FOLLOW_WAIT_MS;
-    // The bulb and the wall effect button wrap together, never apart.
-    var group = el('div', 'np-follow-group', row);
-    var b = el('div', 'f np-viz-btn np-follow' + (on ? ' is-on' : '') + (sending ? ' is-sending' : ''), group);
-    b.setAttribute('data-key', 'np:follow');
-    b.setAttribute('data-np', 'follow');
-    b.setAttribute('role', 'switch');
-    b.setAttribute('aria-checked', on ? 'true' : 'false');
-    var word = T('nowplaying.follow', 'Lights follow');
-    b.setAttribute('aria-label', word);
-    var mark = el('span', 'np-viz-ic np-bulb', b);
-    el('span', 'np-bulb-glow', mark);
-    var svg = el('span', 'np-bulb-svg', mark);
-    svg.innerHTML = BULB_SVG;
-    el('span', 'np-viz-tx', b, word);
-    page.followBtn = b;
-    page.menuBtn = null;
-    if (on) menuButton();
-    return b;
-  }
-
-  // The wall effect button: shown only while Lights follow is on, right after
-  // the bulb, so the picker can be opened again without switching off and on.
-  function menuButton() {
-    var b = page && page.followBtn;
-    if (!b || page.menuBtn) return page && page.menuBtn;
-    var m = document.createElement('div');
-    m.className = 'f np-viz-btn np-follow-menu';
-    m.setAttribute('data-key', 'np:follow-menu');
-    m.setAttribute('data-np', 'follow-menu');
-    m.setAttribute('role', 'button');
-    m.setAttribute('aria-haspopup', 'dialog');
-    var word = T('nowplaying.menu', 'Wall effect');
-    m.setAttribute('aria-label', word);
-    m.setAttribute('title', word);
-    var ic = el('span', 'np-viz-ic', m);
-    ic.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true" focusable="false">' +
-      '<path d="M4.5 7h15M4.5 12h15M4.5 17h15"/></svg>';
-    b.parentNode.appendChild(m);
-    page.menuBtn = m;
-    return m;
-  }
-
-  function dropMenu() {
-    var m = page && page.menuBtn;
-    if (!m) return;
-    // The remote's focus never stays on a button that is gone.
-    if (/\bis-focused\b/.test(m.className) && page.followBtn && C && C.focus) C.focus(page.followBtn);
-    if (m.parentNode) m.parentNode.removeChild(m);
-    page.menuBtn = null;
-  }
-
-  // OK on the switch: asks the Pi; the switch moves at once and settles on
-  // the Pi's answer (its push of "lightlooks" says the same to every screen).
-  function pressFollow() {
-    if (!canFollow()) return;
-    var want = !followShown();
-    var mine = { on: want, at: now() };
-    followAsk = mine;
-    redrawFollow();
-    var press = ++followPress;
-    C.live.post('/lights/follow', { on: want }, safe(function (err, r) {
-      // The Pi's push of "lightlooks" can land first and clear followAsk; the
-      // wall question still belongs to this press unless another came since.
-      if (press !== followPress) return;
-      if (followAsk === mine) {
-        followAsk = null;
-        if (!err && r && r.lightlooks && typeof r.lightlooks.follow === 'boolean') follow = r.lightlooks.follow;
-        redrawFollow();
-      }
-      // On, and the wall is free: ask which effect it runs (each time).
-      if (want && !err && follow === true && r && r.wall && r.wall.ask === true) openPick(r.wall.effects);
-      // The wall is in use: say so, rather than leave it looking ignored.
-      else if (want && !err && follow === true && r && r.wall && r.wall.taken === true) {
-        if (C && C.toast) C.toast(T('nowplaying.pickTaken', 'Something is already on the wall, so it stays as it is'), 4000);
-      } else if (!want) closePick();
-    }));
-  }
-
-  // OK on the wall effect button: asks the Pi again whether the wall is free
-  // ({ on: true, ask: true } changes nothing: not follow, not the lamp and bars).
-  // Lights follow's own effect counts as free, so it can be swapped.
-  var menuPress = 0;
-  function pressMenu() {
-    if (!canFollow() || followShown() !== true || pick || followAsk) return;   // a Lights follow tap on its way asks itself
-    var press = ++menuPress;
-    var mine = followPress;
-    C.live.post('/lights/follow', { on: true, ask: true }, safe(function (err, r) {
-      // A Lights follow tap since, or another press, has the last word.
-      if (press !== menuPress || mine !== followPress || pick || !page) return;
-      if (err || !r) {
-        if (C && C.toast) C.toast(T('nowplaying.menuFailed', 'The Pi didn\u2019t answer. Try again in a moment.'), 4000);
-        return;
-      }
-      // The Pi's lightlooks push is the word on follow (it may land before or after this answer).
-      if (follow !== true || (r.lightlooks && r.lightlooks.follow === false)) return;
-      if (r.wall && r.wall.ask === true) openPick(r.wall.effects, 'menu');
-      else if (r.wall && r.wall.taken === true) {
-        if (C && C.toast) C.toast(T('nowplaying.pickTaken', 'Something is already on the wall, so it stays as it is'), 4000);
-      } else if (C && C.toast) C.toast(T('nowplaying.menuNone', 'The plant wall can\u2019t follow the music right now'), 4000);
-    }));
-  }
-
-  /* ---------- the wall effect picker (after Lights follow goes on) ---------- */
-
-  // How each effect moves in the little preview: the strip's dots pulse,
-  // bob or slide (transform and opacity only), each with its own delay.
-  var PICK_MOTION = {
-    'crescendo': { kind: 'meter', dur: 4200 },
-    'ripple-peak': { kind: 'pulse', from: 'mid', step: 70, dur: 1400 },
-    'gravimeter': { kind: 'pulse', from: 'left', step: 45, dur: 1500 },
-    'puddlepeak': { kind: 'pulse', from: 'scatter', step: 0, dur: 1300 },
-    'juggles': { kind: 'slide', balls: 3, dur: 2600 },
-    'midnoise': { kind: 'pulse', from: 'mid', step: 110, dur: 2200 },
-    'noisemeter': { kind: 'pulse', from: 'left', step: 22, dur: 900 },
-    'freqwave': { kind: 'bob', step: 90, dur: 1600 },
-    'waterfall': { kind: 'fall', step: 60, dur: 1500 }
-  };
-  var PICK_DOTS = 24;
-  var HEX_RE = /^#[0-9a-f]{6}$/i;
-
-  // The Pi's list, checked: { id, name, es, desc, descEs, swatch }.
-  function cleanEffects(list) {
-    var out = [];
-    if (!list || typeof list.length !== 'number') return out;
-    for (var i = 0; i < list.length && out.length < 12; i++) {
-      var e = list[i];
-      if (!e || typeof e.id !== 'string' || !/^[a-z0-9][a-z0-9-]{0,39}$/.test(e.id) || typeof e.name !== 'string') continue;
-      var sw = [];
-      if (e.swatch && e.swatch.length) for (var k = 0; k < e.swatch.length && sw.length < 3; k++) if (typeof e.swatch[k] === 'string' && HEX_RE.test(e.swatch[k])) sw.push(e.swatch[k]);
-      if (!sw.length) sw = ['#f08a2c'];
-      out.push({ id: e.id, name: e.name, es: typeof e.es === 'string' ? e.es : '', desc: typeof e.desc === 'string' ? e.desc : '',
-        descEs: typeof e.descEs === 'string' ? e.descEs : '', swatch: sw });
-    }
-    return out;
-  }
-
-  function spanish() {
-    try { return !!(window.HUB_I18N && typeof window.HUB_I18N.lang === 'function' && window.HUB_I18N.lang() === 'es'); } catch (e) { return false; }
-  }
-  function fxName(e) { return spanish() && e.es ? e.es : e.name; }
-  function fxDesc(e) { return spanish() && e.descEs ? e.descEs : e.desc; }
-
-  function openPick(list, from) {
-    var effects = cleanEffects(list);
-    if (!effects.length || !page) return;
-    var last = lsGet(PICK_KEY);
-    var at = 0;
-    for (var i = 0; i < effects.length; i++) if (effects[i].id === last) at = i;
-    pick = { effects: effects, focus: effects[at].id, sending: '', from: from === 'menu' ? 'menu' : 'follow' };
-    // A redraw draws the picker with the page and the Back hint ("Back: not now").
-    if (C && C.redrawPanel) C.redrawPanel(); else drawPick();
-    var row = page && page.pickRows && page.pickRows[pick.focus];
-    if (row && C && C.focus) C.focus(row);
-  }
-
-  function closePick() {
-    if (!pick) return;
-    var from = pick.from;
-    pick = null;
-    var box = page && page.pickEl;
-    if (box && box.parentNode) box.parentNode.removeChild(box);
-    if (page) { page.pickEl = null; page.pickRows = null; }
-    if (page && C && C.redrawPanel && C.isOpen && C.isOpen()) C.redrawPanel();
-    // Focus back where the picker was opened from (the wall effect button,
-    // which is there whenever Lights follow is on, else the bulb).
-    var back = page && (from === 'menu' || followShown()) && page.menuBtn ? page.menuBtn : page && page.followBtn;
-    if (back && C && C.focus) C.focus(back);
-  }
-
-  function effectById(id) {
-    if (!pick) return null;
-    for (var i = 0; i < pick.effects.length; i++) if (pick.effects[i].id === id) return pick.effects[i];
-    return null;
-  }
-
-  // The dialog over the page: a short question, a preview of the focused
-  // effect (its motion and one line on it), the effects as a two-column list,
-  // then "Not now". Drawn again with the page (a redraw keeps it).
-  function drawPick() {
-    if (!page || !page.body) return;
-    if (page.pickEl && page.pickEl.parentNode) page.pickEl.parentNode.removeChild(page.pickEl);
-    page.pickEl = null;
-    page.pickRows = null;
-    if (!pick) return;
-    var box = el('div', 'np-pick' + (pick.sending ? ' is-sending' : ''), page.body);
-    box.setAttribute('role', 'dialog');
-    box.setAttribute('aria-modal', 'true');
-    var card = el('div', 'np-pick-card', box);
-    var eyebrow = el('div', 'np-pick-eyebrow', card);
-    el('span', 'np-pick-dot', eyebrow);
-    el('span', 'np-pick-eyebrow-tx', eyebrow, T('nowplaying.pickOn', 'Lights follow is on'));
-    var title = el('div', 'np-pick-title', card, T('nowplaying.pickTitle', 'Light up the plant wall too?'));
-    title.id = 'np-pick-title';
-    box.setAttribute('aria-labelledby', 'np-pick-title');
-    var show = el('div', 'np-pick-show', card);
-    page.pickStrip = el('div', 'np-pick-strip', show);
-    page.pickDesc = el('div', 'np-pick-desc', show);
-    // More than eight choices (Crescendo and the board's eight): three columns, so it still fits.
-    var list = el('div', 'np-pick-list' + (pickCols() === 3 ? ' is-three' : ''), card);
-    page.pickRows = {};
-    // Colour dots only when the effects differ in colour (today all share one set).
-    var oneSet = true;
-    for (var j = 1; j < pick.effects.length; j++) if (pick.effects[j].swatch.join() !== pick.effects[0].swatch.join()) oneSet = false;
-    for (var i = 0; i < pick.effects.length; i++) {
-      var e = pick.effects[i];
-      var row = el('div', 'f np-pick-row' + (pick.sending === e.id ? ' is-sending' : ''), list);
-      row.setAttribute('data-np', 'pick');
-      row.setAttribute('data-fx', e.id);
-      row.setAttribute('data-key', 'np:pick:' + e.id);
-      row.setAttribute('role', 'button');
-      if (!oneSet) {
-        var sw = el('span', 'np-pick-sw', row);
-        for (var k = 0; k < 3; k++) el('i', '', sw).style.backgroundColor = e.swatch[k % e.swatch.length];
-      }
-      var words = el('span', 'np-pick-words', row);
-      el('span', 'np-pick-name', words, fxName(e));
-      if (pick.sending === e.id) el('span', 'np-pick-wait', row, T('nowplaying.pickStarting', 'Starting…'));
-      page.pickRows[e.id] = row;
-    }
-    var foot = el('div', 'np-pick-foot', card);
-    var skip = el('div', 'f np-pick-skip', foot);
-    skip.setAttribute('data-np', 'pick-skip');
-    skip.setAttribute('data-key', 'np:pick:skip');
-    skip.setAttribute('role', 'button');
-    el('span', 'np-pick-skip-tx', skip, T('nowplaying.pickSkip', 'Not now'));
-    el('span', 'np-pick-note', foot, T('nowplaying.pickNote', 'Not now leaves the wall as it is. Each effect follows the music the Pi plays.'));
-    page.pickSkip = skip;
-    page.pickEl = box;
-    showPreview(pick.focus);
-  }
-
-  // The preview: dots in the effect's colors, moving the way it moves.
-  function showPreview(id) {
-    var e = effectById(id);
-    if (!e || !page || !page.pickStrip) return;
-    var m = PICK_MOTION[e.id] || PICK_MOTION['ripple-peak'];
-    var strip = page.pickStrip;
-    strip.innerHTML = '';
-    strip.className = 'np-pick-strip np-pk-' + m.kind;
-    var mid = (PICK_DOTS - 1) / 2;
-    for (var i = 0; i < PICK_DOTS; i++) {
-      var d = el('i', 'np-pk-led', strip);
-      d.style.backgroundColor = e.swatch[i % e.swatch.length];
-      var delay = 0;
-      if (m.kind === 'pulse') {
-        if (m.from === 'mid') delay = Math.abs(i - mid) * m.step;
-        else if (m.from === 'left') delay = i * m.step;
-        else delay = ((i * 7919) % 13) * 100;   // scattered, the same each time
-      } else if (m.kind === 'bob') delay = i * m.step;
-      else if (m.kind === 'fall') delay = (PICK_DOTS - i) * m.step;
-      setAnim(d, m.dur, delay);
-    }
-    if (m.kind === 'meter') {
-      // Crescendo: one bar growing and falling back from the left, as on the wall.
-      var bar = el('i', 'np-pk-bar', strip);
-      bar.style.backgroundColor = e.swatch[1 % e.swatch.length];
-      bar.style.backgroundImage = 'linear-gradient(to right, ' + e.swatch[1 % e.swatch.length] + ', ' + e.swatch[0] + ')';
-      setAnim(bar, m.dur, 0);
-    }
-    if (m.kind === 'slide') {
-      for (var b = 0; b < m.balls; b++) {
-        var ball = el('i', 'np-pk-ball', strip);   // as wide as the strip, so its move is the strip's width
-        el('b', '', ball).style.backgroundColor = e.swatch[b % e.swatch.length];
-        setAnim(ball, m.dur + b * 500, b * 420);
-      }
-    }
-    page.pickDesc.textContent = fxDesc(e);
-  }
-
-  function setAnim(node, dur, delay) {
-    var d = Math.round(dur) + 'ms';
-    var w = '-' + Math.round(delay % dur) + 'ms';   // already under way, so it never starts flat
-    node.style.webkitAnimationDuration = d;
-    node.style.animationDuration = d;
-    node.style.webkitAnimationDelay = w;
-    node.style.animationDelay = w;
-  }
-
-  // OK on an effect: the Pi plays it if the wall is still free.
-  function pressPick(id) {
-    if (!pick || pick.sending || !effectById(id) || !canFollow()) return;
-    var mine = pick;
-    mine.sending = id;
-    lsSet(PICK_KEY, id);
-    drawPick();
-    if (page && page.pickRows && page.pickRows[id] && C && C.focus) C.focus(page.pickRows[id]);
-    var name = fxName(effectById(id));
-    C.live.post('/lights/follow', { on: true, fx: id }, safe(function (err, r) {
-      if (pick !== mine) return;
-      var res = !err && r && r.wall ? r.wall.result : '';
-      if (res === 'ok' || res === 'partial') {
-        closePick();
-        if (C && C.toast) C.toast(T('nowplaying.pickDone', 'The wall follows the music: {name}', { name: name }), 3500);
-      } else if (res === 'off') {
-        closePick();   // Lights follow went off elsewhere meanwhile: nothing to start
-      } else if (res === 'taken') {
-        closePick();
-        if (C && C.toast) C.toast(T('nowplaying.pickTaken', 'Something is already on the wall, so it stays as it is'), 4000);
-      } else {
-        mine.sending = '';
-        drawPick();
-        if (page && page.pickRows && page.pickRows[id] && C && C.focus) C.focus(page.pickRows[id]);
-        if (C && C.toast) C.toast(T('nowplaying.pickFailed', 'The wall didn’t answer. Try again, or Not now.'), 4000);
-      }
-    }));
-  }
-
-  function inPick(node) {
-    var box = page && page.pickEl;
-    for (var n = node; n; n = n.parentNode) if (n === box) return true;
-    return false;
-  }
-
-  function pickCols() { return pick && pick.effects.length > 8 ? 3 : 2; }
-
-  // While the picker is up, the remote stays inside it.
-  function pickMove(dir, from) {
-    if (!pick || !page || !page.pickEl) return undefined;
-    if (!inPick(from)) return page.pickRows[pick.focus] || page.pickSkip;
-    if (from === page.pickSkip) {
-      if (dir === 'up') return page.pickRows[pick.effects[pick.effects.length - 1].id];
-      return true;
-    }
-    var idx = -1;
-    for (var i = 0; i < pick.effects.length; i++) if (page.pickRows[pick.effects[i].id] === from) idx = i;
-    if (idx < 0) return undefined;
-    // Two (or three) columns, filled row by row: 0 1 / 2 3 / ...
-    var cols = pickCols();
-    var to = idx;
-    if (dir === 'left') to = idx % cols > 0 ? idx - 1 : idx;
-    else if (dir === 'right') to = idx % cols < cols - 1 && idx + 1 < pick.effects.length ? idx + 1 : idx;
-    else if (dir === 'up') to = idx - cols;
-    else if (dir === 'down') to = idx + cols;
-    if (to >= pick.effects.length) return page.pickSkip;
-    if (to < 0 || to === idx) return true;
-    return page.pickRows[pick.effects[to].id];
-  }
-
-  // Only the switch changes: its classes, never the page's layout.
-  function redrawFollow() {
-    var b = page && page.followBtn;
-    if (!b) return;
-    var on = followShown();
-    var sending = !!followAsk && now() - followAsk.at < FOLLOW_WAIT_MS;
-    b.className = b.className.replace(/ ?\bis-(on|sending)\b/g, '') + (on ? ' is-on' : '') + (sending ? ' is-sending' : '');
-    b.setAttribute('aria-checked', on ? 'true' : 'false');
-    if (on) menuButton(); else dropMenu();
-  }
-
-  function takeLooks(d) {
-    follow = d && typeof d === 'object' && typeof d.follow === 'boolean' ? d.follow : null;
-    if (followAsk && follow === followAsk.on) followAsk = null;
-    // Switched off elsewhere (another screen, ./hub): no question left to answer.
-    if (pick && follow !== true && !followAsk) closePick();
   }
 
   // OK on the button: from the expanded page the visualizer always opens
@@ -1449,7 +1038,7 @@
   function pageSignature(pv) {
     var v = pv || pageView();
     var o = v.other;
-    return JSON.stringify([o ? 1 : 0, v.kind, v.label, o && [o.title, o.sub, o.album, o.source, o.device, o.art, o.note], v.track ? canViz(v) : false, canFollow(),
+    return JSON.stringify([o ? 1 : 0, v.kind, v.label, o && [o.title, o.sub, o.album, o.source, o.device, o.art, o.note], v.track ? canViz(v) : false,
       v.next ? [v.next.title, v.next.artist] : null]);
   }
 
@@ -1561,13 +1150,6 @@
           sounds = d && typeof d === 'object' ? d : null;
           refresh(false);
         }));
-        // Music lights' Lights follow (the switch beside the Visualizer button).
-        takeLooks(ctx.live.get('lightlooks'));
-        ctx.live.on('lightlooks', safe(function (d) {
-          takeLooks(d);
-          redrawFollow();
-          refresh(false);
-        }));
         // The line to the Pi going or coming changes what is true to say.
         ctx.live.onStatus(safe(function () { refresh(false); }));
       }
@@ -1610,37 +1192,11 @@
       }
     },
 
-    // OK on the page's Visualizer button, Lights follow bulb or wall effect button.
+    // OK on the page's Visualizer button.
     onSelect: safe(function (target, ctx) {
       var what = target && target.getAttribute ? target.getAttribute('data-np') : '';
-      if (pick && what !== 'pick' && what !== 'pick-skip') return;   // the picker answers first
       if (what === 'viz') pressViz(ctx);
-      else if (what === 'follow') pressFollow();
-      else if (what === 'follow-menu') pressMenu();
-      else if (what === 'pick') pressPick(target.getAttribute('data-fx'));
-      else if (what === 'pick-skip' && !pick.sending) closePick();   // a pick on its way finishes first
     }),
-
-    onFocus: safe(function (target) {
-      if (!pick || !target || !target.getAttribute || target.getAttribute('data-np') !== 'pick') return;
-      pick.focus = target.getAttribute('data-fx');
-      showPreview(pick.focus);
-    }),
-
-    onMove: function (dir, from) {
-      try { return pickMove(dir, from); } catch (e) { return undefined; }
-    },
-
-    // Back with the picker up: Not now (the wall left alone, Lights follow stays on).
-    onBack: function () {
-      if (!pick) return false;
-      if (!pick.sending) safe(closePick)();   // a pick on its way finishes first (its answer closes the picker)
-      return true;
-    },
-
-    backHint: function () {
-      return pick ? T('nowplaying.pickBack', 'Back: not now') : undefined;
-    },
 
     onMode: function (mode, ctx) {
       // Out of full screen the visualizer is forgotten: the button asks again.
@@ -1651,9 +1207,6 @@
     },
 
     onClose: function (ctx) {
-      pick = null;
-      followPress++;   // an answer still on its way opens no picker on a later page
-      menuPress++;
       vizWanted = false;
       vizPress++;
       page = null;
