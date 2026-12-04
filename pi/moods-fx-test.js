@@ -460,6 +460,18 @@ async function main() {
     await c.close();
   });
 
+  await check('Home Assistant notification: create and dismiss through persistent_notification; off without a token', async () => {
+    const calls = [];
+    const haLib = require('./lights/ha');
+    const h = haLib.createHa({ configured: true, url: 'http://ha.test', token: 't', entities: {}, watch: 'full' }, { http: async (m, u, b) => { calls.push([m, u, b]); return []; } });
+    assert.strictEqual(await h.notify('home_hub_lights_follow', 'T', 'M'), true);
+    assert.strictEqual(await h.notify('home_hub_lights_follow', '', null), true);
+    assert.deepStrictEqual(calls, [
+      ['POST', 'http://ha.test/api/services/persistent_notification/create', { notification_id: 'home_hub_lights_follow', title: 'T', message: 'M' }],
+      ['POST', 'http://ha.test/api/services/persistent_notification/dismiss', { notification_id: 'home_hub_lights_follow' }]]);
+    assert.strictEqual(await haLib.createHa({ configured: false }).notify('x', 'T', 'M'), false);
+  });
+
   await check('server: the Home Assistant follow command takes { on } and { on: true, fx } only', () => {
     const srv = require('./server');
     const ok = (d) => srv.normalizeCommand({ type: 'follow', data: d }).data;

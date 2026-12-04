@@ -222,8 +222,10 @@ function effectsDashboardYaml(effects) {
     'The hub looks every effect and preset up on the board by name and never writes a preset.',
     'Needs the hub that carries wall effects (the version after server 0.56.1). No HA file change and no restart.',
     'The microphone icon marks the effects that listen to sound; with the board\'s microphone off they are refused.',
-    'Follow music (type "follow"): {"on": true} lamp and bars follow the Pi\'s music, {"on": true, "fx": "<id>"} the wall',
-    'runs that sound effect too when nothing else is on it, {"on": false} stops and ends only the effect it started.',
+    'Lights follow (type "follow"), the same switch as the TV\'s Now Playing Lights follow and ./hub lights follow:',
+    '{"on": true} lamp and bars follow the Pi\'s music, and start again each time Spotify starts on Home Hub, until off;',
+    '{"on": true, "fx": "<id>"} the wall runs that sound effect too, only when nothing else is on it (else nothing',
+    'changes and a Home Assistant notification says the wall is in use); {"on": false} stops and ends only the effect it started.',
     'Needs the hub with the Lights follow wall picker.'
   ]));
   out.push('title: "Wall effects"');
@@ -244,11 +246,13 @@ function effectsDashboardYaml(effects) {
   // Follow music (the TV's Lights follow switch): the lamp and bars follow the
   // Pi's music; with an effect, the wall runs that sound effect too, but only
   // when nothing else is on the wall. Off ends only the effect it started.
-  Array.prototype.push.apply(out, heading(10, 'Follow music'));
-  Array.prototype.push.apply(out, button(10, 'Follow music on', 'mdi:music-note', { on: true }, 4, 'follow'));
-  Array.prototype.push.apply(out, button(10, 'Follow music off', 'mdi:music-note-off', { on: false }, 4, 'follow'));
+  // The same switch as the TV's Lights follow (and ./hub lights follow): on also
+  // means music lights start whenever Spotify starts on Home Hub, until it is off.
+  Array.prototype.push.apply(out, heading(10, 'Lights follow (same switch as the TV)'));
+  Array.prototype.push.apply(out, button(10, 'Lights follow: on', 'mdi:music-note', { on: true }, 4, 'follow'));
+  Array.prototype.push.apply(out, button(10, 'Lights follow: off', 'mdi:music-note-off', { on: false }, 4, 'follow'));
   (e.effects || []).filter((x) => x.group === 'sound' && x.mic).forEach((x) => {
-    Array.prototype.push.apply(out, button(10, 'Follow: ' + x.name, x.icon, { on: true, fx: x.id }, 4, 'follow'));
+    Array.prototype.push.apply(out, button(10, 'Lights follow + ' + x.name, x.icon, { on: true, fx: x.id }, 4, 'follow'));
   });
   Array.prototype.push.apply(out, heading(10, 'Colors'));
   (e.colorSets || []).filter((c) => c.pick).forEach((c) => {
