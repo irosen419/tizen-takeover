@@ -276,7 +276,7 @@ async function main() {
     const c = mk();
     const w = c.followWall();
     assert.strictEqual(w.effects[0].id, 'crescendo');
-    assert.deepStrictEqual(Object.keys(w.effects[0]).sort(), ['desc', 'descEs', 'es', 'id', 'name', 'swatch']);
+    assert.deepStrictEqual(Object.keys(w.effects[0]).sort(), ['desc', 'descEs', 'es', 'facts', 'id', 'name', 'swatch']);
     await c.close();
     const noMic = mk(tmpDir({ v: 1, probe: { at: 1, mic: false } }));
     assert.deepStrictEqual(noMic.followWall().effects.map((e) => e.id), ['crescendo']);

@@ -78,7 +78,17 @@
     }
    },
    "family": null,
-   "sound": false
+   "sound": false,
+   "facts": {
+    "motion": "still",
+    "music": false,
+    "sound": 0,
+    "lights": [
+     "wall",
+     "lamp",
+     "bars"
+    ]
+   }
   },
   {
    "id": "paint-splash",
@@ -144,7 +154,17 @@
     }
    },
    "family": null,
-   "sound": false
+   "sound": false,
+   "facts": {
+    "motion": "breathe",
+    "music": false,
+    "sound": 0,
+    "lights": [
+     "wall",
+     "lamp",
+     "bars"
+    ]
+   }
   },
   {
    "id": "lofi-chill",
@@ -210,7 +230,17 @@
     }
    },
    "family": null,
-   "sound": false
+   "sound": false,
+   "facts": {
+    "motion": "breathe",
+    "music": false,
+    "sound": 1,
+    "lights": [
+     "wall",
+     "lamp",
+     "bars"
+    ]
+   }
   },
   {
    "id": "warm-glow",
@@ -274,7 +304,17 @@
     }
    },
    "family": null,
-   "sound": false
+   "sound": false,
+   "facts": {
+    "motion": "still",
+    "music": false,
+    "sound": 0,
+    "lights": [
+     "wall",
+     "lamp",
+     "bars"
+    ]
+   }
   },
   {
    "id": "golden-hour",
@@ -340,7 +380,17 @@
     }
    },
    "family": null,
-   "sound": false
+   "sound": false,
+   "facts": {
+    "motion": "still",
+    "music": false,
+    "sound": 0,
+    "lights": [
+     "wall",
+     "lamp",
+     "bars"
+    ]
+   }
   },
   {
    "id": "candle-glow",
@@ -406,7 +456,17 @@
     }
    },
    "family": null,
-   "sound": false
+   "sound": false,
+   "facts": {
+    "motion": "still",
+    "music": false,
+    "sound": 0,
+    "lights": [
+     "wall",
+     "lamp",
+     "bars"
+    ]
+   }
   },
   {
    "id": "gallery-uplight",
@@ -472,7 +532,17 @@
     }
    },
    "family": null,
-   "sound": false
+   "sound": false,
+   "facts": {
+    "motion": "still",
+    "music": false,
+    "sound": 0,
+    "lights": [
+     "wall",
+     "lamp",
+     "bars"
+    ]
+   }
   },
   {
    "id": "reading-light",
@@ -538,7 +608,17 @@
     }
    },
    "family": null,
-   "sound": false
+   "sound": false,
+   "facts": {
+    "motion": "still",
+    "music": false,
+    "sound": 0,
+    "lights": [
+     "wall",
+     "lamp",
+     "bars"
+    ]
+   }
   },
   {
    "id": "soft-daylight",
@@ -604,7 +684,17 @@
     }
    },
    "family": null,
-   "sound": false
+   "sound": false,
+   "facts": {
+    "motion": "still",
+    "music": false,
+    "sound": 0,
+    "lights": [
+     "wall",
+     "lamp",
+     "bars"
+    ]
+   }
   },
   {
    "id": "color-splash",
@@ -670,7 +760,17 @@
     }
    },
    "family": null,
-   "sound": false
+   "sound": false,
+   "facts": {
+    "motion": "still",
+    "music": false,
+    "sound": 0,
+    "lights": [
+     "wall",
+     "lamp",
+     "bars"
+    ]
+   }
   },
   {
    "id": "rose-glow",
@@ -736,7 +836,17 @@
     }
    },
    "family": null,
-   "sound": false
+   "sound": false,
+   "facts": {
+    "motion": "still",
+    "music": false,
+    "sound": 0,
+    "lights": [
+     "wall",
+     "lamp",
+     "bars"
+    ]
+   }
   },
   {
    "id": "lavender-dusk",
@@ -802,7 +912,17 @@
     }
    },
    "family": null,
-   "sound": false
+   "sound": false,
+   "facts": {
+    "motion": "still",
+    "music": false,
+    "sound": 0,
+    "lights": [
+     "wall",
+     "lamp",
+     "bars"
+    ]
+   }
   },
   {
    "id": "teal-amber",
@@ -868,7 +988,17 @@
     }
    },
    "family": null,
-   "sound": false
+   "sound": false,
+   "facts": {
+    "motion": "still",
+    "music": false,
+    "sound": 0,
+    "lights": [
+     "wall",
+     "lamp",
+     "bars"
+    ]
+   }
   },
   {
    "id": "greenhouse",
@@ -934,7 +1064,17 @@
     }
    },
    "family": null,
-   "sound": false
+   "sound": false,
+   "facts": {
+    "motion": "still",
+    "music": false,
+    "sound": 0,
+    "lights": [
+     "wall",
+     "lamp",
+     "bars"
+    ]
+   }
   },
   {
    "id": "moonlight",
@@ -1000,7 +1140,17 @@
     }
    },
    "family": null,
-   "sound": false
+   "sound": false,
+   "facts": {
+    "motion": "still",
+    "music": false,
+    "sound": 0,
+    "lights": [
+     "wall",
+     "lamp",
+     "bars"
+    ]
+   }
   },
   {
    "id": "deep-sea",
@@ -1066,7 +1216,17 @@
     }
    },
    "family": null,
-   "sound": false
+   "sound": false,
+   "facts": {
+    "motion": "still",
+    "music": false,
+    "sound": 0,
+    "lights": [
+     "wall",
+     "lamp",
+     "bars"
+    ]
+   }
   },
   {
    "id": "night-light",
@@ -1132,7 +1292,17 @@
     }
    },
    "family": null,
-   "sound": false
+   "sound": false,
+   "facts": {
+    "motion": "still",
+    "music": false,
+    "sound": 0,
+    "lights": [
+     "wall",
+     "lamp",
+     "bars"
+    ]
+   }
   },
   {
    "id": "rainforest",
@@ -1277,7 +1447,17 @@
     }
    },
    "family": null,
-   "sound": false
+   "sound": false,
+   "facts": {
+    "motion": "drift",
+    "music": false,
+    "sound": 1,
+    "lights": [
+     "wall",
+     "lamp",
+     "bars"
+    ]
+   }
   },
   {
    "id": "rainforest-night",
@@ -1344,7 +1524,17 @@
     }
    },
    "family": null,
-   "sound": false
+   "sound": false,
+   "facts": {
+    "motion": "twinkle",
+    "music": false,
+    "sound": 1,
+    "lights": [
+     "wall",
+     "lamp",
+     "bars"
+    ]
+   }
   },
   {
    "id": "thunderstorm",
@@ -1413,7 +1603,17 @@
     }
    },
    "family": null,
-   "sound": true
+   "sound": true,
+   "facts": {
+    "motion": "flash",
+    "music": true,
+    "sound": 2,
+    "lights": [
+     "wall",
+     "lamp",
+     "bars"
+    ]
+   }
   },
   {
    "id": "rainforest-storm",
@@ -1558,7 +1758,17 @@
     }
    },
    "family": null,
-   "sound": true
+   "sound": true,
+   "facts": {
+    "motion": "drift",
+    "music": false,
+    "sound": 2,
+    "lights": [
+     "wall",
+     "lamp",
+     "bars"
+    ]
+   }
   },
   {
    "id": "aurora",
@@ -1628,7 +1838,17 @@
     }
    },
    "family": null,
-   "sound": false
+   "sound": false,
+   "facts": {
+    "motion": "drift",
+    "music": false,
+    "sound": 0,
+    "lights": [
+     "wall",
+     "lamp",
+     "bars"
+    ]
+   }
   },
   {
    "id": "christmas",
@@ -1700,7 +1920,17 @@
     }
    },
    "family": null,
-   "sound": false
+   "sound": false,
+   "facts": {
+    "motion": "twinkle",
+    "music": false,
+    "sound": 1,
+    "lights": [
+     "wall",
+     "lamp",
+     "bars"
+    ]
+   }
   },
   {
    "id": "santa",
@@ -1769,7 +1999,17 @@
     }
    },
    "family": null,
-   "sound": false
+   "sound": false,
+   "facts": {
+    "motion": "beat",
+    "music": true,
+    "sound": 1,
+    "lights": [
+     "wall",
+     "lamp",
+     "bars"
+    ]
+   }
   },
   {
    "id": "carol-of-the-bells",
@@ -1839,7 +2079,17 @@
     }
    },
    "family": null,
-   "sound": false
+   "sound": false,
+   "facts": {
+    "motion": "beat",
+    "music": true,
+    "sound": 1,
+    "lights": [
+     "wall",
+     "lamp",
+     "bars"
+    ]
+   }
   },
   {
    "id": "hanukkah",
@@ -1907,7 +2157,17 @@
     }
    },
    "family": null,
-   "sound": false
+   "sound": false,
+   "facts": {
+    "motion": "breathe",
+    "music": false,
+    "sound": 0,
+    "lights": [
+     "wall",
+     "lamp",
+     "bars"
+    ]
+   }
   },
   {
    "id": "dreidel",
@@ -1975,7 +2235,17 @@
     }
    },
    "family": null,
-   "sound": false
+   "sound": false,
+   "facts": {
+    "motion": "beat",
+    "music": true,
+    "sound": 1,
+    "lights": [
+     "wall",
+     "lamp",
+     "bars"
+    ]
+   }
   },
   {
    "id": "menorah",
@@ -2048,7 +2318,17 @@
     }
    },
    "family": "menorah",
-   "sound": false
+   "sound": false,
+   "facts": {
+    "motion": "flicker",
+    "music": false,
+    "sound": 0,
+    "lights": [
+     "wall",
+     "lamp",
+     "bars"
+    ]
+   }
   },
   {
    "id": "menorah-glow",
@@ -2121,7 +2401,17 @@
     }
    },
    "family": "menorah",
-   "sound": false
+   "sound": false,
+   "facts": {
+    "motion": "still",
+    "music": false,
+    "sound": 0,
+    "lights": [
+     "wall",
+     "lamp",
+     "bars"
+    ]
+   }
   },
   {
    "id": "menorah-lighting",
@@ -2194,7 +2484,17 @@
     }
    },
    "family": "menorah",
-   "sound": false
+   "sound": false,
+   "facts": {
+    "motion": "flicker",
+    "music": false,
+    "sound": 0,
+    "lights": [
+     "wall",
+     "lamp",
+     "bars"
+    ]
+   }
   },
   {
    "id": "menorah-silver",
@@ -2267,7 +2567,17 @@
     }
    },
    "family": "menorah",
-   "sound": false
+   "sound": false,
+   "facts": {
+    "motion": "twinkle",
+    "music": false,
+    "sound": 0,
+    "lights": [
+     "wall",
+     "lamp",
+     "bars"
+    ]
+   }
   },
   {
    "id": "ocean-drift",
@@ -2333,7 +2643,17 @@
     }
    },
    "family": null,
-   "sound": false
+   "sound": false,
+   "facts": {
+    "motion": "breathe",
+    "music": false,
+    "sound": 1,
+    "lights": [
+     "wall",
+     "lamp",
+     "bars"
+    ]
+   }
   },
   {
    "id": "movie-night",
@@ -2382,7 +2702,17 @@
     }
    },
    "family": null,
-   "sound": false
+   "sound": false,
+   "facts": {
+    "motion": "still",
+    "music": false,
+    "sound": 0,
+    "lights": [
+     "wall",
+     "lamp",
+     "bars"
+    ]
+   }
   },
   {
    "id": "tv-glow",
@@ -2431,7 +2761,17 @@
     }
    },
    "family": null,
-   "sound": false
+   "sound": false,
+   "facts": {
+    "motion": "still",
+    "music": false,
+    "sound": 0,
+    "lights": [
+     "wall",
+     "lamp",
+     "bars"
+    ]
+   }
   },
   {
    "id": "dinner-party",
@@ -2498,7 +2838,17 @@
     }
    },
    "family": null,
-   "sound": false
+   "sound": false,
+   "facts": {
+    "motion": "flicker",
+    "music": false,
+    "sound": 1,
+    "lights": [
+     "wall",
+     "lamp",
+     "bars"
+    ]
+   }
   },
   {
    "id": "dance-party",
@@ -2571,7 +2921,17 @@
     }
    },
    "family": null,
-   "sound": false
+   "sound": false,
+   "facts": {
+    "motion": "cycle",
+    "music": false,
+    "sound": 1,
+    "lights": [
+     "wall",
+     "lamp",
+     "bars"
+    ]
+   }
   },
   {
    "id": "sunset",
@@ -2637,7 +2997,17 @@
     }
    },
    "family": null,
-   "sound": false
+   "sound": false,
+   "facts": {
+    "motion": "still",
+    "music": false,
+    "sound": 0,
+    "lights": [
+     "wall",
+     "lamp",
+     "bars"
+    ]
+   }
   },
   {
    "id": "game-day",
@@ -2703,7 +3073,17 @@
     }
    },
    "family": null,
-   "sound": false
+   "sound": false,
+   "facts": {
+    "motion": "still",
+    "music": false,
+    "sound": 0,
+    "lights": [
+     "wall",
+     "lamp",
+     "bars"
+    ]
+   }
   },
   {
    "id": "goodnight",
@@ -2752,7 +3132,17 @@
     }
    },
    "family": null,
-   "sound": false
+   "sound": false,
+   "facts": {
+    "motion": "breathe",
+    "music": false,
+    "sound": 0,
+    "lights": [
+     "wall",
+     "lamp",
+     "bars"
+    ]
+   }
   },
   {
    "id": "sunrise",
@@ -2818,7 +3208,17 @@
     }
    },
    "family": null,
-   "sound": false
+   "sound": false,
+   "facts": {
+    "motion": "timelapse",
+    "music": false,
+    "sound": 0,
+    "lights": [
+     "wall",
+     "lamp",
+     "bars"
+    ]
+   }
   }
  ],
  "wall": {

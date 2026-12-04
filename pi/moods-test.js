@@ -159,7 +159,7 @@ async function main() {
     assert.strictEqual(live.moods.length, VISIBLE_N);
     assert.ok(!live.moods.some((m) => m.id === 'check'), 'the hidden check mood is not on the rail');
     assert.deepStrictEqual(Object.keys(live).sort(), ['last', 'moods', 'now', 'problem', 'state', 'wall']);
-    assert.deepStrictEqual(Object.keys(live.moods[0]).sort(), ['bri', 'desc', 'descEs', 'es', 'family', 'group', 'id', 'name', 'param', 'pv', 'sound', 'sw', 'tags']);
+    assert.deepStrictEqual(Object.keys(live.moods[0]).sort(), ['bri', 'desc', 'descEs', 'es', 'facts', 'family', 'group', 'id', 'name', 'param', 'pv', 'sound', 'sw', 'tags']);
     assert.deepStrictEqual(Object.keys(live.wall).sort(), ['geometry', 'leds', 'menorah', 'zones']);
     assert.ok(live.moods.find((m) => m.id === 'rainforest-storm').tags.indexOf('pi') >= 0, 'the forest moods can be drawn by the (fake) engine');
     assert.ok(live.moods.find((m) => m.id === 'santa').tags.indexOf('mic') >= 0);

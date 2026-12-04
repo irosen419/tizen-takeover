@@ -734,7 +734,8 @@
         }
       },
       "sound": null,
-      "ha": { "expose": true, "icon": "mdi:palette" }
+      "ha": { "expose": true, "icon": "mdi:palette" },
+      "facts": { "motion": "still", "music": false, "sound": 0, "lights": ["wall", "lamp", "bars"] }
     },
     {
       "id": "paint-splash",
@@ -760,7 +761,8 @@
         }
       },
       "sound": null,
-      "ha": { "expose": true, "icon": "mdi:palette-swatch" }
+      "ha": { "expose": true, "icon": "mdi:palette-swatch" },
+      "facts": { "motion": "breathe", "music": false, "sound": 0, "lights": ["wall", "lamp", "bars"] }
     },
     {
       "id": "lofi-chill",
@@ -787,7 +789,8 @@
         }
       },
       "sound": { "kind": "music", "hint": "Lo-fi beats, quiet", "hintEs": "Ritmos lo-fi, bajito", "cue": null },
-      "ha": { "expose": true, "icon": "mdi:headphones" }
+      "ha": { "expose": true, "icon": "mdi:headphones" },
+      "facts": { "motion": "breathe", "music": false, "sound": 1, "lights": ["wall", "lamp", "bars"] }
     },
     {
       "id": "warm-glow",
@@ -814,7 +817,8 @@
         }
       },
       "sound": null,
-      "ha": { "expose": true, "icon": "mdi:lightbulb-on" }
+      "ha": { "expose": true, "icon": "mdi:lightbulb-on" },
+      "facts": { "motion": "still", "music": false, "sound": 0, "lights": ["wall", "lamp", "bars"] }
     },
     {
       "id": "golden-hour",
@@ -841,7 +845,8 @@
         }
       },
       "sound": null,
-      "ha": { "expose": true, "icon": "mdi:weather-sunset-down" }
+      "ha": { "expose": true, "icon": "mdi:weather-sunset-down" },
+      "facts": { "motion": "still", "music": false, "sound": 0, "lights": ["wall", "lamp", "bars"] }
     },
     {
       "id": "candle-glow",
@@ -868,7 +873,8 @@
         }
       },
       "sound": null,
-      "ha": { "expose": true, "icon": "mdi:lamp" }
+      "ha": { "expose": true, "icon": "mdi:lamp" },
+      "facts": { "motion": "still", "music": false, "sound": 0, "lights": ["wall", "lamp", "bars"] }
     },
     {
       "id": "gallery-uplight",
@@ -895,7 +901,8 @@
         }
       },
       "sound": null,
-      "ha": { "expose": true, "icon": "mdi:image-frame" }
+      "ha": { "expose": true, "icon": "mdi:image-frame" },
+      "facts": { "motion": "still", "music": false, "sound": 0, "lights": ["wall", "lamp", "bars"] }
     },
     {
       "id": "reading-light",
@@ -922,7 +929,8 @@
         }
       },
       "sound": null,
-      "ha": { "expose": true, "icon": "mdi:book-open-variant" }
+      "ha": { "expose": true, "icon": "mdi:book-open-variant" },
+      "facts": { "motion": "still", "music": false, "sound": 0, "lights": ["wall", "lamp", "bars"] }
     },
     {
       "id": "soft-daylight",
@@ -949,7 +957,8 @@
         }
       },
       "sound": null,
-      "ha": { "expose": true, "icon": "mdi:white-balance-sunny" }
+      "ha": { "expose": true, "icon": "mdi:white-balance-sunny" },
+      "facts": { "motion": "still", "music": false, "sound": 0, "lights": ["wall", "lamp", "bars"] }
     },
     {
       "id": "color-splash",
@@ -976,7 +985,8 @@
         }
       },
       "sound": null,
-      "ha": { "expose": true, "icon": "mdi:palette" }
+      "ha": { "expose": true, "icon": "mdi:palette" },
+      "facts": { "motion": "still", "music": false, "sound": 0, "lights": ["wall", "lamp", "bars"] }
     },
     {
       "id": "rose-glow",
@@ -1003,7 +1013,8 @@
         }
       },
       "sound": null,
-      "ha": { "expose": true, "icon": "mdi:flower" }
+      "ha": { "expose": true, "icon": "mdi:flower" },
+      "facts": { "motion": "still", "music": false, "sound": 0, "lights": ["wall", "lamp", "bars"] }
     },
     {
       "id": "lavender-dusk",
@@ -1030,7 +1041,8 @@
         }
       },
       "sound": null,
-      "ha": { "expose": true, "icon": "mdi:flower-tulip" }
+      "ha": { "expose": true, "icon": "mdi:flower-tulip" },
+      "facts": { "motion": "still", "music": false, "sound": 0, "lights": ["wall", "lamp", "bars"] }
     },
     {
       "id": "teal-amber",
@@ -1057,7 +1069,8 @@
         }
       },
       "sound": null,
-      "ha": { "expose": true, "icon": "mdi:filmstrip" }
+      "ha": { "expose": true, "icon": "mdi:filmstrip" },
+      "facts": { "motion": "still", "music": false, "sound": 0, "lights": ["wall", "lamp", "bars"] }
     },
     {
       "id": "greenhouse",
@@ -1084,7 +1097,8 @@
         }
       },
       "sound": null,
-      "ha": { "expose": true, "icon": "mdi:sprout" }
+      "ha": { "expose": true, "icon": "mdi:sprout" },
+      "facts": { "motion": "still", "music": false, "sound": 0, "lights": ["wall", "lamp", "bars"] }
     },
     {
       "id": "moonlight",
@@ -1111,7 +1125,8 @@
         }
       },
       "sound": null,
-      "ha": { "expose": true, "icon": "mdi:moon-waning-crescent" }
+      "ha": { "expose": true, "icon": "mdi:moon-waning-crescent" },
+      "facts": { "motion": "still", "music": false, "sound": 0, "lights": ["wall", "lamp", "bars"] }
     },
     {
       "id": "deep-sea",
@@ -1138,7 +1153,8 @@
         }
       },
       "sound": null,
-      "ha": { "expose": true, "icon": "mdi:waves" }
+      "ha": { "expose": true, "icon": "mdi:waves" },
+      "facts": { "motion": "still", "music": false, "sound": 0, "lights": ["wall", "lamp", "bars"] }
     },
     {
       "id": "night-light",
@@ -1165,7 +1181,8 @@
         }
       },
       "sound": null,
-      "ha": { "expose": true, "icon": "mdi:lightbulb-night" }
+      "ha": { "expose": true, "icon": "mdi:lightbulb-night" },
+      "facts": { "motion": "still", "music": false, "sound": 0, "lights": ["wall", "lamp", "bars"] }
     },
     {
       "id": "rainforest",
@@ -1199,7 +1216,8 @@
         "hintEs": "Una selva de día, pájaros y agua",
         "cue": null
       },
-      "ha": { "expose": true, "icon": "mdi:forest" }
+      "ha": { "expose": true, "icon": "mdi:forest" },
+      "facts": { "motion": "drift", "music": false, "sound": 1, "lights": ["wall", "lamp", "bars"] }
     },
     {
       "id": "rainforest-night",
@@ -1230,7 +1248,8 @@
         "hintEs": "Una selva de noche, ranas e insectos",
         "cue": null
       },
-      "ha": { "expose": true, "icon": "mdi:weather-night" }
+      "ha": { "expose": true, "icon": "mdi:weather-night" },
+      "facts": { "motion": "twinkle", "music": false, "sound": 1, "lights": ["wall", "lamp", "bars"] }
     },
     {
       "id": "thunderstorm",
@@ -1257,7 +1276,8 @@
         "cue": "thunder",
         "play": "storm"
       },
-      "ha": { "expose": true, "icon": "mdi:weather-lightning-rainy" }
+      "ha": { "expose": true, "icon": "mdi:weather-lightning-rainy" },
+      "facts": { "motion": "flash", "music": true, "sound": 2, "lights": ["wall", "lamp", "bars"] }
     },
     {
       "id": "rainforest-storm",
@@ -1306,7 +1326,8 @@
         "cue": "thunder",
         "play": "storm"
       },
-      "ha": { "expose": true, "icon": "mdi:weather-pouring" }
+      "ha": { "expose": true, "icon": "mdi:weather-pouring" },
+      "facts": { "motion": "drift", "music": false, "sound": 2, "lights": ["wall", "lamp", "bars"] }
     },
     {
       "id": "aurora",
@@ -1333,7 +1354,8 @@
         }
       },
       "sound": null,
-      "ha": { "expose": true, "icon": "mdi:shimmer" }
+      "ha": { "expose": true, "icon": "mdi:shimmer" },
+      "facts": { "motion": "drift", "music": false, "sound": 0, "lights": ["wall", "lamp", "bars"] }
     },
     {
       "id": "christmas",
@@ -1362,7 +1384,8 @@
         }
       },
       "sound": { "kind": "music", "hint": "Christmas music", "hintEs": "Música de Navidad", "cue": null },
-      "ha": { "expose": true, "icon": "mdi:pine-tree" }
+      "ha": { "expose": true, "icon": "mdi:pine-tree" },
+      "facts": { "motion": "twinkle", "music": false, "sound": 1, "lights": ["wall", "lamp", "bars"] }
     },
     {
       "id": "santa",
@@ -1394,7 +1417,8 @@
         "hintEs": "Santa Claus llegó a la ciudad, cerca de la placa",
         "cue": null
       },
-      "ha": { "expose": true, "icon": "mdi:gift" }
+      "ha": { "expose": true, "icon": "mdi:gift" },
+      "facts": { "motion": "beat", "music": true, "sound": 1, "lights": ["wall", "lamp", "bars"] }
     },
     {
       "id": "carol-of-the-bells",
@@ -1428,7 +1452,8 @@
         "hintEs": "Carol of the Bells, cerca de la placa",
         "cue": null
       },
-      "ha": { "expose": true, "icon": "mdi:bell" }
+      "ha": { "expose": true, "icon": "mdi:bell" },
+      "facts": { "motion": "beat", "music": true, "sound": 1, "lights": ["wall", "lamp", "bars"] }
     },
     {
       "id": "hanukkah",
@@ -1454,7 +1479,8 @@
         }
       },
       "sound": null,
-      "ha": { "expose": true, "icon": "mdi:star-david" }
+      "ha": { "expose": true, "icon": "mdi:star-david" },
+      "facts": { "motion": "breathe", "music": false, "sound": 0, "lights": ["wall", "lamp", "bars"] }
     },
     {
       "id": "dreidel",
@@ -1486,7 +1512,8 @@
         "hintEs": "La canción del dreidel, cerca de la placa",
         "cue": null
       },
-      "ha": { "expose": true, "icon": "mdi:music-note" }
+      "ha": { "expose": true, "icon": "mdi:music-note" },
+      "facts": { "motion": "beat", "music": true, "sound": 1, "lights": ["wall", "lamp", "bars"] }
     },
     {
       "id": "menorah",
@@ -1513,7 +1540,8 @@
         }
       },
       "sound": null,
-      "ha": { "expose": true, "icon": "mdi:candle" }
+      "ha": { "expose": true, "icon": "mdi:candle" },
+      "facts": { "motion": "flicker", "music": false, "sound": 0, "lights": ["wall", "lamp", "bars"] }
     },
     {
       "id": "menorah-glow",
@@ -1540,7 +1568,8 @@
         }
       },
       "sound": null,
-      "ha": { "expose": true, "icon": "mdi:candle" }
+      "ha": { "expose": true, "icon": "mdi:candle" },
+      "facts": { "motion": "still", "music": false, "sound": 0, "lights": ["wall", "lamp", "bars"] }
     },
     {
       "id": "menorah-lighting",
@@ -1568,7 +1597,8 @@
         }
       },
       "sound": null,
-      "ha": { "expose": true, "icon": "mdi:candle" }
+      "ha": { "expose": true, "icon": "mdi:candle" },
+      "facts": { "motion": "flicker", "music": false, "sound": 0, "lights": ["wall", "lamp", "bars"] }
     },
     {
       "id": "menorah-silver",
@@ -1595,7 +1625,8 @@
         }
       },
       "sound": null,
-      "ha": { "expose": true, "icon": "mdi:star-david" }
+      "ha": { "expose": true, "icon": "mdi:star-david" },
+      "facts": { "motion": "twinkle", "music": false, "sound": 0, "lights": ["wall", "lamp", "bars"] }
     },
     {
       "id": "ocean-drift",
@@ -1622,7 +1653,8 @@
         }
       },
       "sound": { "kind": "waves", "hint": "Slow ocean waves", "hintEs": "Olas lentas del mar", "cue": null },
-      "ha": { "expose": true, "icon": "mdi:waves" }
+      "ha": { "expose": true, "icon": "mdi:waves" },
+      "facts": { "motion": "breathe", "music": false, "sound": 1, "lights": ["wall", "lamp", "bars"] }
     },
     {
       "id": "movie-night",
@@ -1648,7 +1680,8 @@
         }
       },
       "sound": null,
-      "ha": { "expose": true, "icon": "mdi:movie-open" }
+      "ha": { "expose": true, "icon": "mdi:movie-open" },
+      "facts": { "motion": "still", "music": false, "sound": 0, "lights": ["wall", "lamp", "bars"] }
     },
     {
       "id": "tv-glow",
@@ -1674,7 +1707,8 @@
         }
       },
       "sound": null,
-      "ha": { "expose": true, "icon": "mdi:television" }
+      "ha": { "expose": true, "icon": "mdi:television" },
+      "facts": { "motion": "still", "music": false, "sound": 0, "lights": ["wall", "lamp", "bars"] }
     },
     {
       "id": "dinner-party",
@@ -1700,7 +1734,8 @@
         }
       },
       "sound": { "kind": "music", "hint": "Quiet dinner music", "hintEs": "Música tranquila para cenar", "cue": null },
-      "ha": { "expose": true, "icon": "mdi:silverware-fork-knife" }
+      "ha": { "expose": true, "icon": "mdi:silverware-fork-knife" },
+      "facts": { "motion": "flicker", "music": false, "sound": 1, "lights": ["wall", "lamp", "bars"] }
     },
     {
       "id": "dance-party",
@@ -1727,7 +1762,8 @@
         }
       },
       "sound": { "kind": "music", "hint": "Dance music", "hintEs": "Música para bailar", "cue": null },
-      "ha": { "expose": true, "icon": "mdi:party-popper" }
+      "ha": { "expose": true, "icon": "mdi:party-popper" },
+      "facts": { "motion": "cycle", "music": false, "sound": 1, "lights": ["wall", "lamp", "bars"] }
     },
     {
       "id": "sunset",
@@ -1753,7 +1789,8 @@
         }
       },
       "sound": null,
-      "ha": { "expose": true, "icon": "mdi:weather-sunset" }
+      "ha": { "expose": true, "icon": "mdi:weather-sunset" },
+      "facts": { "motion": "still", "music": false, "sound": 0, "lights": ["wall", "lamp", "bars"] }
     },
     {
       "id": "game-day",
@@ -1779,7 +1816,8 @@
         }
       },
       "sound": null,
-      "ha": { "expose": true, "icon": "mdi:football" }
+      "ha": { "expose": true, "icon": "mdi:football" },
+      "facts": { "motion": "still", "music": false, "sound": 0, "lights": ["wall", "lamp", "bars"] }
     },
     {
       "id": "goodnight",
@@ -1805,7 +1843,8 @@
         }
       },
       "sound": null,
-      "ha": { "expose": true, "icon": "mdi:sleep" }
+      "ha": { "expose": true, "icon": "mdi:sleep" },
+      "facts": { "motion": "breathe", "music": false, "sound": 0, "lights": ["wall", "lamp", "bars"] }
     },
     {
       "id": "sunrise",
@@ -1839,7 +1878,8 @@
         }
       },
       "sound": null,
-      "ha": { "expose": true, "icon": "mdi:weather-sunset-up" }
+      "ha": { "expose": true, "icon": "mdi:weather-sunset-up" },
+      "facts": { "motion": "timelapse", "music": false, "sound": 0, "lights": ["wall", "lamp", "bars"] }
     },
     {
       "id": "check",
@@ -1862,7 +1902,8 @@
       "param": null,
       "govee": null,
       "sound": null,
-      "ha": { "expose": false, "icon": "mdi:check-circle" }
+      "ha": { "expose": false, "icon": "mdi:check-circle" },
+      "facts": { "motion": "still", "music": false, "sound": 0, "lights": ["wall"] }
     }
   ]
 }
