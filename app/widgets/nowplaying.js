@@ -710,12 +710,17 @@
     // The Visualizer button and the Lights follow switch, while something
     // plays or is paused.
     var showViz = sounding && canViz(v);
-    var showFollow = sounding && canFollow();
-    if (showViz || showFollow) {
+    // The switch only beside the button (a hard-off visualizer has neither,
+    // so OK on opening still goes to Full screen, never to the lights).
+    var showFollow = showViz && canFollow();
+    if (showViz) {
       var row = el('div', 'np-actions', foot);
       page.vizRow = row;
-      if (showViz) vizButton(row, full && vizWanted);
-      if (showFollow) followButton(row, !showViz);
+      vizButton(row, full && vizWanted);
+      // The expanded page puts the switch on its own line, so the bottom
+      // right keeps its room for the band's corner visits.
+      if (showFollow && !full) el('div', 'np-break', row);
+      if (showFollow) followButton(row);
     }
     // Full screen with the visualizer moving: a small card in the upper left.
     page.compact = full && sounding && vizWanted && safe(vizCompact)() === true;
@@ -847,14 +852,15 @@
 
   // A pill like the Visualizer's, with a small switch at its end. The word
   // stays put; the knob says on or off (green when on), so a longer Spanish
-  // word only makes the pill wider.
-  function followButton(row, first) {
+  // word only makes the pill wider. Never the first focus (OK there stays
+  // Full screen or the Visualizer). In the small card only the bulb and the
+  // switch show (the word is its aria-label), so the card keeps one row.
+  function followButton(row) {
     var on = followShown();
     var sending = !!followAsk && now() - followAsk.at < FOLLOW_WAIT_MS;
     var b = el('div', 'f np-viz-btn np-follow' + (on ? ' is-on' : '') + (sending ? ' is-sending' : ''), row);
     b.setAttribute('data-key', 'np:follow');
     b.setAttribute('data-np', 'follow');
-    if (first) b.setAttribute('data-autofocus', '');
     b.setAttribute('role', 'switch');
     b.setAttribute('aria-checked', on ? 'true' : 'false');
     var word = T('nowplaying.follow', 'Lights follow');
