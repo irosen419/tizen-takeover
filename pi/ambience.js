@@ -807,7 +807,15 @@ function createController(o) {
     });
   }
 
+  // One wall change at a time, in the order asked: an off waits in the moods
+  // controller's queue, so a mood pressed after it must not reach the wall first.
+  let wallChain = Promise.resolve();
   function sendMood(mood) {
+    const p = wallChain.then(() => sendOne(mood));
+    wallChain = p.then(() => {}, () => {});
+    return p;
+  }
+  function sendOne(mood) {
     // An off goes through the moods controller when there is one: a raw off
     // here would leave its mood or effect "on" there (Lights follow then
     // thinks the wall is in use).

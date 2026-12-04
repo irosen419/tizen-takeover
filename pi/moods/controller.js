@@ -1915,7 +1915,7 @@ function createController(opts) {
   function followWall() {
     const effects = followChoices();
     const ask = !!cfg.wledUrl && !catProblem && effects.length > 0 && !wallTaken() && !(st.probe && st.probe.mic === false);
-    return { ask, effects: ask ? effects : [], taken: wallTaken() };
+    return { ask, effects: ask ? effects : [], taken: followTaken() };
   }
   // The effect picked for Lights follow, only while the wall is still free (checked
   // in the queue, so a mood set a moment before wins). Same path as any wall effect:
@@ -1928,12 +1928,19 @@ function createController(opts) {
       // forgotten as Wall off would (its director and renderer stop), so the
       // effect's own Mood off later leaves the wall off again.
       if (offOutside()) {
+        const cur = st.current || st.fx;
         await stopActive();
+        if (cur && cur.look && lights && lights.settings().look === cur.look) {
+          try { lights.change({ look: '' }); log('moods: lamp and bars preset cleared'); } catch (e) { log('moods: lamp and bars preset could not be cleared'); }
+        }
         st.current = null;
         st.fx = null;
         st.snapshot = null;
         st.snapBase = null;
         st.base = 'off';
+        st.offAt = now();
+        save();
+        push();
         log('moods: the wall was switched off outside the hub; what it held is forgotten');
       }
       return doFx(id, { by: 'follow' });
