@@ -111,11 +111,12 @@ check(count(dashFx, 'data: {"id":"off"}') === 1 && count(dashFx, 'data: {"wall":
 check(dashFx.indexOf('heading: "Reacts to sound"') < dashFx.indexOf('heading: "Calm"') && dashFx.indexOf('heading: "Calm"') < dashFx.indexOf('heading: "Saved on the board"'), 'effects dashboard: sound, calm, saved on the board');
 check(dashFx.indexOf('data: {"fx":"gravimeter"}') > dashFx.indexOf('heading: "Reacts to sound"') && dashFx.indexOf('data: {"fx":"gravimeter"}') < dashFx.indexOf('heading: "Calm"'), 'effects dashboard: a sound effect under its heading');
 check(dashFx.indexOf('data: {"fx":"candle"}') > dashFx.indexOf('heading: "Calm"') && dashFx.indexOf('data: {"fx":"lake-1"}') > dashFx.indexOf('heading: "Saved on the board"'), 'effects dashboard: calm and saved ones under theirs');
-check(count(dashFx, '- type: button') === 16 + 4 + 4 + 5 + 2 + 10, 'effects dashboard: 41 buttons (10 for Follow music)');
+check(count(dashFx, '- type: button') === 16 + 4 + 4 + 5 + 2 + 11, 'effects dashboard: 42 buttons (11 for Follow music)');
 check((dashFx.match(/perform_action: \S+/g) || []).every((a) => a === 'perform_action: rest_command.hub_command'), 'effects dashboard: only rest_command.hub_command');
 check(dashFx.indexOf('!secret') < 0 && dashFx.indexOf('HUB_BASE') < 0 && /title: "Wall effects"/.test(dashFx) && /path: wall-effects/.test(dashFx), 'effects dashboard: no secret, its own title and path');
 check(/\('fx-' ~ value_json\.fx/.test(pkg), 'package: the sensor says fx-<id> while a wall effect plays');
-check(count(dashFx, 'type: follow') === 10, 'effects dashboard: Follow music on, off and one per sound effect');
+check(count(dashFx, 'type: follow') === 11, 'effects dashboard: Follow music on, off, Crescendo and one per sound effect');
+check(dashFx.indexOf('data: {"on":true,"fx":"crescendo"}') > 0 && dashFx.indexOf('data: {"on":true,"fx":"crescendo"}') < dashFx.indexOf('data: {"on":true,"fx":"ripple-peak"}'), 'effects dashboard: Lights follow + Crescendo first');
 check(dashFx.indexOf('data: {"on":true,"fx":"juggles"}') > dashFx.indexOf('heading: "Lights follow (same switch as the TV)"') && dashFx.indexOf('data: {"on":false}') > 0, 'effects dashboard: follow buttons under their heading');
 check(count(dashFx, 'data: {"on":true,"fx":"candle"}') === 0, 'effects dashboard: no follow button for a calm effect');
 {

@@ -68,6 +68,7 @@ const haLib = require('./ha');
 const looksLib = require('./looks');
 const cloudLib = require('./govee-cloud');
 const wledsync = require('./wledsync');
+const crescendo = require('./crescendo');
 const dns = require('dns');
 
 const ENV_FILE = path.join(__dirname, '..', '.env');
@@ -149,6 +150,7 @@ function createWavSkip() {
  *   o.capture  { start(onData), stop() }  raw s16 PCM chunks
  *   o.delayMs                    0-1000
  *   o.wall  { send(buffer) }     the plant wall's audio sync (leave out: not set up)
+ *   o.meter { send(buffer) }     the plant wall's realtime frames, for Crescendo (leave out: not set up)
  */
 const OFF_EVENTS = ['quiet', 'gave-way', 'no-lights'];
 
@@ -204,7 +206,16 @@ function createEngine(o) {
   }) : null;
   let shutDown = false;                  // shutdown() ran: nothing more goes to the wall
   const wallOn = () => !!(wall && settings.wall && !shutDown);
-  const listening = () => session.isOn() || wallOn();
+  // Crescendo (crescendo.js): Lights follow's bar across the wall, drawn here
+  // while settings.meter is on and the hub sent the wall's map.
+  const meterOut = o.meter && typeof o.meter.send === 'function' ? o.meter : null;
+  const meter = meterOut ? crescendo.createMeter({ rate: look.RATE, block: look.BLOCK }) : null;
+  let meterMap = null;
+  let meterLive = false;                 // frames are going to the wall now
+  let meterSent = 0;
+  let meterSaid = false;                 // "asked for but cannot draw" said once
+  const meterOn = () => !!(meter && settings.meter && meterMap && !shutDown);
+  const listening = () => session.isOn() || wallOn() || meterOn();
 
   // An off the engine decided itself (quiet, gave way) that the hub has not
   // confirmed yet: until it has, an "on" in the settings is stale.
@@ -226,6 +237,7 @@ function createEngine(o) {
       look: looking ? looking.def.id : '',
       snapshots: snapshotNames,
       wall: wallState(),
+      meter: meterState(),
       events: events.slice()
     };
   }
@@ -236,12 +248,34 @@ function createEngine(o) {
     return { state: st, sent: wall ? wall.sent() : 0 };
   }
 
-  // Listen while music lights or wall sync need the sound; else stop.
-  function syncWall(prevWall) {
+  // off | nowhere (on, but no WLED_URL) | nomap (the hub sent no wall map) | deaf | waiting | drawing
+  function meterState() {
+    const st = !settings.meter ? 'off' : !meter ? 'nowhere' : !meterMap ? 'nomap' : captureState === 'down' ? 'deaf' : meterLive ? 'drawing' : 'waiting';
+    return { state: st, sent: meterSent };
+  }
+
+  // No more frames: the board falls back after its 1 s timeout (no leave
+  // packet, which would cut into a Pi-drawn mood that took the wall over).
+  function meterStop() {
+    meterLive = false;
+  }
+
+  // Listen while music lights, wall sync or Crescendo need the sound; else stop.
+  function syncWall(prevWall, prevMeter) {
     if (settings.wall !== prevWall && wall) log('music lights: wall sync ' + (settings.wall ? 'on' : 'off'));
     else if (settings.wall !== prevWall && settings.wall) log('music lights: wall sync on, but the plant wall is not set up (WLED_URL)');
     if (wall && prevWall && !settings.wall) wall.hush();
-    if (wallOn()) startCapture();
+    const nowMeter = meterOn();
+    if (nowMeter !== prevMeter) {
+      log('music lights: Crescendo ' + (nowMeter ? 'on' : 'off'));
+      if (!nowMeter) meterStop();
+      if (nowMeter && meter) meter.reset();
+    } else if (settings.meter && !nowMeter && !shutDown && !meterSaid) {
+      meterSaid = true;
+      log(meter ? 'music lights: Crescendo asked for, but the hub sent no wall map' : 'music lights: Crescendo asked for, but the plant wall is not set up (WLED_URL)');
+    }
+    if (!settings.meter) meterSaid = false;
+    if (wallOn() || nowMeter) startCapture();
     else if (!session.isOn()) stopCapture();
   }
 
@@ -250,7 +284,11 @@ function createEngine(o) {
   function applyHub(reply, sentEvents) {
     if (!reply || !reply.settings) return;
     const prevWall = settings.wall;
-    try { applySettings(reply, sentEvents); } finally { syncWall(prevWall); }
+    const prevMeter = meterOn();
+    try {
+      applySettings(reply, sentEvents);
+      meterMap = settings.meter ? crescendo.cleanMap(reply.meter) : null;
+    } finally { syncWall(prevWall, prevMeter); }
   }
 
   function applySettings(reply, sentEvents) {
@@ -351,6 +389,7 @@ function createEngine(o) {
         if (captureState !== 'down') log('music lights: listening stopped; trying again every 30 s');
         captureState = 'down';
         if (wall) wall.hush();
+        meterLive = false;               // the board falls back by itself
         return;
       }
       if (captureState === 'down') log('music lights: listening again');
@@ -387,7 +426,20 @@ function createEngine(o) {
     const sound = lk.features().sound;
     if (sound) soundInFrame = true;
     if (wallOn()) wall.block(samples, sound);
+    if (meterOn()) meterBlock(samples);
     if (due) frame();
+  }
+
+  // Crescendo: a frame every 30 ms while there is sound (and 2 s after);
+  // then nothing, and the board falls back to what is under it.
+  function meterBlock(samples) {
+    if (!meter.block(samples)) return;
+    if (!meter.active()) { meterLive = false; return; }
+    const buf = meter.frame(meterMap);
+    meterLive = true;
+    meterSent++;
+    if (o.delayMs > 0) setTimeout(() => { if (meterOn()) meterOut.send(buf); }, o.delayMs);
+    else meterOut.send(buf);
   }
 
   // No sound arriving (capture down or starting): keep time moving.
@@ -439,7 +491,7 @@ function createEngine(o) {
   // Stop sending and put these lights back (after the start's snapshots, if
   // they are still coming). withLook: when a preset is on, paint it instead.
   function finish(putBack, withLook) {
-    if (!wallOn()) stopCapture();
+    if (!wallOn() && !meterOn()) stopCapture();
     restoringNow = true;
     restoring = snapping.then(() => {
       if (withLook && lookDef && settings.look === lookDef.id && !session.isOn()) {
@@ -710,6 +762,7 @@ function createEngine(o) {
     gen++;
     shutDown = true;
     if (wall) wall.hush();
+    meterStop();
     if (!session.isOn()) { stopCapture(); return restoring; }
     session.drop();
     const done = finish(restoreKeys);
@@ -736,7 +789,9 @@ function createEngine(o) {
     captureFailed: () => { capturing = false; captureState = 'down'; },
     wantsCapture: () => listening() && !capturing,
     restartCapture: () => { if (listening()) startCapture(); },
-    wallState: wallState
+    wallState: wallState,
+    meterState: meterState,
+    meterLevel: () => (meter ? meter.level() : null)
   };
 }
 
@@ -793,11 +848,14 @@ function pwCapture(log) {
  * sends to a home network address or WLED's multicast group. Never logs the
  * address. Returns { send, close, problem }.
  */
-function wallSocket(env, log) {
-  const target = wledsync.targetFromEnv(env);
-  const p = wledsync.portFromEnv(env);
+function wallSocket(env, log, frames) {
+  // frames: Crescendo's realtime frames (WLED's port 21324), always to the
+  // board itself (WLED_SYNC_TO is only for audio sync).
+  const target = wledsync.targetFromEnv(frames ? Object.assign({}, env, { WLED_SYNC_TO: '' }) : env);
+  const p = frames ? { port: crescendo.PORT } : wledsync.portFromEnv(env);
   if (target.problem || p.problem) return { problem: target.problem || p.problem };
   const port = p.port;
+  const what = frames ? 'Crescendo' : 'wall sync';
   const sock = dgram.createSocket('udp4');
   sock.on('error', () => { /* the board is away; nothing to do */ });
   let ip = '';
@@ -808,11 +866,11 @@ function wallSocket(env, log) {
     dns.lookup(target.host, { family: 4 }, (err, addr) => {
       if (err || !wledsync.isLanAddress(addr)) {
         ip = '';
-        tell(err ? 'music lights: wall sync cannot find the plant wall (WLED_URL)' : 'music lights: wall sync refused, WLED_URL is not a home network address');
+        tell(err ? 'music lights: ' + what + ' cannot find the plant wall (WLED_URL)' : 'music lights: ' + what + ' refused, WLED_URL is not a home network address');
         return;
       }
       ip = addr;
-      tell('music lights: wall sync knows where the plant wall is');
+      tell('music lights: ' + what + ' knows where the plant wall is');
     });
   };
   sock.bind(0, () => {
@@ -843,6 +901,8 @@ function check(env) {
   const wp = wledsync.portFromEnv(env);
   const wprob = wt.problem || wp.problem;
   lines.push('Wall sync: ' + (wprob ? 'not set up (' + wprob + ')' : (wt.multicast ? 'sends to WLED\'s multicast group' : 'sends to the plant wall in WLED_URL') + ', port ' + wp.port));
+  const mt = wledsync.targetFromEnv(Object.assign({}, env, { WLED_SYNC_TO: '' }));
+  lines.push('Crescendo (Lights follow\'s wall bar): ' + (mt.problem ? 'not set up (' + mt.problem + ')' : 'draws on the plant wall in WLED_URL, port ' + crescendo.PORT));
   lines.push('Govee snapshots: ' + (String(env.GOVEE_API_KEY || '').trim() ? 'GOVEE_API_KEY set' : 'no GOVEE_API_KEY (presets that fire Govee app snapshots will not work)'));
   return lines;
 }
@@ -859,8 +919,10 @@ function main(argv) {
   const capture = pwCapture(log);
   const cloud = cloudLib.createCloud({ key: env.GOVEE_API_KEY, log: log });
   const wallSock = wallSocket(env, log);
+  const meterSock = wallSocket(env, log, true);
   const engine = createEngine({
     wall: wallSock.problem ? null : wallSock,
+    meter: meterSock.problem ? null : meterSock,
     addresses: addresses,
     send: (k, buf) => sock.send(buf, govee.PORT, addresses[k]),
     ha: ha, log: log, capture: capture, delayMs: delayFromEnv(env), cloud: cloud
@@ -908,7 +970,7 @@ function main(argv) {
     stopping = true;
     timers.forEach(clearInterval);
     const t = setTimeout(() => process.exit(code), 5000);
-    engine.shutdown().catch(() => {}).then(() => { clearTimeout(t); sock.close(); if (wallSock.close) wallSock.close(); log('music lights: engine stopped'); process.exit(code); });
+    engine.shutdown().catch(() => {}).then(() => { clearTimeout(t); sock.close(); if (wallSock.close) wallSock.close(); if (meterSock.close) meterSock.close(); log('music lights: engine stopped'); process.exit(code); });
   };
   process.on('SIGTERM', () => stop(0));
   process.on('SIGINT', () => stop(0));

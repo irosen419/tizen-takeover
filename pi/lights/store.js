@@ -58,6 +58,8 @@ function createStore(opt) {
   const allLooks = () => looksLib.BUILT_IN.concat(saved);
   // o.extraLooks: () => [look, ...] found by id but never listed (Moods' own lamp and bars looks).
   const extraLooks = typeof o.extraLooks === 'function' ? o.extraLooks : () => [];
+  // o.meterMap: () => Crescendo's wall map (crescendo.mapFromWall) or null (Moods builds it).
+  const meterMap = typeof o.meterMap === 'function' ? o.meterMap : () => null;
   const lookById = (id) => allLooks().find((l) => l.id === id) || (extraLooks() || []).find((l) => l && l.id === id) || null;
 
   function saveLooks() {
@@ -173,6 +175,22 @@ function createStore(opt) {
     log('music lights: wall sync on for Lights follow');
     return true;
   }
+  // Lights follow put Crescendo on the wall (crescendo.js): the engine draws it.
+  // Returns true when it switched it on.
+  function followMeterOn() {
+    if (s.meter) return false;
+    setAll({ meter: true });
+    log('music lights: Crescendo on for Lights follow');
+    return true;
+  }
+  // Crescendo left the wall (follow off, Mood off, a mood or another effect over it).
+  function followMeterOff() {
+    if (!s.meter) return false;
+    setAll({ meter: false });
+    log('music lights: Crescendo off');
+    return true;
+  }
+
   // Follow's wall effect ended: wall sync off again, only if follow turned it on.
   // Returns true when it switched it off.
   function followWallOff() {
@@ -225,7 +243,8 @@ function createStore(opt) {
       ha: b.ha === true,
       look: typeof b.look === 'string' && settingsLib.LOOK_ID.test(b.look) ? b.look : '',
       snapshots: cleanSnapshots(b.snapshots),
-      wall: cleanWall(b.wall)
+      wall: cleanWall(b.wall),
+      meter: cleanMeter(b.meter)
     };
     engineAt = now();
     if (engine.state === 'off' && waiters.length) {
@@ -253,12 +272,22 @@ function createStore(opt) {
       }
     });
     const bpm = songBpm();
-    return { ok: true, settings: s, look: s.look ? lookById(s.look) : null, song: { bpm: Number.isFinite(bpm) && bpm > 0 ? Math.round(bpm) : 0 } };
+    const reply = { ok: true, settings: s, look: s.look ? lookById(s.look) : null, song: { bpm: Number.isFinite(bpm) && bpm > 0 ? Math.round(bpm) : 0 } };
+    // Crescendo's map of the wall (where each bulb sits, the board's brightness, the power budget).
+    if (s.meter) { let m = null; try { m = meterMap(); } catch (e) { m = null; } reply.meter = m || null; }
+    return reply;
   }
 
   // Wall sync as the engine sees it: a state word and a packet count.
   function cleanWall(w) {
     const states = ['off', 'nowhere', 'deaf', 'waiting', 'sending'];
+    if (!w || typeof w !== 'object') return { state: 'off', sent: 0 };
+    return { state: states.indexOf(w.state) >= 0 ? w.state : 'off', sent: Number.isInteger(w.sent) && w.sent >= 0 ? w.sent : 0 };
+  }
+
+  // Crescendo as the engine sees it: a state word and a frame count.
+  function cleanMeter(w) {
+    const states = ['off', 'nowhere', 'nomap', 'deaf', 'waiting', 'drawing'];
     if (!w || typeof w !== 'object') return { state: 'off', sent: 0 };
     return { state: states.indexOf(w.state) >= 0 ? w.state : 'off', sent: Number.isInteger(w.sent) && w.sent >= 0 ? w.sent : 0 };
   }
@@ -325,7 +354,7 @@ function createStore(opt) {
     return status();
   }
 
-  return { change: change, followStart: followStart, followSwitch: followSwitch, followWallOn: followWallOn, followWallOff: followWallOff, speakerGone: speakerGone, giveWay: giveWay, engineReport: engineReport, status: status, roomView: roomView, settings: () => s, screenData: screenData, saveLook: saveLook, forgetLook: forgetLook, lookById: lookById };
+  return { change: change, followStart: followStart, followSwitch: followSwitch, followWallOn: followWallOn, followWallOff: followWallOff, followMeterOn: followMeterOn, followMeterOff: followMeterOff, speakerGone: speakerGone, giveWay: giveWay, engineReport: engineReport, status: status, roomView: roomView, settings: () => s, screenData: screenData, saveLook: saveLook, forgetLook: forgetLook, lookById: lookById };
 }
 
 module.exports = { FILE: FILE, ENGINE_STALE_MS: ENGINE_STALE_MS, createStore: createStore };

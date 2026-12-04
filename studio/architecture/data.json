@@ -3281,7 +3281,8 @@
       "The hub server keeps the settings (data/lights.json) and the engine asks for them once a second over 127.0.0.1, reporting what it does in the same call. The song's tempo from vibe.js comes back in the answer.",
       "Quiet between songs: a calm glow. 15 quiet minutes (a setting, can be never): Off, lights put back through Home Assistant. Any other way of setting the lights wins: a hub scene, or a change Home Assistant sees (Govee app, voice), and music lights give way without putting old state back over it.",
       "pi/lights/govee.js is the shared light geometry and frame format for every future look; pi/lights/palettes.json the shared palettes. Replaces the demo script and draft PR 207.",
-      "Wall sync (pi/lights/wledsync.js, ./hub lights wall on|off, off by default): while on, the engine also listens with the lamp and bars off and sends the plant wall WLED audio sync packets (UDP 11988, 50 a second, only while there is sound), so the wall's own sound moods follow the Pi's music instead of the board's mic. The board must be set to receive audio sync."
+      "Wall sync (pi/lights/wledsync.js, ./hub lights wall on|off, off by default): while on, the engine also listens with the lamp and bars off and sends the plant wall WLED audio sync packets (UDP 11988, 50 a second, only while there is sound), so the wall's own sound moods follow the Pi's music instead of the board's mic. The board must be set to receive audio sync.",
+      "Crescendo (pi/lights/crescendo.js, Lights follow's first wall choice, settings.meter): the engine draws one bar left to right across the whole plant wall from the Pi's own music, its length how loud plus how busy (calm vs chaotic) the song is, as WLED realtime frames (DRGB, UDP 21324, about 33 a second, only while there is sound, inside the wall's power budget). Moods sets the wall dark underneath and hands the engine the wall's map (where each bulb sits, brightness, power budget) in the once-a-second answer."
      ],
      "files": [
       "pi/lights/engine.js",
@@ -3294,8 +3295,10 @@
       "pi/lights/store.js",
       "pi/lights/music-lights.service",
       "pi/lights/wledsync.js",
+      "pi/lights/crescendo.js",
       "pi/lights-test.js",
-      "pi/wledsync-test.js"
+      "pi/wledsync-test.js",
+      "pi/crescendo-test.js"
      ],
      "talksTo": [
       {
@@ -3315,7 +3318,7 @@
       },
       {
        "to": "ext.smart-home.plant-wall",
-       "label": "sound for its sound moods (WLED audio sync, UDP; Wall sync)",
+       "label": "sound for its sound moods (WLED audio sync, UDP; Wall sync), and Crescendo's bar (WLED realtime frames, UDP)",
        "dir": "out"
       }
      ],

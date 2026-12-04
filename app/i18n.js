@@ -197,7 +197,7 @@
     'nowplaying.pickTitle': '¿Iluminamos también la pared de plantas?',
     'nowplaying.pickStarting': 'Empezando…',
     'nowplaying.pickSkip': 'Ahora no',
-    'nowplaying.pickNote': 'Ahora no deja la pared como está. Cada efecto escucha con el micrófono de la pared.',
+    'nowplaying.pickNote': 'Ahora no deja la pared como está. Cada efecto sigue la música que suena en el Pi.',
     'nowplaying.pickDone': 'La pared sigue la música: {name}',
     'nowplaying.pickTaken': 'Ya hay algo en la pared, así que se queda como está',
     'nowplaying.pickFailed': 'La pared no respondió. Inténtalo de nuevo, o Ahora no.',
