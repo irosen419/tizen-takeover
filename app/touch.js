@@ -38,7 +38,7 @@
   var NAMES = {
     today: ['today.title', 'Clock'], calendar: ['calendar.title', 'Calendar'], weather: ['weather.title', 'Weather'],
     todo: ['todo.title', 'To-do'], nowplaying: ['nowplaying.title', 'Now Playing'], entertainment: ['entertainment.title', 'Entertainment'],
-    ambience: ['ambience.title', 'Ambience'], wotd: ['wotd.title', 'Word of the day'], mirror: ['planned.mirror.title', 'Mirror'],
+    ambience: ['ambience.title', 'Vibes'], wotd: ['wotd.title', 'Word of the day'], mirror: ['planned.mirror.title', 'Mirror'],
     awws: ['awws.titles.awws', 'A World Worth Saving'], 'awws-visits': ['awws.titles.visits', 'Next visit'],
     'awws-agenda': ['awws.titles.agenda', 'This week'], 'awws-todo': ['awws.titles.todo', 'To-do board'],
     'awws-reach': ['awws.titles.reach', 'Reach'], 'awws-money': ['awws.titles.money', 'Earned vs spent'],

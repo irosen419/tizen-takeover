@@ -157,6 +157,31 @@ async function main() {
     link.close();
   });
 
+  await check('pause(): sends the pause command only when signed in and playing or buffering', async () => {
+    const WS = makeFake();
+    const link = soloistws.createLink({ WebSocket: WS });
+    assert.strictEqual(link.pause(), false, 'not connected');
+    link.start();
+    await until(() => link.state().connected, 'connect');
+    const ws = WS.last;
+    const pauses = () => ws.sent.filter((m) => m.command === 'pause').length;
+    ws.say({ type: 'playback_changed', status: 'playing' });
+    assert.strictEqual(link.pause(), false, 'not signed in');
+    ws.say({ type: 'auth_state', logged_in: true, is_active: true });
+    ws.say({ type: 'playback_changed', status: 'paused' });
+    assert.strictEqual(link.pause(), false, 'already paused');
+    ws.say({ type: 'playback_changed', status: 'buffering' });
+    assert.strictEqual(link.pause(), true);
+    ws.say({ type: 'playback_changed', status: 'playing' });
+    assert.strictEqual(link.pause(), true);
+    assert.strictEqual(pauses(), 2);
+    assert.deepStrictEqual(ws.sent.filter((m) => m.command === 'pause')[0], { type: 'command', command: 'pause' });
+    ws.say({ type: 'device_changed', is_active: false });
+    assert.strictEqual(link.pause(), false, 'another speaker plays (Echo, phone, browser)');
+    assert.strictEqual(pauses(), 2);
+    link.close();
+  });
+
   await check('Soloist not there: tries again, slower each time, says so once', async () => {
     const WS = makeFake({ refuse: true });
     const logs = [];
@@ -258,6 +283,17 @@ async function main() {
       await until(lightsOn, 'music lights on');
     });
 
+    await check('hub: follow ignores another speaker; a hand-over to Home Hub mid-song is a start', async () => {
+      await api('POST', '/api/lights', { on: false });
+      ws.say({ type: 'playback_changed', status: 'paused' });
+      ws.say({ type: 'device_changed', is_active: false });
+      ws.say({ type: 'playback_changed', status: 'playing' });
+      await sleep(30);
+      assert.strictEqual(await lightsOn(), false, 'an Echo playing leaves the lights alone');
+      ws.say({ type: 'playback_state', status: 'playing', item: entity(first.id, first.title, first.artist), is_active: true });
+      await until(lightsOn, 'music lights on after the hand-over');
+    });
+
     await check('hub: follow off leaves the lights alone', async () => {
       await api('POST', '/api/lights', { on: false });
       await api('POST', '/api/lights', { follow: false });
@@ -265,6 +301,120 @@ async function main() {
       ws.say({ type: 'playback_changed', status: 'playing' });
       await sleep(30);
       assert.strictEqual(await lightsOn(), false);
+    });
+
+    const pauses = () => ws.sent.filter((m) => m.type === 'command' && m.command === 'pause').length;
+
+    await check('hub: a "gone" as the first word after a hub start pauses Spotify but leaves music lights alone', async () => {
+      await api('POST', '/api/lights', { on: true });
+      ws.say({ type: 'playback_changed', status: 'playing' });
+      await sleep(20);
+      const before = pauses();
+      const r = await api('POST', '/api/speaker', { state: 'gone' });
+      assert.deepStrictEqual(r.json, { ok: true, speaker: 'gone', paused: true, lightsOff: false });
+      assert.strictEqual(pauses(), before + 1);
+      assert.strictEqual(await lightsOn(), true);
+      await api('POST', '/api/speaker', { state: 'ok' });
+    });
+
+    await check('hub: the speaker going away pauses Spotify and switches music lights off', async () => {
+      await api('POST', '/api/lights', { on: true });
+      ws.say({ type: 'playback_changed', status: 'playing' });
+      await sleep(20);
+      const before = pauses();
+      const r = await api('POST', '/api/speaker', { state: 'gone' });
+      assert.strictEqual(r.status, 200);
+      assert.deepStrictEqual(r.json, { ok: true, speaker: 'gone', paused: true, lightsOff: true });
+      assert.strictEqual(pauses(), before + 1);
+      assert.strictEqual(await lightsOn(), false);
+      assert.strictEqual((await api('GET', '/api/lights')).json.settings.offReason, 'speaker');
+      assert.strictEqual((await api('GET', '/api/status')).json.speaker, 'gone');
+      assert.ok(logs.some((s) => s.endsWith('speaker: disconnected, Spotify paused, music lights off')));
+    });
+
+    await check('hub: "gone" again (the 30 s repeat) does nothing more', async () => {
+      ws.say({ type: 'playback_changed', status: 'paused' });
+      const before = pauses();
+      const r = await api('POST', '/api/speaker', { state: 'gone' });
+      assert.deepStrictEqual(r.json, { ok: true, speaker: 'gone' });
+      assert.strictEqual(pauses(), before);
+    });
+
+    await check('hub: Spotify started while the speaker is away is paused again, lights stay off', async () => {
+      await api('POST', '/api/lights', { follow: true });
+      const before = pauses();
+      ws.say({ type: 'playback_changed', status: 'playing' });
+      await until(() => pauses() === before + 1, 'a second pause');
+      await sleep(20);
+      assert.strictEqual(await lightsOn(), false);
+      assert.ok(logs.some((s) => s.endsWith('speaker: Spotify started while the speaker is off, paused')));
+    });
+
+    await check('hub: speaker back resumes nothing; a later start plays and follows as before', async () => {
+      ws.say({ type: 'playback_changed', status: 'paused' });
+      const before = pauses();
+      const r = await api('POST', '/api/speaker', { state: 'ok' });
+      assert.deepStrictEqual(r.json, { ok: true, speaker: 'ok' });
+      assert.strictEqual(pauses(), before);
+      assert.strictEqual(await lightsOn(), false);
+      assert.strictEqual((await api('GET', '/api/status')).json.speaker, 'ok');
+      assert.ok(logs.some((s) => s.endsWith('speaker: connected again (nothing resumes)')));
+      ws.say({ type: 'playback_changed', status: 'playing' });
+      await until(lightsOn, 'music lights on (follow)');
+      assert.strictEqual(pauses(), before);
+      await api('POST', '/api/lights', { on: false });
+      await api('POST', '/api/lights', { follow: false });
+    });
+
+    await check('hub: another speaker playing while the Pi speaker is away is never paused', async () => {
+      await api('POST', '/api/speaker', { state: 'gone' });
+      ws.say({ type: 'device_changed', is_active: false });
+      const before = pauses();
+      ws.say({ type: 'playback_changed', status: 'playing' });
+      await sleep(30);
+      assert.strictEqual(pauses(), before);
+      ws.say({ type: 'playback_changed', status: 'paused' });
+      await api('POST', '/api/speaker', { state: 'ok' });
+      const r = await api('POST', '/api/speaker', { state: 'gone' });
+      assert.strictEqual(r.json.paused, false);
+      assert.strictEqual(pauses(), before);
+      ws.say({ type: 'device_changed', is_active: true });
+      await api('POST', '/api/speaker', { state: 'ok' });
+    });
+
+    await check('hub: a hand-over to Home Hub while the speaker is away is paused', async () => {
+      await api('POST', '/api/speaker', { state: 'gone' });
+      ws.say({ type: 'device_changed', is_active: false });
+      ws.say({ type: 'playback_changed', status: 'playing' });
+      await sleep(20);
+      const before = pauses();
+      ws.say({ type: 'playback_state', status: 'playing', is_active: true });
+      await until(() => pauses() > before, 'a pause after the hand-over');
+      const mid = pauses();
+      ws.say({ type: 'playback_changed', status: 'paused' });
+      ws.say({ type: 'device_changed', is_active: false });
+      ws.say({ type: 'playback_changed', status: 'playing' });
+      await sleep(20);
+      ws.say({ type: 'auth_state', logged_in: true, is_active: true });
+      await until(() => pauses() > mid, 'a pause after auth_state says Home Hub');
+      ws.say({ type: 'playback_changed', status: 'paused' });
+      await api('POST', '/api/speaker', { state: 'ok' });
+    });
+
+    await check('hub: speaker gone with nothing playing and lights off: only a log line', async () => {
+      ws.say({ type: 'playback_changed', status: 'paused' });
+      const before = pauses();
+      const r = await api('POST', '/api/speaker', { state: 'gone' });
+      assert.deepStrictEqual(r.json, { ok: true, speaker: 'gone', paused: false, lightsOff: false });
+      assert.strictEqual(pauses(), before);
+      assert.ok(logs[logs.length - 1].endsWith(' speaker: disconnected'));
+      await api('POST', '/api/speaker', { state: 'ok' });
+    });
+
+    await check('hub: a bad speaker report is refused', async () => {
+      assert.strictEqual((await api('POST', '/api/speaker', { state: 'maybe' })).status, 400);
+      assert.strictEqual((await api('POST', '/api/speaker', {})).status, 400);
+      assert.strictEqual((await api('GET', '/api/speaker')).status, 405);
     });
 
     await check('hub: songs and the queue never reach the log', () => {

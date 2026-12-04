@@ -461,6 +461,106 @@ async function main() {
     assert.strictEqual(r.later[0].ms, 5000);
   });
 
+  await check('speakerReporter: tells the hub on a change, repeats every 30 s, wpctl "none" twice in a row, retries a failed send', async () => {
+    let t = 1000;
+    let sp = 'ok';
+    let fail = false;
+    const sent = [];
+    const logs = [];
+    const r = SP.speakerReporter({
+      now: () => t,
+      speaker: () => Promise.resolve(sp),
+      send: (st) => { sent.push(st); return fail ? Promise.reject(new Error('hub down')) : Promise.resolve(); },
+      log: (l) => logs.push(l)
+    });
+    await r.check();
+    assert.deepStrictEqual(sent, ['ok'], 'the first answer is sent');
+    await r.check();
+    assert.deepStrictEqual(sent, ['ok'], 'no change: nothing sent');
+    sp = 'none';
+    t += 5000;
+    await r.check();
+    assert.deepStrictEqual(sent, ['ok'], 'one "none" (a slow wpctl) is not enough');
+    sp = 'ok';
+    t += 5000;
+    await r.check();
+    assert.deepStrictEqual(sent, ['ok']);
+    sp = 'none';
+    t += 5000;
+    await r.check();
+    assert.deepStrictEqual(sent, ['ok'], 'the count starts over after an "ok"');
+    t += 5000;
+    await r.check();
+    assert.deepStrictEqual(sent, ['ok', 'gone']);
+    t += 5000;
+    await r.check();
+    assert.strictEqual(sent.length, 2, '"gone" is not sent every check');
+    t += 30000;
+    await r.check();
+    assert.deepStrictEqual(sent.slice(2), ['gone'], '"gone" again after 30 s');
+    sp = 'unknown';
+    t += 60000;
+    await r.check();
+    assert.strictEqual(sent.length, 3, 'no wpctl: says nothing');
+    sp = 'ok';
+    t += 30000;
+    await r.check();
+    assert.deepStrictEqual(sent.slice(3), ['ok']);
+    t += 30000;
+    await r.check();
+    assert.deepStrictEqual(sent.slice(3), ['ok', 'ok'], '"ok" is repeated too, for a restarted hub');
+    sent.splice(3);
+    sp = 'none';
+    await r.check();
+    t += 5000;
+    await r.check();
+    assert.deepStrictEqual(sent.slice(3), ['gone']);
+    sent.splice(3);
+    sp = 'ok';
+    fail = true;
+    await r.check();
+    assert.deepStrictEqual(sent.slice(3), ['ok']);
+    assert.strictEqual(r.told(), '', 'a failed send is forgotten');
+    fail = false;
+    t += 5000;
+    await r.check();
+    assert.deepStrictEqual(sent.slice(4), ['ok'], 'tried again');
+    const off = 'mood sounds: told the hub the speaker is off';
+    const back = 'mood sounds: told the hub the speaker is back';
+    assert.deepStrictEqual(logs, [off, back, off, back], 'only changes are logged');
+  });
+
+  await check('speakerReporter: the Bluetooth line says gone at once; PipeWire\'s late "still there" is not believed for 20 s', async () => {
+    let t = 1000;
+    const sent = [];
+    const r = SP.speakerReporter({ now: () => t, speaker: () => Promise.resolve('ok'), send: (st) => { sent.push(st); return Promise.resolve(); } });
+    await r.check();
+    await r.gone();
+    assert.deepStrictEqual(sent, ['ok', 'gone']);
+    t += 10000;
+    await r.check();
+    assert.deepStrictEqual(sent, ['ok', 'gone'], 'the speaker is still the default output for a while: not "back"');
+    t += 11000;
+    await r.check();
+    assert.deepStrictEqual(sent, ['ok', 'gone', 'ok'], 'back once the hold is over and the speaker is really there');
+  });
+
+  await check('speakerReporter: a Bluetooth "gone" during a slow check is not undone by that check', async () => {
+    let t = 1000;
+    const sent = [];
+    let answer = null;
+    const r = SP.speakerReporter({
+      now: () => t,
+      speaker: () => new Promise((res) => { answer = res; }),
+      send: (st) => { sent.push(st); return Promise.resolve(); }
+    });
+    const c = r.check();
+    await r.gone();
+    answer('ok');
+    await c;
+    assert.deepStrictEqual(sent, ['gone']);
+  });
+
   console.log(passed + ' passed, ' + failed + ' failed');
   process.exit(failed ? 1 : 0);
 }

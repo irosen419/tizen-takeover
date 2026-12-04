@@ -8,7 +8,7 @@
  *   beat      'low' | 'medium' | 'high'   how much the rhythm shows
  *   quietMin  minutes of quiet before it turns itself off and puts the lights
  *             back (1-240), or 0 for never. Default 15.
- *   offReason why it is off: '' | 'you' | 'quiet' | 'gave-way'
+ *   offReason why it is off: '' | 'you' | 'quiet' | 'gave-way' | 'look' | 'speaker'
  *   gaveWay   which lights were set another way ('lamp', 'bars', 'hub')
  *   look      the paired preset on now (looks.js id), or ''. Music lights on
  *             pause it; when they stop, the look is painted again.
@@ -41,7 +41,7 @@ const PRESETS = {
 };
 const DEFAULT_QUIET_MIN = 15;
 const MAX_QUIET_MIN = 240;
-const OFF_REASONS = ['', 'you', 'quiet', 'gave-way', 'look'];
+const OFF_REASONS = ['', 'you', 'quiet', 'gave-way', 'look', 'speaker'];
 const LOOK_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 
 const PALETTE_FILE = path.join(__dirname, 'palettes.json');

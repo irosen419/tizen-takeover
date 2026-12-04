@@ -120,18 +120,22 @@ function createLink(opt) {
       case 'auth_state': {
         const was = st.loggedIn;
         st.loggedIn = m.logged_in === true;
+        const wasActive = st.active;
         st.active = m.is_active === true;
         if (st.loggedIn && !was) ask();
         if (!st.loggedIn) { setStatus(''); setSong(null); st.upcoming = []; }
         if (st.loggedIn !== was) emit('login');
+        // Home Hub taking over a song already playing is a start here too.
+        else if (st.loggedIn && st.active !== wasActive) emit('status');
         return;
       }
       case 'playback_state': {
+        const wasActive = st.active;
         if (typeof m.is_active === 'boolean') st.active = m.is_active;
         const song = setSong(m.item);
         const status = setStatus(m.status);
         if (song) { emit('song'); askQueue(); }
-        if (status) emit('status');
+        if (status || st.active !== wasActive) emit('status');
         return;
       }
       case 'track_changed':
@@ -218,6 +222,16 @@ function createLink(opt) {
       if (st.status !== 'playing' && st.status !== 'paused' && st.status !== 'buffering') return false;
       const id = str(trackId);
       return !!id && (st.uri === id || st.uri.split(':').pop() === id);
+    },
+    // Asks Soloist to pause (the Pi's speaker went away). True when the
+    // command was sent: connected, signed in, Home Hub the active speaker,
+    // and playing or about to. Soloist mirrors the account's playback on
+    // other speakers too (Echo, phone, browser): those are never paused.
+    pause() {
+      if (!st.connected || !st.loggedIn || !st.active || (st.status !== 'playing' && st.status !== 'buffering')) return false;
+      if (!ws || ws.readyState !== 1) return false;
+      send({ type: 'command', command: 'pause' });
+      return true;
     },
     _message: onMessage
   };

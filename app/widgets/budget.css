@@ -12,6 +12,7 @@
   --bu-under: #ffb36b;   /* amber: under the daily cap */
   --bu-neg: #ff8a80;     /* coral: below zero, short, over */
   --bu-pace: #7cc4ff;    /* a goal on pace */
+  --bu-gold: #ffd54f;    /* a $0 day: brighter and yellower than the amber */
   --bu-hair: rgba(255, 255, 255, 0.12);
 }
 

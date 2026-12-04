@@ -1747,6 +1747,7 @@ function lightsDialsText(st) {
 
 function lightsOffText(s) {
   if (s.offReason === 'quiet') return 'off after ' + (s.quietMin || '') + ' quiet minutes, lights put back';
+  if (s.offReason === 'speaker') return 'off: the Pi\'s speaker disconnected, lights put back';
   if (s.offReason === 'gave-way') {
     const who = (s.gaveWay || []).map((k) => LIGHT_NAMES[k] || k);
     return 'off: ' + (who.length ? who.join(' and ') : 'the lights') + ' set another way, left as set';
