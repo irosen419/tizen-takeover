@@ -7,7 +7,7 @@
  * until the Pi's moods controller lands). Wanderers off, the weather picture
  * still.
  *
- *   layout-en.png, layout-es.png, layout-day.png   the "Moods test" layout
+ *   layout-en.png, layout-es.png, layout-day.png   Moods 8x6 beside Vibes 4x6 (the retired "Moods test" layout's shape)
  *   tiles-en.png, tiles-es.png                     the tile at 1x1, 3x1, 6x1, 3x2, 6x2, 6x4
  *   panel-en.png, panel-es.png, panel-preview.png  the panel (and a card previewed)
  *   full-en.png, full-es.png, full-menorah.png     full screen
@@ -26,7 +26,6 @@
 
 const fs = require('fs');
 const path = require('path');
-const vm = require('vm');
 
 const OUT = process.argv[2];
 if (!OUT) { console.log('usage: node dev/moods-shots.js <folder> [--scale 2] [--only a,b]'); process.exit(1); }
@@ -37,9 +36,8 @@ const ONLY = oi > 0 ? process.argv[oi + 1].split(',') : null;
 fs.mkdirSync(OUT, { recursive: true });
 
 const ROOT = path.join(__dirname, '..');
-const box = {};
-vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'app', 'config.js'), 'utf8') + '\nthis.c = HUB_CONFIG;', box);
-const LAYOUT = box.c.layouts.filter((l) => l.id === 'moods-test')[0].layout;
+// The retired "Moods test" layout's shape (Moods 8x6 beside Vibes 4x6), kept here for the pictures.
+const LAYOUT = [{ widget: 'moods', x: 0, y: 0, w: 8, h: 6 }, { widget: 'ambience', x: 8, y: 0, w: 4, h: 6 }];
 // A layout shows a widget once, so each size is its own page; the shots of
 // the tiles are put together on one sheet.
 const SIZES = [[1, 1], [3, 1], [6, 1], [3, 2], [6, 2], [6, 4], [8, 6]];

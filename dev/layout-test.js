@@ -574,6 +574,43 @@ async function checkMainFollowsPi() {
   noErrors(context);
 }
 
+// The retired Moods test layout: a TV that had it picked opens on Vibes test
+// (Now Playing 4 x 6 beside Vibes 8 x 6), and config.js keeps one test layout.
+async function checkRetiredLayout() {
+  const vm = require('vm');
+  const box = { window: {} };
+  vm.createContext(box);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'app', 'config.js'), 'utf8') + ';this.C = HUB_CONFIG;', box);
+  const ids = box.C.layouts.map((l) => l.id);
+  assert(ids.indexOf('moods-test') < 0, 'config.js still has moods-test');
+  const vibes = box.C.layouts.filter((l) => l.id === 'ambience-test')[0];
+  assert(vibes && vibes.name === 'Vibes test', 'no Vibes test layout');
+  assert(JSON.stringify(vibes.layout.map((e) => e.widget).sort()) === '["ambience","nowplaying"]', 'Vibes test holds ' + JSON.stringify(vibes.layout));
+  const context = await newContext(() => {
+    try {
+      localStorage.setItem('homeHub.layout', JSON.stringify([{ widget: 'moods', x: 0, y: 0, w: 8, h: 6 }, { widget: 'ambience', x: 8, y: 0, w: 4, h: 6 }]));
+      localStorage.setItem('homeHub.layoutChoice', JSON.stringify({ id: 'moods-test', piSig: '' }));
+    } catch (e) { /* ignore */ }
+  });
+  const page = await openHub(context, 'live=off');
+  const got = await look.ids(page);
+  assert(JSON.stringify(got) === '["ambience","nowplaying"]', 'tiles after a Moods test pick: ' + JSON.stringify(got));
+  assert(await cellAt(page, 'nowplaying', 0, 0, 4, 6), 'Now Playing cell: ' + JSON.stringify(await look.cell(page, 'nowplaying')));
+  assert(await cellAt(page, 'ambience', 4, 0, 8, 6), 'Vibes cell: ' + JSON.stringify(await look.cell(page, 'ambience')));
+  const choice = await page.evaluate(() => localStorage.getItem('homeHub.layoutChoice'));
+  assert(JSON.parse(choice).id === 'ambience-test', 'the pick moved: ' + choice);
+  // Both tiles open as panels (not straight to full screen: two tiles share the grid).
+  await waitIdle(page);
+  for (const id of ['ambience', 'nowplaying']) {
+    await page.evaluate((w) => window.HUB_TEST.openPanel(w), id);
+    await until(async () => (await look.open(page)) === id, 5000, id + ' did not open');
+    await page.keyboard.press('Escape');
+    await until(async () => (await look.open(page)) === null, 5000, id + ' did not close');
+    await waitIdle(page);
+  }
+  noErrors(context);
+}
+
 async function main() {
   PAGE_PORT = await spare();
   LIVE_PORT = await spare();
@@ -599,6 +636,7 @@ async function main() {
   await check('6. A layout that cannot be saved does not reload in a loop', checkNoLoop);
   await check('7. config.js\'s Budget layout: Budget lab at 4 x 3 under Net worth, Goals 4 x 3, Spending and Checking by month 4 x 3 on top, no gaps, OK opens it full screen', checkBudgetLayout);
   await check('8b. The bar\'s Main follows the Pi; another layout stays put; Guest mode on/off never changes either', checkMainFollowsPi);
+  await check('9. A Moods test pick (retired) opens on Vibes test: Now Playing beside Vibes, both open', checkRetiredLayout);
   await check('8. Focus starts on the top-left tile; a layout arriving refocuses it unless the remote was just used', checkTopLeftFocus);
 }
 

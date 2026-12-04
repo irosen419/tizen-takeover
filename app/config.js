@@ -176,18 +176,14 @@ var HUB_CONFIG = {
       { widget: 'plantwall',     x: 0, y: 0, w: 12, h: 4 },
       { widget: 'sunpath',       x: 0, y: 4, w: 12, h: 2 }
     ] },
-    /* A test layout: Vibes (app/widgets/ambience.js, the room's lights)
-       on its own, filling the screen, to try it before it joins a real
-       layout. New widgets are tried the same way: one layout, one widget. */
+    /* The one lights test layout: Now Playing beside Vibes
+       (app/widgets/ambience.js: the room's lights, the lamp and bars, the
+       plant wall, Follow music), to try them before they join a real
+       layout. Main is untouched. The Moods test layout was retired; a TV
+       that had it picked moves here (hub.js RETIRED_LAYOUTS). */
     { id: 'ambience-test', name: 'Vibes test', rotate: false, layout: [
-      { widget: 'ambience',      x: 0, y: 0, w: 12, h: 6 }
-    ] },
-    /* A test layout: Moods (app/widgets/moods.js, the plant wall's moods,
-       the Pi's live resource "moods") big beside Vibes, to try it before
-       it joins a real layout. Main is untouched. */
-    { id: 'moods-test', name: 'Moods test', rotate: false, layout: [
-      { widget: 'moods',         x: 0, y: 0, w: 8, h: 6 },
-      { widget: 'ambience',      x: 8, y: 0, w: 4, h: 6 }
+      { widget: 'nowplaying',    x: 0, y: 0, w: 4, h: 6 },
+      { widget: 'ambience',      x: 4, y: 0, w: 8, h: 6 }
     ] },
     /* Architecture (app/widgets/architecture.js, the map of the whole system,
        driven by the remote) on its own; it opens straight into a window (hub.js
