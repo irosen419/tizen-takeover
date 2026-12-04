@@ -88,7 +88,7 @@ async function check(name, fn) {
 
 // withHa: the Pi also reads a pretend Home Assistant (dev/mock-ha.js), so
 // "allsounds" has an Echo in it.
-async function startPi(env, withHa) {
+async function startPi(env, withHa, extra) {
   const port = await spare();
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-np-test-'));
   tmp.push(dir);
@@ -101,7 +101,8 @@ async function startPi(env, withHa) {
     },
     spotify: { accounts: mock.url, api: mock.url, vibe: mock.url, allowHttp: true, playMs: 400, idleMs: 400, awayMs: 400 },
     allsoundsEnv: withHa ? { HA_URL: ha.url, HA_TOKEN: ha.token } : {},
-    allsounds: { allowHttp: true, manual: true, timeoutMs: 400 }
+    allsounds: { allowHttp: true, manual: true, timeoutMs: 400 },
+    soloist: (extra && extra.soloist) || undefined
   });
   await h.ready;
   const pi = { h: h, port: port, url: 'http://127.0.0.1:' + port, dir: dir };
@@ -451,6 +452,90 @@ async function main() {
     }
     assert(s.errors.length === 0, 'page errors: ' + s.errors.join(' | '));
     await s.context.close();
+  });
+
+  await check('Up next from the Pi\'s own speaker (Soloist): one line on the page and the 3x2 tile (not 3x1), whole label, Spanish fits', async () => {
+    // A stand-in for Soloist's local WebSocket (pi/soloistws.js).
+    let ws = null;
+    function FakeWS() { ws = this; this.readyState = 0; setImmediate(() => { this.readyState = 1; if (this.onopen) this.onopen(); }); }
+    FakeWS.prototype.send = function () {};
+    FakeWS.prototype.close = function () { this.readyState = 3; };
+    const say = (m) => ws.onmessage({ data: JSON.stringify(m) });
+    const ent = (id, name, artist) => ({ uri: 'spotify:track:' + id, decorations: { identity: { name: name }, creators: [{ decorations: { identity: { name: artist } } }] } });
+    mock.set('long');
+    const x = await startPi('signed-in', false, { soloist: { WebSocket: FakeWS, retryMs: [50] } });
+    await control(x, 'POST', '/api/spotify/refresh', {});
+    await until(() => ws && ws.readyState === 1, 3000, 'no link');
+    say({ type: 'auth_state', logged_in: true, is_active: true });
+    say({ type: 'playback_state', status: 'playing', is_active: true, item: ent('mock0002', 'x', 'y') });
+    for (const lang of ['en-US', 'es-ES']) {
+      const s = await open(x, ONLY(3, 2), { locale: lang, query: lang === 'es-ES' ? '&lang=es' : '' });
+      await until(async () => /^Canción para una mañana/.test((await tileText(s.page)).title || ''), 6000, 'no long song');
+      await s.page.evaluate(() => window.HUB_TEST.openPanel('nowplaying'));
+      await until(() => s.page.evaluate(() => window.HUB_TEST.open() === 'nowplaying' && !window.HUB_TEST.busy() && !!document.querySelector('.np-page .np-title')), 4000, 'page');
+      if (lang === 'en-US') {
+        assert(!(await s.page.evaluate(() => document.querySelector('.np-next'))), 'Up next before the queue arrived');
+        await shot(s.page, 'np-upnext-before-en.jpg');
+      }
+      say({ type: 'queue_changed', previous: [], upcoming: [{ uid: '1', source: 'context', item: ent('n1', 'Él no sabía que el corazón también se despeña', 'María José Peñalosa y Ñengo Ávila') }] });
+      for (const full of [false, true]) {
+        if (full) await pressFullBtn(s.page, 'full');
+        await until(() => s.page.evaluate(() => { const n = document.querySelector('.np-next'); return !!n && n.offsetParent !== null; }), 4000, 'no Up next line' + (full ? ' (full)' : ''));
+        await sleep(300);
+        const bad = await s.page.evaluate(() => {
+          const out = [];
+          const n = document.querySelector('.np-next');
+          const k = n.querySelector('.np-next-k');
+          const r = n.getBoundingClientRect();
+          const info = document.querySelector('.np-info').getBoundingClientRect();
+          const body = document.querySelector('.panel-body').getBoundingClientRect();
+          const cs = getComputedStyle(n);
+          if (r.right > info.right + 1) out.push('past the right');
+          if (r.bottom > body.bottom + 1) out.push('below the page');
+          if (r.height > parseFloat(cs.lineHeight) * 1.5) out.push('more than one line');
+          if (parseFloat(cs.lineHeight) < parseFloat(cs.fontSize) * 1.24) out.push('line height too tight for accents');
+          if (k.getBoundingClientRect().right > r.right + 1) out.push('the label is cut');
+          const foot = document.querySelector('.np-foot').getBoundingClientRect();
+          if (r.bottom > foot.top + 1) out.push('overlaps the foot');
+          return out.concat([k.textContent]);
+        });
+        const word = bad.pop();
+        assert(word === (lang === 'en-US' ? 'Up next' : 'A continuación'), 'label: ' + word);
+        assert(!bad.length, lang + (full ? ' full: ' : ' page: ') + bad.join('; '));
+        await shot(s.page, 'np-upnext-after-' + lang.slice(0, 2) + (full ? '-full' : '') + '.jpg');
+        if (full) await pressFullBtn(s.page, 'panel');
+      }
+      await s.page.evaluate(() => window.HUB_TEST.closePanel());
+      await until(() => s.page.evaluate(() => window.HUB_TEST.open() === null && !window.HUB_TEST.busy()), 4000, 'close');
+      // The 3x2 tile: one line above the bar, inside the tile, clear of the words and the picture.
+      await until(() => s.page.evaluate(() => { const n = document.querySelector('.np-tile .np-next'); return !!n && n.offsetParent !== null; }), 4000, 'no Up next on the 3x2 tile');
+      const tileBad = await s.page.evaluate(() => {
+        const out = [];
+        const n = document.querySelector('.np-tile .np-next').getBoundingClientRect();
+        const T = document.querySelector('.tile').getBoundingClientRect();
+        ['.np-tile .np-art', '.np-tile .np-text', '.np-tile .np-bar'].forEach((sel) => {
+          const e = document.querySelector(sel); const r = e.getBoundingClientRect();
+          if (e.offsetParent !== null && r.height && n.left < r.right - 1 && r.left < n.right - 1 && n.top < r.bottom - 1 && r.top < n.bottom - 1) out.push('overlaps ' + sel);
+        });
+        if (n.right > T.right || n.left < T.left || n.bottom > T.bottom) out.push('outside the tile');
+        if (n.height > parseFloat(getComputedStyle(document.querySelector('.np-tile .np-next')).lineHeight) * 1.5) out.push('more than one line');
+        return out;
+      });
+      assert(!tileBad.length, lang + ' 3x2 tile: ' + tileBad.join('; '));
+      assert((await problems(s.page)).length === 0, JSON.stringify(await problems(s.page)));
+      await shot(s.page, 'np-upnext-tile-3x2-' + lang.slice(0, 2) + '.png', await tileClip(s.page));
+      assert(s.errors.length === 0, 'page errors: ' + s.errors.join(' | '));
+      await s.context.close();
+      // A 3x1 tile has no room: no Up next.
+      const t1 = await open(x, ONLY(3, 1), { locale: lang, query: lang === 'es-ES' ? '&lang=es' : '' });
+      await until(async () => /^Canción para una mañana/.test((await tileText(t1.page)).title || ''), 6000, 'no song on 3x1');
+      assert(!(await t1.page.evaluate(() => { const n = document.querySelector('.np-tile .np-next'); return !!n && n.offsetParent !== null; })), 'Up next on the 3x1 tile');
+      assert((await problems(t1.page)).length === 0, JSON.stringify(await problems(t1.page)));
+      await t1.context.close();
+      say({ type: 'queue_changed', previous: [], upcoming: [] });
+    }
+    mock.set('playing');
+    await stopPi(x);
   });
 
   await check('a new song, a pause and nothing playing arrive by themselves', async () => {

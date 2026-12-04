@@ -769,14 +769,17 @@
     var pips = [];
     for (var i = t.series.length - 14; i < t.series.length; i++) {
       var d = t.series[i];
-      pips.push(d && d.over === true ? 'is-over' : d && d.over === false ? 'is-under' : '');
+      var pc = d && d.over === true ? 'is-over' : d && d.over === false ? 'is-under' : '';
+      // A finished day with nothing spent: gold (the series ends yesterday).
+      if (d && d.spent !== null && d.spent <= 0) pc += (pc ? ' ' : '') + 'is-zero';
+      pips.push(pc);
     }
     return { goal: g, forms: forms, fresh: fresh, tiny: fresh ? forms[0] : fill(STRINGS.goalUnderTiny, map), run: run, tone: tone, pips: pips, stay: stay };
   }
 
   // The tile's goal box: "Under your $60 goal: 9 of last 14 days", a dot a
-  // day for those 14 (green under, coral over, hollow with no entry or no
-  // goal yet), then the run in a row or "Over $60 yesterday".
+  // day for those 14 (green under, coral over, gold for a $0 day, hollow with
+  // no entry or no goal yet), then the run in a row or "Over $60 yesterday".
   function goalBox(root, r) {
     var v = goalView(r);
     var box = el('div', 'bl-sbox bl-gbox' + (v.tone === 'is-ok' ? ' is-on' : ''), root);
@@ -1537,7 +1540,8 @@
   // that day's goal, coral over it, grey with no goal yet, nothing on a day
   // with no entry), the goal as a dashed line (a step where it changed)
   // labelled "$60 goal", then the 7 and 30 day averages and the trend in
-  // words. Bars are divs, placed once; no dollar axis.
+  // words. Bars are divs, placed once; no dollar axis. A $0 day has no bar:
+  // a gold star sits just above the baseline in its place.
   function drawGoalGraph(col, r) {
     var t = r.trend;
     if (!t || !t.series.length) return;
@@ -1569,6 +1573,7 @@
     for (var i = 0; i < n; i++) {
       var d = t.series[i];
       if (d.spent === null) continue;
+      if (d.spent <= 0) { zeroStar(box, i * slot + slot / 2, topPad + plotH, Math.min(slot * 0.46, rem * 0.55)); continue; }
       var bh = Math.max(rem * 0.15, Math.min(1, d.spent / hi) * plotH);
       var bar = el('div', 'bl-gg-bar' + (d.over === true ? ' is-over' : d.over === false ? ' is-under' : ''), box);
       bar.style.left = px(i * slot + gap / 2) + 'px';
@@ -1654,6 +1659,32 @@
   function remPx() { return parseFloat(window.getComputedStyle(document.documentElement).fontSize) || 16; }
 
   function px(n) { return (Math.round(n * 10) / 10).toFixed(1); }
+
+  // A five-point star's path around (cx, cy), outer radius R.
+  function starD(cx, cy, R) {
+    var d = '';
+    for (var k = 0; k < 10; k++) {
+      var rr = k % 2 ? R * 0.45 : R;
+      var a = -Math.PI / 2 + k * Math.PI / 5;
+      d += (k ? 'L' : 'M') + px(cx + rr * Math.cos(a)) + ',' + px(cy + rr * Math.sin(a));
+    }
+    return d + 'Z';
+  }
+
+  // The goal graph's $0 day: a gold star centred on x, its points just clear
+  // of the baseline y (box pixels), outer radius R.
+  function zeroStar(box, x, y, R) {
+    R = Math.max(R, 3);
+    var s = 2 * R + 4;
+    var svg = svgEl('svg', 'bl-gg-star', box);
+    svg.setAttribute('width', String(Math.ceil(s)));
+    svg.setAttribute('height', String(Math.ceil(s)));
+    svg.setAttribute('aria-hidden', 'true');
+    svg.style.left = px(x - s / 2) + 'px';
+    svg.style.top = px(y - R * 0.81 - R - 2 - Math.max(2, R * 0.3)) + 'px';
+    svgEl('path', '', svg).setAttribute('d', starD(s / 2, R + 2, R));
+    return svg;
+  }
 
   // The gap on card day as [long, short]: the chart's one figure.
   function gapForms(r) {

@@ -23,6 +23,10 @@
 # Settings (environment, else a line in pi/.env, all optional):
 #   SOLOIST_NAME      the speaker name in the Spotify app (default Home Hub)
 #   SOLOIST_WS_PORT   the local WebSocket port, 127.0.0.1 only (default 8099)
+#   SOLOIST_VOLUME    Soloist's own volume when it starts, 0-100 (default
+#                     100: full, so the Spotify app's slider and the
+#                     speaker set the level; Soloist's own default, 40,
+#                     made Spotify much quieter than the storm sounds)
 #   SOLOIST_AUDIO     auto (default: PipeWire, else PulseAudio) or pulse
 #                     (PulseAudio only, if PipeWire output fails)
 # For tests: SOLOIST_HOME (default $HOME), SOLOIST_ENV (default pi/.env),
@@ -216,6 +220,9 @@ cmd_run() {
     set -- "$@" --env PIPEWIRE_RUNTIME_DIR=/nonexistent
   fi
   [ -f /etc/machine-id ] && set -- "$@" --volume /etc/machine-id:/etc/machine-id:ro
+  vol=$(setting SOLOIST_VOLUME 100)
+  case "$vol" in ''|*[!0-9]*) vol=100 ;; esac
+  [ "$vol" -le 100 ] || vol=100
   docker rm --force "$NAME" >/dev/null 2>&1
   # By name only: docker copies the value from here into the container.
   SOLOIST_API_KEY=$key
@@ -229,7 +236,7 @@ cmd_run() {
     --volume "$BIN:$INSIDE:ro" --volume "$DATA:/data" --volume "$CACHE:/cache" \
     "$IMAGE" sh -c 'exec "$0" --api-key "$SOLOIST_API_KEY" "$@"' "$INSIDE" \
     --device-name "$(setting SOLOIST_NAME 'Home Hub')" \
-    --ws "127.0.0.1:$(setting SOLOIST_WS_PORT 8099)" --data-dir /data --cache-dir /cache --cache-size 500
+    --ws "127.0.0.1:$(setting SOLOIST_WS_PORT 8099)" --initial-volume "$vol" --data-dir /data --cache-dir /cache --cache-size 500
 }
 
 cmd_stop() { docker rm --force "$NAME" >/dev/null 2>&1; return 0; }

@@ -208,6 +208,8 @@
 
     v.track = d.track || null;
     v.device = d.device ? d.device.name : '';
+    // Up next: only when the Pi's own speaker plays it (pi/soloistws.js).
+    v.next = d.next && d.next.length && d.next[0] && d.next[0].title ? d.next[0] : null;
     v.shuffle = d.shuffle === true;
     v.repeat = d.repeat || 'off';
     if (d.state === 'playing' || d.state === 'paused') {
@@ -528,6 +530,14 @@
       root.title = v.title;
     }
 
+    // Up next (the Pi's own speaker only): one line above the bar, on a row
+    // tile two rows or more tall. fitTile drops it when there is no room.
+    if (hasSong && v.next && layout === 'row' && !strip && (v.kind === 'playing' || v.kind === 'paused')) {
+      card.next = el('div', 'np-next np-next-tile', root);
+      el('span', 'np-next-k', card.next, T('nowplaying.upNext', 'Up next'));
+      el('span', 'np-next-t', card.next, v.next.title + (v.next.artist ? ' · ' + v.next.artist : ''));
+    }
+
     card.bar = el('div', 'np-bar', root);
     card.fill = el('div', 'np-fill', card.bar);
     card.hasBar = hasSong && (v.kind === 'playing' || v.kind === 'paused');
@@ -555,11 +565,26 @@
       return;
     }
     if (card.layout === 'row') {
-      px = Math.min(room.h - barRoom, room.w * (card.strip ? 0.4 : 0.46));
+      // Up next sits above the bar; the picture and words fit above it, and
+      // it goes when that would leave them too little room.
+      var nextH = card.next ? card.next.offsetHeight : 0;
+      var nextRoom = card.next ? nextH + 1.3 * r : 0;     // the line and a clear gap above and below it
+      if (card.next && room.h - barRoom - nextRoom < 5 * r) { card.next.style.display = 'none'; nextRoom = 0; }
+      px = Math.min(room.h - barRoom - nextRoom, room.w * (card.strip ? 0.4 : 0.46));
       px = sizeArt(card.art, Math.max(2.4 * r, px));
       var col = room.w - px - 1.1 * r;
       card.text.style.width = Math.max(0, col) + 'px';
-      fitRowText(card, room.h - barRoom);
+      fitRowText(card, room.h - barRoom - nextRoom);
+      if (nextRoom) {
+        // Centered between the lowest of the picture and the words, and the bar.
+        var top = card.root.getBoundingClientRect().top;
+        var above = Math.max(card.art.getBoundingClientRect().bottom, card.text.getBoundingClientRect().bottom) - top;
+        var barTop = card.bar.getBoundingClientRect().top - top;
+        // On a tall tile it stays near the bar rather than floating mid-tile.
+        var mid = above + Math.max(0, (barTop - above - nextH) / 2);
+        card.next.style.top = Math.round(Math.max(mid, barTop - nextH - 1.6 * r)) + 'px';
+        card.next.style.bottom = 'auto';
+      }
       return;
     }
     // col: the picture over the words. Try two lines of title, then one.
@@ -638,6 +663,12 @@
       page.title = el('div', 'np-title', info, v.track.title);
       page.artist = el('div', 'np-artist', info, v.track.artist || '');
       page.album = el('div', 'np-album', info, v.track.album || (v.track.kind === 'episode' ? T('nowplaying.podcast', 'Podcast') : ''));
+      if (sounding && v.next) {
+        // One quiet line: what the Pi's speaker plays after this song.
+        page.next = el('div', 'np-next', info);
+        el('span', 'np-next-k', page.next, T('nowplaying.upNext', 'Up next'));
+        el('span', 'np-next-t', page.next, v.next.title + (v.next.artist ? ' · ' + v.next.artist : ''));
+      }
       if (v.kind === 'error' || v.kind === 'offline' || v.kind === 'update') {
         page.note = el('div', 'np-note', info, v.kind === 'error' ? (v.hint || T('nowplaying.cantBeReached', 'Spotify can’t be reached')) : v.title + '. ' + v.hint);
       }
@@ -700,10 +731,12 @@
     if (page.artist) clamp(page.artist, 2);
     if (page.album) clamp(page.album, 1);
     var used = function () {
-      return outer(page.info.firstChild) + outer(page.title) + outer(page.artist) + outer(page.album) + outer(page.note) + outerFoot(page.foot);
+      return outer(page.info.firstChild) + outer(page.title) + outer(page.artist) + outer(page.album) + outer(page.next) + outer(page.note) + outerFoot(page.foot);
     };
+    // Up next outlasts the album and the artist's second line.
     if (used() > roomH && page.album) page.album.style.display = 'none';
     if (used() > roomH && page.artist) clamp(page.artist, 1);
+    if (used() > roomH && page.next) page.next.style.display = 'none';
     if (used() > roomH) clamp(page.title, 1);
     if (used() > roomH && page.note) page.note.style.display = 'none';
   }
@@ -721,6 +754,8 @@
     clamp(page.title, 2);
     if (page.artist) clamp(page.artist, 1);
     if (page.album) clamp(page.album, 1);
+    // The small card over the visualizer keeps to the song itself.
+    if (page.next) page.next.style.display = 'none';
     var limit = 15.5 * r + outer(page.vizRow);
     if (page.root.offsetHeight > limit && page.album) page.album.style.display = 'none';
     if (page.root.offsetHeight > limit && page.chips) page.chips.style.display = 'none';
@@ -989,7 +1024,7 @@
   function signature() {
     var v = view();
     return JSON.stringify([v.kind, v.label, v.title, v.hint, v.track && [v.track.id, v.track.title, v.track.artist, v.track.art, v.track.artSmall],
-      v.dim, v.device, v.shuffle, v.repeat, data && data.problem]);
+      v.dim, v.device, v.shuffle, v.repeat, data && data.problem, v.next ? [v.next.title, v.next.artist] : null]);
   }
 
   // The part of what the page shows that needs it drawn again (the tile has
@@ -997,7 +1032,8 @@
   function pageSignature(pv) {
     var v = pv || pageView();
     var o = v.other;
-    return JSON.stringify([o ? 1 : 0, v.kind, v.label, o && [o.title, o.sub, o.album, o.source, o.device, o.art, o.note], v.track ? canViz(v) : false]);
+    return JSON.stringify([o ? 1 : 0, v.kind, v.label, o && [o.title, o.sub, o.album, o.source, o.device, o.art, o.note], v.track ? canViz(v) : false,
+      v.next ? [v.next.title, v.next.artist] : null]);
   }
 
   // What makes a song this song: its id and title ('' when none plays).

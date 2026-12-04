@@ -177,6 +177,21 @@ async function main() {
     assert.strictEqual(args[args.indexOf('--ws') + 1], '127.0.0.1:9100');
   });
 
+  await check('Soloist starts at full volume, or SOLOIST_VOLUME (0-100)', () => {
+    const w = world();
+    assert.strictEqual(w.run(['setup']).code, 0);
+    const vol = (extra) => {
+      fs.writeFileSync(w.runLog, '');
+      assert.strictEqual(w.run(['run'], extra).code, 0);
+      const args = fs.readFileSync(w.runLog, 'utf8').split('\n');
+      return args[args.indexOf('--initial-volume') + 1];
+    };
+    assert.strictEqual(vol(), '100');
+    assert.strictEqual(vol({ SOLOIST_VOLUME: '80' }), '80');
+    assert.strictEqual(vol({ SOLOIST_VOLUME: '250' }), '100');
+    assert.strictEqual(vol({ SOLOIST_VOLUME: 'loud' }), '100');
+  });
+
   await check('setup without a key: says where to make one, installs nothing', () => {
     const w = world({ key: false });
     const r = w.run(['setup']);

@@ -194,6 +194,7 @@ const reachLib = require('./reach');
 const budget = require('./budget');
 const mailbox = require('./mailbox');
 const spotify = require('./spotify');
+const soloistws = require('./soloistws');
 const shows = require('./shows');
 const linktests = require('./linktests');
 const tvremote = require('./tvremote');
@@ -220,7 +221,7 @@ const prefs = require('./prefs');
 const screenreport = require('./screenreport');
 const moodsLib = require('./moods/controller');
 
-const SERVER_VERSION = '0.64.0';
+const SERVER_VERSION = '0.65.0';
 const PROTOCOL = 1;
 
 const DEFAULT_PORT = 8097;
@@ -963,6 +964,12 @@ function start(options) {
   // may point at a stand-in for Spotify: { accounts, api, allowHttp, ... }.
   const spOpt = isObj(opt.spotify) ? opt.spotify : {};
   let sounds = null;          // All sounds (below); Spotify's changes are passed on to it
+  let soloist = null;         // Spotify Soloist's local events (below): Up next
+  // Up next comes only from the Pi's own speaker, and only for the song it plays.
+  function withNext(d) {
+    const up = soloist && d && d.track && soloist.plays(d.track.id) ? soloist.state().upcoming : [];
+    return Object.assign({}, d, { next: up });
+  }
   const player = spotify.createPlayer(Object.assign({}, spOpt, {
     config: spotify.configFromEnv(opt.spotifyEnv || {}, port || DEFAULT_PORT),
     vibeOff: spOpt.vibeOff === true || spotify.vibeOffFromEnv(opt.spotifyEnv),
@@ -970,7 +977,8 @@ function start(options) {
     log: log,
     screens: () => sse.size + pollSeen.size,
     current: () => state.resources.nowplaying.data,
-    publish: (data, changed) => {
+    publish: (data0, changed) => {
+      const data = withNext(data0);
       if (!changed) {
         // Only the song's position moved on as expected: no push, no write.
         state.resources.nowplaying = { rev: state.resources.nowplaying.rev, data: data };
@@ -1089,6 +1097,50 @@ function start(options) {
       return d && d.state === 'playing' && d.vibe && d.vibe.tempo > 0 ? d.vibe.tempo : 0;
     }
   });
+  /* --- Spotify Soloist (soloistws.js): the Pi's own speaker, "Home Hub" --- */
+
+  // Its local events say at once when a song starts, pauses or changes, and
+  // what comes next. A start or a change asks Spotify now (Now Playing moves
+  // in about a second instead of five); the queue becomes Up next; and with
+  // follow on, a start switches music lights on. Only the real server passes
+  // opt.soloistEnv (tests pass opt.soloist: { WebSocket, retryMs }).
+  const soOpt = isObj(opt.soloist) ? opt.soloist : null;
+  let soloistWas = null;           // the last status; null = just connected, not known yet
+  let soloistPolls = [];
+  function soloistPoll() {
+    soloistPolls.forEach(clearTimeout);
+    soloistPolls = [700, 3000].map((ms) => {
+      const t = setTimeout(() => { if (!closing) player.poll(); }, ms);
+      if (t.unref) t.unref();
+      return t;
+    });
+  }
+  function soloistNext() {
+    const cur = state.resources.nowplaying.data;
+    const next = withNext(cur);
+    if (JSON.stringify(next.next) === JSON.stringify((cur && cur.next) || [])) return;
+    try { changeResource('nowplaying', next); } catch (e) { /* changeResource already logged it */ }
+  }
+  soloist = soloistws.createLink(Object.assign({}, soOpt || {}, {
+    config: Object.assign(soloistws.configFromEnv(opt.soloistEnv || {}), soOpt && soOpt.url ? { url: soOpt.url } : {}),
+    log: log,
+    changed: (st, what) => {
+      if (closing) return;
+      if (what === 'connect') soloistWas = null;
+      if (what === 'status' || what === 'song') {
+        const sounding = (x) => x === 'playing' || x === 'buffering';
+        // A start, not the first word after connecting (a hub restart mid-song).
+        // Buffering on the way in (idle, buffering, playing) is not remembered,
+        // so the start still counts.
+        if (st.status === 'playing' && soloistWas !== null && !sounding(soloistWas)) musicLights.followStart();
+        if (st.status !== 'buffering') soloistWas = st.status;
+        soloistPoll();
+      }
+      soloistNext();
+    }
+  }));
+  if (opt.soloistEnv || soOpt) soloist.start();
+
   // At start the presets go into the state quietly (no new rev): screens
   // read them with everything else; later changes are pushed as usual.
   (function () {
@@ -2112,6 +2164,7 @@ function start(options) {
       calendar: { configured: calReader.configured, calendars: calList.length, lastRefresh: calReader.lastRefresh() },
       mailbox: mbox ? mbox.info() : { configured: false, problem: mailboxCfg.problem || '' },
       spotify: player.status(),
+      soloist: (({ connected, loggedIn, active, status }) => ({ connected, loggedIn, active, status }))(soloist.state()),
       shows: { shows: tracker.list().length, lastRefresh: tracker.lastRefresh(), sample: !!state.resources.shows.data.sample },
       ambience: lights.summary(),
       musicLights: { on: musicLights.settings().on, engine: musicLights.status().engine.running }
@@ -3245,6 +3298,8 @@ function start(options) {
     closing = true;
     calReader.close();
     player.close();
+    soloist.close();
+    soloistPolls.forEach(clearTimeout);
     tracker.close();
     sounds.close();
     lights.close();
@@ -3312,6 +3367,7 @@ if (require.main === module) {
     reachEnv: env,
     translateKey: env.HUB_TRANSLATE_KEY || env.GEMINI_VIDEO_GEN_KEY || '',
     spotifyEnv: env,
+    soloistEnv: env,
     // TVmaze for the show schedule. HUB_SHOWS=off stops the lookups;
     // HUB_SHOWS=sample shows the made-up sample instead (for trying the TV).
     shows: {

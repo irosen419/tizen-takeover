@@ -160,6 +160,30 @@
   position: absolute;
   left: 0; right: 0; bottom: 0;
 }
+/* Up next on a row tile: one line just above the bar. Line height leaves
+   room for accents above and descenders below. */
+.np-next-tile {
+  position: absolute;
+  left: 0; right: 0; bottom: 0.65rem;
+  font-size: 0.9rem;
+  line-height: 1.45;
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Label then the song, which alone is cut with an ellipsis. */
+.np-next { display: -webkit-box; display: -webkit-flex; display: flex; -webkit-box-align: baseline; -webkit-align-items: baseline; align-items: baseline; }
+.np-next-k { -webkit-box-flex: 0; -webkit-flex: 0 0 auto; flex: 0 0 auto; }
+.np-next-t { -webkit-box-flex: 1; -webkit-flex: 1 1 auto; flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.np-next-tile .np-next-k {
+  margin-right: 0.5rem;
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text);
+}
 
 /* A column: the picture over the words. */
 .np-col { flex-direction: column; align-items: flex-start; }
@@ -219,6 +243,25 @@
 .np-page .np-hint { font-size: 1.1rem; color: var(--text-2); }
 .np-page .np-album { margin-top: 0.2rem; font-size: 1.05rem; line-height: 1.35; color: var(--text-2); word-wrap: break-word; }
 .np-page .np-note { margin-top: 0.5rem; font-size: 0.95rem; }
+/* Up next (the Pi's own speaker only): one line, the label a step brighter.
+   Line height leaves room for accents above and descenders below. */
+.np-page .np-next {
+  margin-top: 0.7rem;
+  font-size: 1rem;
+  line-height: 1.45;
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.np-page .np-next-k {
+  margin-right: 0.5rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text);
+}
 .np-tag {
   margin-left: 0.7rem;
   padding: 0.05rem 0.55rem;
@@ -260,6 +303,8 @@
 .panel.is-full .np-page .np-art { margin-right: 3.4rem; }
 .panel.is-full .np-page .np-title { font-size: 3.2rem; }
 .panel.is-full .np-page .np-artist { margin-top: 0.7rem; font-size: 1.9rem; }
+.panel.is-full .np-page .np-next { margin-top: 1rem; font-size: 1.3rem; }
+.panel.is-full .np-page .np-next-k { font-size: 0.95rem; }
 .panel.is-full .np-page .np-album { font-size: 1.4rem; }
 .panel.is-full .np-page .np-hint { font-size: 1.5rem; }
 .panel.is-full .np-label-text { font-size: 1rem; }
