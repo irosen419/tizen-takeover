@@ -110,11 +110,14 @@ function createStore(opt) {
       if (c.on === true) { extra.offReason = ''; extra.gaveWay = []; }
       if (c.on === false && s.on) { extra.offReason = 'you'; extra.gaveWay = []; }
     }
+    // A person's wall sync switch is theirs: Lights follow no longer undoes it.
+    if (c.wall !== undefined) extra.wallBy = '';
+    const one = Object.keys(c).length === 1;
     const was = s.on;
     setAll(Object.assign(c, extra));
     if (!was && s.on) onRev = s.rev;
-    if (c.follow !== undefined && Object.keys(c).length === 1) { log('music lights: follow Spotify switched ' + (s.follow ? 'on' : 'off')); return status(); }
-    if (c.wall !== undefined && Object.keys(c).length === 1) { log('music lights: wall sync switched ' + (s.wall ? 'on' : 'off')); return status(); }
+    if (c.follow !== undefined && one) { log('music lights: follow Spotify switched ' + (s.follow ? 'on' : 'off')); return status(); }
+    if (c.wall !== undefined && one) { log('music lights: wall sync switched ' + (s.wall ? 'on' : 'off')); return status(); }
     if (c.look) log('music lights: preset picked' + (was ? ', music lights off' : ''));
     else if (c.look === '') log('music lights: preset cleared');
     else if (was !== s.on) log('music lights: switched ' + (s.on ? 'on' : 'off'));
@@ -147,6 +150,25 @@ function createStore(opt) {
     if (!was && s.on) onRev = s.rev;
     log('music lights: follow switched ' + (on ? 'on' : 'off') + ' on a screen' + (was !== s.on ? ', music lights ' + (s.on ? 'on' : 'off') : ''));
     return status();
+  }
+
+  // Lights follow started its wall effect: wall sync on, so the board's sound
+  // effect hears the Pi's music (its own mic barely hears the speaker). Marked
+  // as follow's only when follow switched it on; one a person switched on is
+  // left theirs. Returns true when it switched it on.
+  function followWallOn() {
+    if (s.wall) return false;
+    setAll({ wall: true, wallBy: 'follow' });
+    log('music lights: wall sync on for Lights follow');
+    return true;
+  }
+  // Follow's wall effect ended: wall sync off again, only if follow turned it on.
+  // Returns true when it switched it off.
+  function followWallOff() {
+    if (!s.wall || s.wallBy !== 'follow') return false;
+    setAll({ wall: false, wallBy: '' });
+    log('music lights: wall sync off, Lights follow\'s wall effect ended');
+    return true;
   }
 
   // The Pi's speaker went away (POST /api/speaker): nothing is left to hear,
@@ -278,7 +300,7 @@ function createStore(opt) {
     return status();
   }
 
-  return { change: change, followStart: followStart, followSwitch: followSwitch, speakerGone: speakerGone, giveWay: giveWay, engineReport: engineReport, status: status, settings: () => s, screenData: screenData, saveLook: saveLook, forgetLook: forgetLook, lookById: lookById };
+  return { change: change, followStart: followStart, followSwitch: followSwitch, followWallOn: followWallOn, followWallOff: followWallOff, speakerGone: speakerGone, giveWay: giveWay, engineReport: engineReport, status: status, settings: () => s, screenData: screenData, saveLook: saveLook, forgetLook: forgetLook, lookById: lookById };
 }
 
 module.exports = { FILE: FILE, ENGINE_STALE_MS: ENGINE_STALE_MS, createStore: createStore };

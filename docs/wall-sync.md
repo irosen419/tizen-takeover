@@ -27,6 +27,19 @@ Mailbox: `lights.set {"wall": true}` (or `false`); `lights.status` ends with the
 
 What `./hub lights` says: `Wall sync: on, sending the music to the plant wall.`, `on, waiting for music.`, `on, cannot hear the Pi's sound right now.`, `on, but the plant wall is not set up (WLED_URL in pi/.env).`, `on, but the engine is not running.`, or `off (the plant wall listens with its own mic).`
 
+## Lights follow switches it by itself
+
+When Lights follow starts one of the board's sound effects on the wall (the TV's pick, or Home Assistant's "Lights follow + <effect>"), the Pi turns wall sync on and sets the board to Receive itself (`POST /json/cfg` with `{"um":{"AudioReactive":{"sync":{"mode":2}}}}`, then reads it back), remembering the mode the board had (in `data/moods-state.json`). The board's mic barely hears the Bluetooth speaker, so without this the effect hardly moves.
+
+When that effect ends (Lights follow off, the speaker dropping, Mood off, a mood or another effect over it), the Pi turns wall sync off and puts the board's mode back, but only what follow itself switched:
+
+- wall sync a person switched on (`./hub lights wall on`) is left on, and the board stays on Receive until that wall sync goes off, then its mode goes back;
+- a board that was already on Receive is left on Receive;
+- a mode changed on the board's page since is left as it is;
+- a board that does not answer is put back the next time the Pi checks (the next wall change, or a hub restart).
+
+With follow off, the board listens with its own mic again, for music not played through the Pi. Hub log lines: `music lights: wall sync on for Lights follow`, `music lights: wall sync off, Lights follow's wall effect ended`, `moods: the board hears the Pi's music now (sound sync receive, for Lights follow)`, `moods: the board listens as before (sound sync put back after Lights follow)`, `moods: the board's sound sync changed since Lights follow set it, left as it is`, `moods: the board has no sound sync setting (AudioReactive), left as it is`, `moods: the board did not take sound sync receive`, `moods: the board did not answer about sound sync`, `moods: the board did not answer about sound sync, put back later`, `moods: the board did not take its sound sync back, put back later`, `lights follow: the board's sound sync could not be set`, `lights follow: the board's sound sync could not be put back`. Only the mode is written, never the port (11988, the engine's default).
+
 ## The board: set it to Receive (Ian, once)
 
 In a browser, open the plant wall's WLED page (the usual address), then:
