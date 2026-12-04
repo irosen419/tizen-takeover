@@ -37,7 +37,7 @@ Support folders: `dev/` (tests, screenshot scripts, laptop preview, version tool
 | `pi/` | Node 22 CommonJS, async/await | Pi (Docker) | `pi/server.js` |
 | `pi/lights/` | Node 22 CommonJS | Pi itself, user unit `music-lights` (not Docker: it listens to the Pi's sound) | `pi/lights/engine.js` |
 | `pi/soloist/` | POSIX sh + systemd units | Pi itself, user unit `soloist` and weekly `soloist-update.timer` (it starts the Docker container `soloist`, image `home-hub-soloist` on Debian trixie, because Soloist needs glibc 2.38; host network, PipeWire and Pulse sockets mounted). The hub listens to its local events in `pi/soloistws.js` | `pi/soloist/soloist.sh` |
-| `pi/moods/sound-player.js` | Node 22 CommonJS | Pi itself, user unit `mood-sounds` (not Docker: it plays through the Pi's speaker) | top of the file |
+| `pi/moods/sound-player.js` | Node 22 CommonJS | Pi itself, user unit `mood-sounds` (not Docker: it plays through the Pi's speaker). It also tells the hub when the Bluetooth speaker goes or returns (`POST /api/speaker`: Spotify paused, music lights off) | top of the file |
 | `dev/` | Node CommonJS, Playwright | laptop or cloud | `dev/run-affected.js` |
 | `studio/` | one HTML file + data | claude.ai artifact | `studio/README.md` |
 | `docs/` | Markdown | n/a | `docs/live-updates.md` |

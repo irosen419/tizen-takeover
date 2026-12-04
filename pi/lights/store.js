@@ -132,6 +132,16 @@ function createStore(opt) {
     return true;
   }
 
+  // The Pi's speaker went away (POST /api/speaker): nothing is left to hear,
+  // so music lights stop the way they do after the quiet minutes (the engine
+  // puts the lights back as they were). Returns true when they were on.
+  function speakerGone() {
+    if (!s.on) return false;
+    setAll({ on: false, offReason: 'speaker', gaveWay: [] });
+    log('music lights: off, the Pi\'s speaker disconnected');
+    return true;
+  }
+
   // The lights are about to be set another way through the hub (Ambience).
   // Resolves true once the engine has stopped (its next report says off),
   // or after waitMs, so the new setting is not painted over by a last frame.
@@ -248,7 +258,7 @@ function createStore(opt) {
     return status();
   }
 
-  return { change: change, followStart: followStart, giveWay: giveWay, engineReport: engineReport, status: status, settings: () => s, screenData: screenData, saveLook: saveLook, forgetLook: forgetLook, lookById: lookById };
+  return { change: change, followStart: followStart, speakerGone: speakerGone, giveWay: giveWay, engineReport: engineReport, status: status, settings: () => s, screenData: screenData, saveLook: saveLook, forgetLook: forgetLook, lookById: lookById };
 }
 
 module.exports = { FILE: FILE, ENGINE_STALE_MS: ENGINE_STALE_MS, createStore: createStore };

@@ -219,6 +219,14 @@ function createLink(opt) {
       const id = str(trackId);
       return !!id && (st.uri === id || st.uri.split(':').pop() === id);
     },
+    // Asks Soloist to pause (the Pi's speaker went away). True when the
+    // command was sent: connected, signed in and playing or about to.
+    pause() {
+      if (!st.connected || !st.loggedIn || (st.status !== 'playing' && st.status !== 'buffering')) return false;
+      if (!ws || ws.readyState !== 1) return false;
+      send({ type: 'command', command: 'pause' });
+      return true;
+    },
     _message: onMessage
   };
 }
