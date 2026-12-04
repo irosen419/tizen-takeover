@@ -176,6 +176,9 @@ async function main() {
     assert.strictEqual(link.pause(), true);
     assert.strictEqual(pauses(), 2);
     assert.deepStrictEqual(ws.sent.filter((m) => m.command === 'pause')[0], { type: 'command', command: 'pause' });
+    ws.say({ type: 'device_changed', is_active: false });
+    assert.strictEqual(link.pause(), false, 'another speaker plays (Echo, phone, browser)');
+    assert.strictEqual(pauses(), 2);
     link.close();
   });
 
@@ -350,6 +353,22 @@ async function main() {
       assert.strictEqual(pauses(), before);
       await api('POST', '/api/lights', { on: false });
       await api('POST', '/api/lights', { follow: false });
+    });
+
+    await check('hub: another speaker playing while the Pi speaker is away is never paused', async () => {
+      await api('POST', '/api/speaker', { state: 'gone' });
+      ws.say({ type: 'device_changed', is_active: false });
+      const before = pauses();
+      ws.say({ type: 'playback_changed', status: 'playing' });
+      await sleep(30);
+      assert.strictEqual(pauses(), before);
+      ws.say({ type: 'playback_changed', status: 'paused' });
+      await api('POST', '/api/speaker', { state: 'ok' });
+      const r = await api('POST', '/api/speaker', { state: 'gone' });
+      assert.strictEqual(r.json.paused, false);
+      assert.strictEqual(pauses(), before);
+      ws.say({ type: 'device_changed', is_active: true });
+      await api('POST', '/api/speaker', { state: 'ok' });
     });
 
     await check('hub: speaker gone with nothing playing and lights off: only a log line', async () => {
