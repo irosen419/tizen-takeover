@@ -146,7 +146,17 @@ function createHa(cfg, opt) {
     try { await call('POST', '/api/services/light/' + c.service, c.body, 4000); return true; } catch (e) { return false; }
   }
 
-  return { configured: !!cfg.configured, watch: cfg.watch, has: has, snapshot: snapshot, restore: restore, fingerprint: (s) => fingerprint(s, cfg.watch) };
+  // Ask Home Assistant to poll these lights now (homeassistant.update_entity).
+  // Its Govee LAN integration only polls every 30 s, and shows what the light
+  // answered on the poll before; asked every few seconds, the state it shows
+  // is a few seconds old instead.
+  async function refresh(list) {
+    const ids = (list || []).filter(has).map((k) => cfg.entities[k]);
+    if (!ids.length) return false;
+    try { await call('POST', '/api/services/homeassistant/update_entity', { entity_id: ids }, 3000); return true; } catch (e) { return false; }
+  }
+
+  return { configured: !!cfg.configured, watch: cfg.watch, has: has, snapshot: snapshot, restore: restore, refresh: refresh, fingerprint: (s) => fingerprint(s, cfg.watch) };
 }
 
 module.exports = {

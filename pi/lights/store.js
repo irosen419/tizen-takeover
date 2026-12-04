@@ -203,7 +203,10 @@ function createStore(opt) {
       if (!e || typeof e !== 'object') return;
       // The look the engine painted was changed another way: it has ended.
       if (e.type === 'look-changed') {
-        if (s.look && !s.on && e.lookAt === s.lookAt) { setAll({ look: '' }); log('music lights: preset ended, the lights were set another way'); }
+        if (s.look && !s.on && e.lookAt === s.lookAt) {
+          setAll({ look: '' });
+          log(Array.isArray(e.off) && e.off.length ? 'music lights: preset stopped, a light was switched off another way' : 'music lights: preset ended, the lights were set another way');
+        }
         return;
       }
       // Raised before the latest switch on (a resend, or news from an older

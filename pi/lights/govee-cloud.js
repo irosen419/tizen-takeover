@@ -9,6 +9,10 @@
  *        "snapshot" ({ name, value })
  *   POST /router/api/v1/device/control   { sku, device, capability: { type,
  *        instance: "snapshot", value } }
+ *   POST /router/api/v1/device/state     { sku, device }: is the light on
+ *        (powerSwitch), as the cloud knows it. An off from Alexa or the Govee
+ *        app goes through the cloud, so the cloud knows it even when the
+ *        engine's next frame lit the light again (power()).
  *
  * The device ids and option values come from that list at run time, never
  * from the repo. Lights are matched by model (govee.LIGHTS sku). The key is
@@ -30,6 +34,7 @@ const HOST = 'openapi.api.govee.com';
 const MIN_GAP_MS = 6500;
 const LIST_EVERY_MS = 10 * 60 * 1000;
 const NAME_MAX = 60;
+const SLOW_DOWN_MS = 10 * 60 * 1000;    // after a 429, power() asks nothing for 10 minutes
 
 function defaultHttp(method, path, body, key) {
   return new Promise((resolve, reject) => {
@@ -73,6 +78,16 @@ function readDevices(reply) {
     };
   });
   return out;
+}
+
+// From a device state reply: true (on), false (off) or null (offline, unknown).
+function readPower(reply) {
+  const caps = reply && reply.payload && Array.isArray(reply.payload.capabilities) ? reply.payload.capabilities : [];
+  const online = caps.find((c) => c && c.instance === 'online');
+  if (online && online.state && online.state.value === false) return null;
+  const p = caps.find((c) => c && c.instance === 'powerSwitch');
+  const v = p && p.state ? p.state.value : undefined;
+  return v === 1 ? true : v === 0 ? false : null;
 }
 
 const same = (a, b) => String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
@@ -140,7 +155,26 @@ function createCloud(opt) {
     }
   }
 
-  return { configured: !!key, list: list, snapshotNames: snapshotNames, fire: fire };
+  // Is this light on, as Govee's cloud knows it? true, false, or null (no
+  // key, unknown light, offline, an error, or slowing down after a 429).
+  let quietUntil = -Infinity;
+  async function power(k) {
+    if (!key || now() < quietUntil) return null;
+    const d = await list(false);
+    if (!d[k]) return null;
+    try {
+      const r = await request('POST', '/router/api/v1/device/state', {
+        requestId: crypto.randomBytes(8).toString('hex'),
+        payload: { sku: d[k].sku, device: d[k].device }
+      });
+      return readPower(r);
+    } catch (e) {
+      if (/slow down/.test(e.message)) { quietUntil = now() + SLOW_DOWN_MS; log('music lights: Govee asked to slow down; not asking whether the lights are on for 10 minutes'); }
+      return null;
+    }
+  }
+
+  return { configured: !!key, list: list, snapshotNames: snapshotNames, fire: fire, power: power };
 }
 
-module.exports = { HOST: HOST, MIN_GAP_MS: MIN_GAP_MS, LIST_EVERY_MS: LIST_EVERY_MS, NAME_MAX: NAME_MAX, readDevices: readDevices, createCloud: createCloud };
+module.exports = { HOST: HOST, MIN_GAP_MS: MIN_GAP_MS, LIST_EVERY_MS: LIST_EVERY_MS, NAME_MAX: NAME_MAX, SLOW_DOWN_MS: SLOW_DOWN_MS, readDevices: readDevices, readPower: readPower, createCloud: createCloud };
