@@ -454,7 +454,7 @@ async function main() {
     await s.context.close();
   });
 
-  await check('Up next from the Pi\'s own speaker (Soloist): one line on the page, whole label, Spanish fits; never on the tile', async () => {
+  await check('Up next from the Pi\'s own speaker (Soloist): one line on the page and the 3x2 tile (not 3x1), whole label, Spanish fits', async () => {
     // A stand-in for Soloist's local WebSocket (pi/soloistws.js).
     let ws = null;
     function FakeWS() { ws = this; this.readyState = 0; setImmediate(() => { this.readyState = 1; if (this.onopen) this.onopen(); }); }
@@ -505,9 +505,33 @@ async function main() {
         await shot(s.page, 'np-upnext-after-' + lang.slice(0, 2) + (full ? '-full' : '') + '.jpg');
         if (full) await pressFullBtn(s.page, 'panel');
       }
-      assert(!(await s.page.evaluate(() => document.querySelector('.np-tile .np-next'))), 'Up next on the tile');
+      await s.page.evaluate(() => window.HUB_TEST.closePanel());
+      await until(() => s.page.evaluate(() => window.HUB_TEST.open() === null && !window.HUB_TEST.busy()), 4000, 'close');
+      // The 3x2 tile: one line above the bar, inside the tile, clear of the words and the picture.
+      await until(() => s.page.evaluate(() => { const n = document.querySelector('.np-tile .np-next'); return !!n && n.offsetParent !== null; }), 4000, 'no Up next on the 3x2 tile');
+      const tileBad = await s.page.evaluate(() => {
+        const out = [];
+        const n = document.querySelector('.np-tile .np-next').getBoundingClientRect();
+        const T = document.querySelector('.tile').getBoundingClientRect();
+        ['.np-tile .np-art', '.np-tile .np-text', '.np-tile .np-bar'].forEach((sel) => {
+          const e = document.querySelector(sel); const r = e.getBoundingClientRect();
+          if (e.offsetParent !== null && r.height && n.left < r.right - 1 && r.left < n.right - 1 && n.top < r.bottom - 1 && r.top < n.bottom - 1) out.push('overlaps ' + sel);
+        });
+        if (n.right > T.right || n.left < T.left || n.bottom > T.bottom) out.push('outside the tile');
+        if (n.height > parseFloat(getComputedStyle(document.querySelector('.np-tile .np-next')).lineHeight) * 1.5) out.push('more than one line');
+        return out;
+      });
+      assert(!tileBad.length, lang + ' 3x2 tile: ' + tileBad.join('; '));
+      assert((await problems(s.page)).length === 0, JSON.stringify(await problems(s.page)));
+      await shot(s.page, 'np-upnext-tile-3x2-' + lang.slice(0, 2) + '.png', await tileClip(s.page));
       assert(s.errors.length === 0, 'page errors: ' + s.errors.join(' | '));
       await s.context.close();
+      // A 3x1 tile has no room: no Up next.
+      const t1 = await open(x, ONLY(3, 1), { locale: lang, query: lang === 'es-ES' ? '&lang=es' : '' });
+      await until(async () => /^Canción para una mañana/.test((await tileText(t1.page)).title || ''), 6000, 'no song on 3x1');
+      assert(!(await t1.page.evaluate(() => { const n = document.querySelector('.np-tile .np-next'); return !!n && n.offsetParent !== null; })), 'Up next on the 3x1 tile');
+      assert((await problems(t1.page)).length === 0, JSON.stringify(await problems(t1.page)));
+      await t1.context.close();
       say({ type: 'queue_changed', previous: [], upcoming: [] });
     }
     mock.set('playing');
