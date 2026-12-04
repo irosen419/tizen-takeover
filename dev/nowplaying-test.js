@@ -916,6 +916,52 @@ async function vizChecks() {
     await s.context.close();
   });
 
+  await check('Lights follow switch: beside the Visualizer button on the small page and full screen (never the tile); off by default; OK switches the Pi\'s follow and music lights; the Pi\'s word wins; Spanish fits', async () => {
+    mock.set('long');
+    await control(pi, 'POST', '/api/spotify/refresh', {});
+    await control(pi, 'POST', '/api/lights', { follow: false, on: false });
+    const s = await open(pi, ONLY(3, 2), { query: '&viz=classic', locale: 'es-ES' });
+    await until(async () => /^Canción para una mañana/.test((await tileText(s.page)).title || ''), 6000, 'no long song');
+    assert((await s.page.evaluate(() => document.querySelectorAll('.np-follow').length)) === 0, 'no switch on the tile');
+    await s.page.evaluate(() => window.HUB_I18N.setLang('es'));
+    await s.page.evaluate(() => window.HUB_TEST.openPanel('nowplaying'));
+    await until(() => s.page.evaluate(() => window.HUB_TEST.open() === 'nowplaying' && !window.HUB_TEST.busy() && !!document.querySelector('.np-follow')), 4000, 'no switch on the page');
+    const look = () => s.page.evaluate(() => {
+      const b = document.querySelector('.np-follow');
+      const t = b.querySelector('.np-viz-tx');
+      const info = document.querySelector('.np-info').getBoundingClientRect();
+      const body = document.querySelector('.panel-body').getBoundingClientRect();
+      const r = b.getBoundingClientRect();
+      const sw = b.querySelector('.np-sw').getBoundingClientRect();
+      const out = [];
+      if (t.scrollWidth > t.clientWidth + 1) out.push('the word is cut: ' + t.textContent);
+      if (r.right > info.right + 1) out.push('past the right');
+      if (r.bottom > body.bottom + 1) out.push('below the page');
+      if (sw.right > r.right) out.push('switch outside the pill');
+      return { text: t.textContent, on: b.getAttribute('aria-checked'), out: out, viz: !!document.querySelector('.np-viz-btn:not(.np-follow)') };
+    });
+    let f = await look();
+    assert(f.text === 'Luces al ritmo' && f.on === 'false' && f.viz && !f.out.length, 'small page: ' + JSON.stringify(f));
+    await s.page.evaluate(() => document.querySelector('.np-follow').click());
+    await until(async () => (await control(pi, 'GET', '/api/lights')).settings.follow === true, 4000, 'the Pi never heard the tap');
+    const st = (await control(pi, 'GET', '/api/lights')).settings;
+    assert(st.on === true, 'music lights on with it');
+    await until(async () => (await look()).on === 'true', 4000, 'the switch never showed on');
+    // Full screen with the visualizer (its button): the same switch, the Pi's state.
+    await s.page.evaluate(() => document.querySelector('.np-viz-btn:not(.np-follow)').click());
+    await until(() => s.page.evaluate(() => window.HUB_TEST.mode() === 'full' && !window.HUB_TEST.busy() && !!document.querySelector('.np-follow')), 5000, 'no full screen');
+    await sleep(300);
+    f = await look();
+    assert(f.on === 'true' && !f.out.length, 'card: ' + JSON.stringify(f));
+    // Switched off another way (./hub lights follow off): the switch follows.
+    await control(pi, 'POST', '/api/lights', { follow: false, on: false });
+    await until(async () => (await look()).on === 'false', 4000, 'the switch never followed the Pi');
+    mock.set('playing');
+    await s.page.evaluate(() => window.HUB_I18N.setLang('en'));
+    assert(s.errors.length === 0, 'page errors: ' + s.errors.join(' | '));
+    await s.context.close();
+  });
+
   await check('another sound: the TV\'s own sound shows on the page (never the tile) while Spotify is quiet, with the button and the visualizer; Spotify playing wins', async () => {
     await playSong(pi, 0);
     mock.set('idle');

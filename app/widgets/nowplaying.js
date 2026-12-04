@@ -48,6 +48,11 @@
  * middle, without a readable picture the mood's colors), and the page
  * shrinks to a small card in the upper left (fitCard). At the still wash
  * level the page keeps its big picture layout. HUB_CONFIG.widgets.nowplaying
+ * Beside it, the Lights follow switch (data-np="follow", role=switch): the
+ * Pi's music lights setting "follow" (its "lightlooks" resource says where
+ * it stands; an older Pi says nothing and there is no switch). OK posts
+ * /lights/follow { on }: on also switches the lamp and bars on now, off
+ * switches them off. Off by default; nothing on the hub turns it on.
  * .visualizer false (or ?viz=off) is a hard off: no button. The Pi adds the
  * song's "vibe" (data.vibe) a moment after the song; it is not part of
  * signature(), so it changes the visualizer in place, never redraws the page.
@@ -81,7 +86,10 @@
   var vizWanted = false;   // the Visualizer button asked for it (full screen only)
   var vizAskedAt = 0;     // the hub was asked to open the visualizer (HUB_NP_REMOTE.viz)
   var vizPress = 0;        // counts presses, so an old press's check never undoes a new one
-  var otherAt = { key: '', pos: 0, at: 0, playing: false };   // where a non-Spotify sound is, counted here
+  var otherAt = { key: '', pos: 0, at: 0, playing: false };
+  var follow = null;       // Lights follow (the Pi's music lights "follow"): true, false, or null (an older Pi: no switch)
+  var followAsk = null;    // { on, at }: a tap on its way to the Pi
+  var FOLLOW_WAIT_MS = 6000;   // where a non-Spotify sound is, counted here
 
   /* ---------- small helpers ---------- */
 
@@ -699,8 +707,16 @@
     } else if (hasSong && v.kind === 'idle') {
       el('div', 'np-chips', foot);
     }
-    // The Visualizer button, while something plays or is paused.
-    if (sounding && canViz(v)) vizButton(foot, full && vizWanted);
+    // The Visualizer button and the Lights follow switch, while something
+    // plays or is paused.
+    var showViz = sounding && canViz(v);
+    var showFollow = sounding && canFollow();
+    if (showViz || showFollow) {
+      var row = el('div', 'np-actions', foot);
+      page.vizRow = row;
+      if (showViz) vizButton(row, full && vizWanted);
+      if (showFollow) followButton(row, !showViz);
+    }
     // Full screen with the visualizer moving: a small card in the upper left.
     page.compact = full && sounding && vizWanted && safe(vizCompact)() === true;
     if (page.compact) root.className += ' np-card';
@@ -797,8 +813,7 @@
   // A pill under the chips: a small waveform mark and a word. OK goes
   // through onSelect (data-np="viz"); data-key keeps the focus on it when
   // the page is drawn again, data-autofocus puts it there when it opens.
-  function vizButton(parent, on) {
-    var row = el('div', 'np-actions', parent);
+  function vizButton(row, on) {
     var b = el('div', 'f np-viz-btn' + (on ? ' is-on' : ''), row);
     b.setAttribute('data-key', 'np:viz');
     b.setAttribute('data-np', 'viz');
@@ -811,9 +826,78 @@
     mark.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false">' +
       '<path d="M3.5 12h1.5M7.5 8v8M11 5v14M14.5 9v6M18 7v10M20.5 12h.5"/></svg>';
     el('span', 'np-viz-tx', b, word);
-    page.vizRow = row;
     page.vizBtn = b;
     return b;
+  }
+
+  /* ---------- the Lights follow switch ---------- */
+
+  // The Pi's music lights (lamp and bars) follow the music while it is on.
+  // Off by default; nothing on the hub turns it on but this tap (or ./hub
+  // lights follow on). Shown only when the Pi says where it stands.
+  function canFollow() {
+    return typeof follow === 'boolean' && !!C && !!C.live && typeof C.live.post === 'function';
+  }
+
+  // What the switch shows: a tap on its way, else the Pi's word.
+  function followShown() {
+    if (followAsk && now() - followAsk.at < FOLLOW_WAIT_MS) return followAsk.on;
+    return follow === true;
+  }
+
+  // A pill like the Visualizer's, with a small switch at its end. The word
+  // stays put; the knob says on or off (green when on), so a longer Spanish
+  // word only makes the pill wider.
+  function followButton(row, first) {
+    var on = followShown();
+    var sending = !!followAsk && now() - followAsk.at < FOLLOW_WAIT_MS;
+    var b = el('div', 'f np-viz-btn np-follow' + (on ? ' is-on' : '') + (sending ? ' is-sending' : ''), row);
+    b.setAttribute('data-key', 'np:follow');
+    b.setAttribute('data-np', 'follow');
+    if (first) b.setAttribute('data-autofocus', '');
+    b.setAttribute('role', 'switch');
+    b.setAttribute('aria-checked', on ? 'true' : 'false');
+    var word = T('nowplaying.follow', 'Lights follow');
+    b.setAttribute('aria-label', word);
+    var mark = el('span', 'np-viz-ic', b);
+    mark.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' +
+      '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.2 1 2V16h5.2v-.2c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z"/></svg>';
+    el('span', 'np-viz-tx', b, word);
+    var sw = el('span', 'np-sw', b);
+    el('span', 'np-sw-knob', sw);
+    page.followBtn = b;
+    return b;
+  }
+
+  // OK on the switch: asks the Pi; the switch moves at once and settles on
+  // the Pi's answer (its push of "lightlooks" says the same to every screen).
+  function pressFollow() {
+    if (!canFollow()) return;
+    var want = !followShown();
+    var mine = { on: want, at: now() };
+    followAsk = mine;
+    redrawFollow();
+    C.live.post('/lights/follow', { on: want }, safe(function (err, r) {
+      if (followAsk !== mine) return;
+      followAsk = null;
+      if (!err && r && r.lightlooks && typeof r.lightlooks.follow === 'boolean') follow = r.lightlooks.follow;
+      redrawFollow();
+    }));
+  }
+
+  // Only the switch changes: its classes, never the page's layout.
+  function redrawFollow() {
+    var b = page && page.followBtn;
+    if (!b) return;
+    var on = followShown();
+    var sending = !!followAsk && now() - followAsk.at < FOLLOW_WAIT_MS;
+    b.className = b.className.replace(/ ?\bis-(on|sending)\b/g, '') + (on ? ' is-on' : '') + (sending ? ' is-sending' : '');
+    b.setAttribute('aria-checked', on ? 'true' : 'false');
+  }
+
+  function takeLooks(d) {
+    follow = d && typeof d === 'object' && typeof d.follow === 'boolean' ? d.follow : null;
+    if (followAsk && follow === followAsk.on) followAsk = null;
   }
 
   // OK on the button: from the expanded page the visualizer always opens
@@ -1032,7 +1116,7 @@
   function pageSignature(pv) {
     var v = pv || pageView();
     var o = v.other;
-    return JSON.stringify([o ? 1 : 0, v.kind, v.label, o && [o.title, o.sub, o.album, o.source, o.device, o.art, o.note], v.track ? canViz(v) : false,
+    return JSON.stringify([o ? 1 : 0, v.kind, v.label, o && [o.title, o.sub, o.album, o.source, o.device, o.art, o.note], v.track ? canViz(v) : false, canFollow(),
       v.next ? [v.next.title, v.next.artist] : null]);
   }
 
@@ -1144,6 +1228,13 @@
           sounds = d && typeof d === 'object' ? d : null;
           refresh(false);
         }));
+        // Music lights' Lights follow (the switch beside the Visualizer button).
+        takeLooks(ctx.live.get('lightlooks'));
+        ctx.live.on('lightlooks', safe(function (d) {
+          takeLooks(d);
+          redrawFollow();
+          refresh(false);
+        }));
         // The line to the Pi going or coming changes what is true to say.
         ctx.live.onStatus(safe(function () { refresh(false); }));
       }
@@ -1186,9 +1277,11 @@
       }
     },
 
-    // OK on the page's Visualizer button.
+    // OK on the page's Visualizer button or Lights follow switch.
     onSelect: safe(function (target, ctx) {
-      if (target && target.getAttribute && target.getAttribute('data-np') === 'viz') pressViz(ctx);
+      var what = target && target.getAttribute ? target.getAttribute('data-np') : '';
+      if (what === 'viz') pressViz(ctx);
+      else if (what === 'follow') pressFollow();
     }),
 
     onMode: function (mode, ctx) {

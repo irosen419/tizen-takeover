@@ -19,7 +19,9 @@
  *   follow    true: Spotify starting to play on the Pi's own speaker (Spotify
  *             Soloist, "Home Hub") switches music lights on (soloistws.js).
  *             Only at the moment it starts; anything else still wins.
- *             Default false.
+ *             Default false. The Lights follow switch on the TV's Now
+ *             Playing page sets it and switches music lights with it
+ *             (store.followSwitch, POST /lights/follow).
  *   rev       goes up on every change
  *
  * Presets: chill = low/low, groove = medium/medium (the demo), party = high/high.

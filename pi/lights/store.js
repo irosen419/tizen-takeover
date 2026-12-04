@@ -92,7 +92,8 @@ function createStore(opt) {
     return {
       looks: lookList().map((l) => ({ id: l.id, name: l.name, es: l.es, motion: l.motion, saved: l.saved, lamp: l.lamp.colors, bars: l.bars.colors })),
       on: s.look,
-      music: s.on
+      music: s.on,
+      follow: s.follow
     };
   }
 
@@ -130,6 +131,22 @@ function createStore(opt) {
     onRev = s.rev;
     log('music lights: switched on (Spotify started on the Pi\'s speaker)');
     return true;
+  }
+
+  // The Lights follow switch on the TV's Now Playing page (one tap, no
+  // CLI): on = follow on and music lights on now (the engine waits for a
+  // beat, and the next Spotify start switches them on again after a quiet
+  // stop); off = follow off and music lights off. Nothing else turns on.
+  function followSwitch(on) {
+    if (typeof on !== 'boolean') throw Object.assign(new Error('send { "on": true } or { "on": false }'), { status: 400 });
+    const was = s.on;
+    const f = { follow: on };
+    if (on && !s.on) Object.assign(f, { on: true, offReason: '', gaveWay: [] });
+    if (!on && s.on) Object.assign(f, { on: false, offReason: 'you', gaveWay: [] });
+    setAll(f);
+    if (!was && s.on) onRev = s.rev;
+    log('music lights: follow switched ' + (on ? 'on' : 'off') + ' on a screen' + (was !== s.on ? ', music lights ' + (s.on ? 'on' : 'off') : ''));
+    return status();
   }
 
   // The lights are about to be set another way through the hub (Ambience).
@@ -248,7 +265,7 @@ function createStore(opt) {
     return status();
   }
 
-  return { change: change, followStart: followStart, giveWay: giveWay, engineReport: engineReport, status: status, settings: () => s, screenData: screenData, saveLook: saveLook, forgetLook: forgetLook, lookById: lookById };
+  return { change: change, followStart: followStart, followSwitch: followSwitch, giveWay: giveWay, engineReport: engineReport, status: status, settings: () => s, screenData: screenData, saveLook: saveLook, forgetLook: forgetLook, lookById: lookById };
 }
 
 module.exports = { FILE: FILE, ENGINE_STALE_MS: ENGINE_STALE_MS, createStore: createStore };

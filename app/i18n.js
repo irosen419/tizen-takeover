@@ -187,6 +187,7 @@
     // The page's button that opens the visualizer full screen.
     'nowplaying.viz': 'Visualizador',
     'nowplaying.vizHide': 'Ocultar visualizador',
+    'nowplaying.follow': 'Luces al ritmo',
     'nowplaying.bandChip': 'Vestidos de {genre}',
     'nowplaying.outfit.punk': 'punk',
     'nowplaying.outfit.rock': 'rock',

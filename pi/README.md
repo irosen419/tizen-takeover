@@ -347,6 +347,8 @@ Mailbox: `lights.status`, `lights.on`, `lights.off`, `lights.set` `{ "palette": 
 
 **Song sections.** Loudness over a second or two is compared with the last few seconds: a chorus or a drop brightens the lights and moves the palette on one step, a quieter verse calms them again.
 
+**Lights follow (the switch on the TV).** The Now Playing page (expanded and full screen) has a Lights follow switch beside the Visualizer button, off by default. On: music lights switch on now and again each time Spotify starts on Home Hub (the Pi's Soloist speaker) after a quiet stop. Off: music lights off and nothing starts them by itself. It is the same setting as `./hub lights follow on|off` (`POST /lights/follow {"on": true}` from the screens), so the switch always shows where the Pi stands, after a restart too.
+
 **Wall sync (the plant wall hears the music too).** `./hub lights wall on` sends the Pi's music to the plant wall as WLED audio sync packets, so the wall's own sound moods follow the song instead of the board's mic; `./hub lights wall off` stops it (off by default, independent of music lights on/off). Needs `WLED_URL` in `pi/.env` and the board set to Receive once in its WLED page. Mailbox: `lights.set {"wall": true}`. Details, the board steps and the undo: `docs/wall-sync.md`.
 
 ### Set up (once, on the Pi)
