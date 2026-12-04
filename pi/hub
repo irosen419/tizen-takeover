@@ -8,6 +8,12 @@
 
 cd "$(dirname "$0")" || exit 1
 
+# Spotify Soloist runs on the Pi host itself (soloist/soloist.sh).
+if [ "$1" = "soloist" ]; then
+  shift
+  exec sh soloist/soloist.sh "$@"
+fi
+
 if command -v node >/dev/null 2>&1; then
   exec node hubctl.js "$@"
 fi

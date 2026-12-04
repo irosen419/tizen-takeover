@@ -378,6 +378,28 @@ Example preset file (`./hub lights add chill-moving.json`):
   "bars": { "snapshot": "Chill purple and blue" } }
 ```
 
+## Spotify on the Pi (Spotify Soloist)
+
+[Spotify Soloist](https://developer.spotify.com/documentation/soloist/tutorials/getting-started) is Spotify's own Spotify Connect player for Linux. With it the Pi is a speaker named **Home Hub** in the Spotify app: the music plays on the Pi, through PipeWire, to the Bluetooth speaker, so the music lights hear it directly. It runs on the Pi itself (not in Docker) as the user unit `soloist`. It replaces Raspotify, which Spotify stopped serving (librespot issue #1649).
+
+**Set it up once.** No sudo: the program goes in `~/.local/bin`, the units in `~/.config/systemd/user`.
+
+1. Make an API key at [developer.spotify.com/dashboard/soloist](https://developer.spotify.com/dashboard/soloist) (needs Premium). It is a different key from `SPOTIFY_CLIENT_ID`/`SPOTIFY_CLIENT_SECRET`, which stay as they are.
+2. Add it to `.env` as `SOLOIST_API_KEY` without showing it on screen:
+
+```sh
+cd ~/code/tizen-takeover && if grep -q '^SOLOIST_API_KEY=' pi/.env; then echo "SOLOIST_API_KEY is already there"; else read -rsp "Paste Soloist key: " K && echo && printf 'SOLOIST_API_KEY=%s\n' "$K" >> pi/.env && unset K && echo "Added"; fi
+```
+
+3. `cd ~/code/tizen-takeover/pi && ./hub soloist setup`: downloads the build for this Pi, installs it and starts `soloist` and the weekly update timer.
+4. On your phone, on the home Wi-Fi: Spotify, the speaker icon, **Home Hub**. Soloist keeps the sign-in in `~/.local/share/soloist`.
+
+**Commands.** `./hub soloist status` (version, running, name, port, whether the key is there, next update check; never the key), `./hub soloist update` (newest build now), `./hub soloist remove` (undo all of it: service, timer, program, saved sign-in, cache and the `SOLOIST_API_KEY` line).
+
+**Updates.** Each Soloist build stops working 90 days after it was built (it exits with code 10, and the unit then stays stopped). `soloist-update.timer` checks every Monday at 4:20 AM, swaps in a newer build only when `soloist --version` differs, and restarts the service.
+
+**Optional settings in `.env`.** `SOLOIST_NAME` (speaker name, default `Home Hub`), `SOLOIST_WS_PORT` (default 8099). Soloist's local WebSocket (play, pause, song and queue events) listens on 127.0.0.1 only, because it has no password.
+
 ## Moods (the plant wall's moods)
 
 Whole-wall looks for the plant wall's WLED controller (39 moods: 14 still ones such as Warm glow, Gallery uplight and Reading light, then Rainforest, Christmas, the Menorah family, Movie night...), set from the TV's **Moods** widget, the wall tablet, the phone, `./hub moods`, the mailbox or Home Assistant. The code is `moods/` (`controller.js` is the one place that talks to WLED for Moods); the TV only sends saved mood ids to the Pi. Each mood can also set the lamp and bars to a matching look.

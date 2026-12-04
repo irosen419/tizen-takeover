@@ -1,0 +1,10 @@
+# Downloads the newest Spotify Soloist and swaps it in when it is newer.
+# Started by soloist-update.timer; by hand: ./hub soloist update
+[Unit]
+Description=Spotify Soloist update check
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh %h/code/tizen-takeover/pi/soloist/soloist.sh update

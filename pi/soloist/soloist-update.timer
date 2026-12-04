@@ -1,0 +1,13 @@
+# Soloist builds stop working 90 days after they are built, so this checks
+# for a newer one every Monday at 4:20 AM (or soon after the next boot when
+# the Pi was off then). Nothing is replaced when the build is already the newest.
+[Unit]
+Description=Spotify Soloist update check, weekly
+
+[Timer]
+OnCalendar=Mon *-*-* 04:20:00
+Persistent=true
+RandomizedDelaySec=10min
+
+[Install]
+WantedBy=timers.target

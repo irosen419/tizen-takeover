@@ -36,6 +36,7 @@ Support folders: `dev/` (tests, screenshot scripts, laptop preview, version tool
 | `service.js` | ES5 Node | TV (TizenBrew service) | top of the file |
 | `pi/` | Node 22 CommonJS, async/await | Pi (Docker) | `pi/server.js` |
 | `pi/lights/` | Node 22 CommonJS | Pi itself, user unit `music-lights` (not Docker: it listens to the Pi's sound) | `pi/lights/engine.js` |
+| `pi/soloist/` | POSIX sh + systemd units | Pi itself, user unit `soloist` and weekly `soloist-update.timer` (not Docker: Spotify Soloist plays through PipeWire) | `pi/soloist/soloist.sh` |
 | `pi/moods/sound-player.js` | Node 22 CommonJS | Pi itself, user unit `mood-sounds` (not Docker: it plays through the Pi's speaker) | top of the file |
 | `dev/` | Node CommonJS, Playwright | laptop or cloud | `dev/run-affected.js` |
 | `studio/` | one HTML file + data | claude.ai artifact | `studio/README.md` |

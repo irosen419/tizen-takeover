@@ -1,0 +1,22 @@
+# Spotify Soloist: Spotify's own Spotify Connect player, so the Pi shows up
+# in the Spotify app as a speaker ("Home Hub") and plays through PipeWire to
+# the Bluetooth speaker. The music lights hear it like any other Pi sound.
+# A systemd user unit, installed by ./hub soloist setup (see pi/README.md,
+# "Spotify on the Pi"). Undo: ./hub soloist remove.
+# %h is your home folder; setup puts in the real path of the repo.
+[Unit]
+Description=Spotify Soloist (the Pi as a Spotify Connect speaker)
+After=pipewire.service pipewire-pulse.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/bin/sh %h/code/tizen-takeover/pi/soloist/soloist.sh run
+Restart=on-failure
+RestartSec=20
+# 10 = this Soloist build has expired; the weekly update fixes that.
+RestartPreventExitStatus=10
+TimeoutStopSec=8
+
+[Install]
+WantedBy=default.target
