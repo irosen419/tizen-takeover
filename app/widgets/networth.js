@@ -67,6 +67,7 @@
     chkFirst: 'First month saved. The change shows after {date}.',
     chkWait: 'This month waits until every card is paid.',
     chkPart: '{paid} of {of} paid',
+    chkEst: 'Estimate',
     states: {
       off: { head: 'Needs the Pi',
         line: 'Net worth comes from the hub server on the Raspberry Pi. Live updates are off on this TV: set live.server in config.js to the Pi’s address.',
@@ -596,8 +597,11 @@
       row.setAttribute('data-key', 'chk-' + r.date);
       var dt = el('span', 'nw-pchk-date nw-cut', row, dayText(r.day));
       if (r.partial) el('span', 'nw-pchk-tag', dt, fill(STRINGS.chkPart, r.partial));
+      // Worked back from the transactions (the owner, 2026-12-04): tagged and quieter.
+      if (r.estimate) { el('span', 'nw-pchk-tag', dt, STRINGS.chkEst); row.className += ' is-est'; }
       el('span', 'nw-pchk-bal', row, cash(r.balance));
       var t = r.change === null ? '' : toneOf(r.change);
+      if (i > 0 && c.months[i - 1].estimate) t += ' is-soft';
       el('span', 'nw-pchk-chg' + (t ? ' ' + t : ''), row, r.change === null ? '' : signedCash(r.change));
     }
     if (c.waiting) {

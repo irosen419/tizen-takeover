@@ -13,6 +13,10 @@
  * paid: 3, cards: 4. While a month waits, the section carries
  *   waiting: { since: '2027-01-05', missing: ['Prime Visa'], cap: '2027-01-10' }
  * The owner asked for it on 2026-12-03.
+ * Past months worked back from the transactions (not saved on the day) carry
+ * estimate: true (the owner, 2026-12-04: worth comparing against, not his
+ * pattern now). Only the six calendar months up to the newest are kept: the
+ * newest month and the five before it.
  *
  *   derive(section)   null, or { months: [{ day, date, balance, change, partial }]
  *                     oldest first (change null on the first; partial null,
@@ -60,6 +64,13 @@
     return { since: since, missing: names, cap: cap !== null && cap >= since ? cap : null };
   }
 
+  var SHOWN = 6;
+
+  function monthNum(day) {
+    var d = new Date(day * DAY);
+    return d.getUTCFullYear() * 12 + d.getUTCMonth();
+  }
+
   function cents(v) { return Math.round(v * 100); }
 
   function derive(sec) {
@@ -71,7 +82,7 @@
       if (day === null || typeof r.balance !== 'number' || !isFinite(r.balance)) continue;
       var part = null;
       if (whole(r.paid) && whole(r.cards) && r.paid < r.cards) part = { paid: r.paid, of: r.cards };
-      rows.push({ day: day, date: r.date, balance: r.balance, change: null, partial: part });
+      rows.push({ day: day, date: r.date, balance: r.balance, change: null, partial: part, estimate: r.estimate === true });
     }
     if (!rows.length) return null;
     rows.sort(function (a, b) { return a.day - b.day; });
@@ -81,10 +92,16 @@
       out.push(rows[i]);
     }
     for (i = 1; i < out.length; i++) out[i].change = (cents(out[i].balance) - cents(out[i - 1].balance)) / 100;
+    // The newest month and the five calendar months before it (changes are
+    // worked first, so the oldest one shown still has its change).
+    var top = monthNum(out[out.length - 1].day);
+    var keep = [];
+    for (i = 0; i < out.length; i++) if (monthNum(out[i].day) > top - SHOWN) keep.push(out[i]);
+    out = keep;
     var n = out.length;
     return {
       months: out,
-      latest: n > 1 ? { from: out[n - 2].day, to: out[n - 1].day, change: out[n - 1].change } : null,
+      latest: n > 1 && !out[n - 2].estimate && !out[n - 1].estimate ? { from: out[n - 2].day, to: out[n - 1].day, change: out[n - 1].change } : null,
       waiting: waitingOf(sec.waiting, out[n - 1].day)
     };
   }

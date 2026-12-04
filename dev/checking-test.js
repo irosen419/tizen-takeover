@@ -13,6 +13,8 @@
  *     per month with the newest figure; one month: the balance and the next
  *     date; 1 column, a strip; nothing clipped, no type under 0.85rem;
  *   - the panel: every month, its balance and change, the rule; full screen;
+ *   - estimated past months: only six calendar months, quiet dashed bars, a
+ *     key, an "Estimate" tag, the big figure stays on the real month;
  *   - Guest mode blurs every dollar figure;
  *   - Spanish and Spanish 25% longer with accents: nothing clipped;
  *   - no section: "Waiting for the budget app";
@@ -37,6 +39,10 @@ const CORAL = 'rgb(179, 38, 30)';
 const UP = { months: [
   { date: '2027-04-02', balance: 1602.9 }, { date: '2027-03-02', balance: 1688.2 }, { date: '2027-02-02', balance: 1395.75 },
   { date: '2027-01-05', balance: 1362.40 }, { date: '2026-12-03', balance: 1150.40 }] };
+ // Made-up: one real month and estimated months before it (the oldest outside the six).
+const EST = { months: [{ date: '2026-12-03', balance: 1150.40 }].concat([
+  ['2026-11-03', 2210.5], ['2026-10-02', 980], ['2026-09-02', 1720], ['2026-08-04', 2540], ['2026-07-02', 1990], ['2026-06-02', 1500]
+].map((r) => ({ date: r[0], balance: r[1], estimate: true }))) };
 const FIGURES = /\$|1,60|1,68|1,39|1,36|1,15|85\b|292|148|212/;
 
 let passed = 0;
@@ -230,6 +236,17 @@ async function main() {
     assert(M.derive(UP).waiting === null && M.derive({ months: UP.months, waiting: { since: '2027-05-04', missing: [] } }).waiting === null, 'none');
   });
 
+  await check('derive: estimates kept and flagged, six calendar months only, no big change against an estimate', () => {
+    const M = math();
+    const d = M.derive(EST);
+    assert(d.months.length === 6 && d.months[0].date === '2026-07-02' && d.months[5].date === '2026-12-03', 'window: ' + d.months.map((m) => m.date));
+    assert(d.months[0].estimate === true && d.months[5].estimate === false && d.months[0].change === 490, 'flags/changes: ' + JSON.stringify(d.months[0]));
+    assert(d.latest === null, 'latest against an estimate');
+    const j = M.derive({ months: [{ date: '2027-01-05', balance: 1362.4 }].concat(EST.months) });
+    assert(j.months.length === 6 && j.months[0].date === '2026-08-04' && j.latest && j.latest.change === 212, 'January: ' + JSON.stringify(j.latest));
+    assert(M.derive(UP).months.every((m) => m.estimate === false), 'no flag means real');
+  });
+
   const env = await H.start({});
   try {
     await env.setBudget(snap());
@@ -296,6 +313,27 @@ async function main() {
       } finally { await page.ctx.close(); }
       await env.setBudget(snap(W));
       await sizesClean(env, [[3, 2], [3, 3], [4, 3], [6, 4]]);
+      await sizesClean(env, [[3, 2], [3, 3], [4, 3], [6, 4]], { lang: 'es', long: true });
+      await env.setBudget(snap());
+    });
+
+    await check('estimated months: dashed bars and a key, the real month big; panel tags them; Spanish and longer clean', async () => {
+      await env.setBudget(snap(EST));
+      const d = await env.control('GET', '/api/budget');
+      const c = d.data.checkingMonths || (d.data.data && d.data.data.checkingMonths);
+      assert(c && c.months[1].estimate === true && c.months[0].estimate === undefined, 'Pi: ' + JSON.stringify(c && c.months.slice(0, 2)));
+      const page = await open(env, { w: 4, h: 3 });
+      try {
+        const t = (await text(page, SEL)).replace(/\s+/g, ' ');
+        assert(/\$1,150/.test(t) && /Saved Dec 3/.test(t) && /Dashed/.test(t), t);
+        const n = await page.evaluate((s) => [document.querySelectorAll(s + ' .ck-bar').length, document.querySelectorAll(s + ' .ck-bar.is-est').length], SEL);
+        assert(n[0] === 6 && n[1] === 5, 'bars: ' + n);
+        await H.openPanel(page, 'checking');
+        const p = (await text(page, '#panel .panel-body')).replace(/\s+/g, ' ');
+        assert(/Nov 3\s*Estimate\s*\$2,211/.test(p) && /Dec 3\s*\$1,150/.test(p) && /not saved on the day/.test(p) && !/Jun 2/.test(p), p);
+        noErrors(page);
+      } finally { await page.ctx.close(); }
+      await sizesClean(env, [[1, 2], [6, 1], [3, 2], [3, 3], [4, 3], [6, 4]]);
       await sizesClean(env, [[3, 2], [3, 3], [4, 3], [6, 4]], { lang: 'es', long: true });
       await env.setBudget(snap());
     });
