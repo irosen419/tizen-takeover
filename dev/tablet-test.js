@@ -157,7 +157,7 @@ function touchBar(page, selector, fx) {
   }, [selector, fx]);
 }
 
-function lampText(page) { return page.evaluate(() => document.querySelector('#panel [data-light="lamp"] .am-lrow-state').textContent); }
+function lampText(page) { return page.evaluate(() => document.querySelector('#panel [data-light="lamp"] .am-lcard-num').textContent); }
 
 function sheetUp(page) {
   return page.evaluate(() => {
