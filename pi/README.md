@@ -300,7 +300,7 @@ It says `Saved: 3 lights, 5 scenes, 3 moods. Screens that are on change now.` or
 - `./hub ambience scenes`: the ids of the scenes, lights and moods.
 - `./hub ambience scene chill`: apply a scene. `Chill night: applied (2 of 2 lights answered).` or `Chill night: partly applied (1 of 2 lights answered; Sengled lamp didn't answer).`
 - `./hub ambience light geeni 40` (or `on`, `off`): one light.
-- `./hub ambience mood dim`: a plant wall mood.
+- `./hub ambience mood dim`: a plant wall mood. A mood that only turns the wall off (`off`, and a scene's `"wled": "off"`) goes through Moods as Wall off, so a mood or wall effect on it ends there too.
 - `./hub ambience reset`: back to the defaults (no lights; the three plant wall moods Off, Dim and Bright).
 
 From the cloud, the Claude mailbox has the same: `ambience.status`, `ambience.scene` `{ "id": "chill" }`, `ambience.light` `{ "id": "geeni", "pct": 40 }` (or `"on": true|false`), `ambience.mood`, `ambience.set` `{ "config": { ... } }` and `ambience.reset`.
@@ -376,7 +376,7 @@ In the Govee app the lamp and the bars are two devices. A **preset** sets both t
 - `./hub lights presets` lists them; `./hub lights preset chill-moving` sets one (`off`: none). `./hub lights save "Pink"` saves what the lamp and bars show now (one color and brightness each, all that Govee reports); `./hub lights add chill.json` saves a whole preset; `./hub lights forget my-pink`; `./hub lights snapshots` lists the Govee app snapshots per light.
 - Mailbox: `lights.presets`, `lights.preset {"id": "octane"}`, `lights.save {"name": "Pink"}`, `lights.add {"look": {...}}`, `lights.forget {"id": "..."}`, `lights.snapshots`.
 - The TV's Ambience panel has a **Lamp and bars** row (OK sets one). Home Assistant (and so voice) can call the hub: `POST /api/lights` with `{"look": "octane"}` and the hub token, from a `rest_command`.
-- **Taking turns.** A preset stops music lights at once. Music lights on pause the preset; when they stop, the preset comes back (instead of putting back what Home Assistant saved). An Ambience scene with the lamp or bars, or a change in the Govee app or Home Assistant (power, effect, white, brightness), ends the preset.
+- **Taking turns.** A preset stops music lights at once. Music lights on pause the preset; when they stop, the preset comes back (instead of putting back what Home Assistant saved). An Ambience scene with the lamp or bars, or a change in the Govee app or Home Assistant (power, effect, white, brightness), ends the preset. Switching the lamp or bars **off** another way (Alexa, the Govee app) stops a moving preset and leaves that light off: its next frame would light it again, so while a preset moves the engine asks Home Assistant to poll the two lights (it does so at most every 10 s) and Govee's cloud (`GOVEE_API_KEY`) whether each is on, one light every 15 s (an off counts only after the cloud showed it on, and only when read twice in a row; at most 4,000 reads a day, every 5 minutes while the cloud answers nothing), so it can take up to about a minute. If the other light goes off within a minute it is kept off too. Log: `music lights: preset stopped (floor lamp switched off another way); left off`, then maybe `music lights: light bars switched off too; left off`; the hub says `music lights: preset stopped, a light was switched off another way`.
 
 Example preset file (`./hub lights add chill-moving.json`):
 

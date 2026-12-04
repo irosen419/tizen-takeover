@@ -228,7 +228,7 @@ const prefs = require('./prefs');
 const screenreport = require('./screenreport');
 const moodsLib = require('./moods/controller');
 
-const SERVER_VERSION = '0.68.1';
+const SERVER_VERSION = '0.69.0';
 const PROTOCOL = 1;
 
 const DEFAULT_PORT = 8097;
@@ -1085,6 +1085,16 @@ function start(options) {
     publish: (data) => {
       try { changeResource('ambience', data); } catch (e) { /* changeResource already logged it */ }
       if (moods) moods.refresh();
+    },
+    // Vibes' plant wall Off (and a scene's) is Wall off, so a mood or wall
+    // effect on it ends in the moods controller too. null: send it as before
+    // (no wall set up there, or a dry run).
+    wallOff: () => {
+      if (!moods) return null;
+      return moods.base('off', {}).then((r) => (r && r.dry ? null : 'ok'), (e) => {
+        if (!e || e.status !== 502) return null;
+        return /refused/.test(e.message || '') ? 'refused' : 'no-answer';
+      });
     }
   }));
   lights.start();
