@@ -16,6 +16,12 @@
  * mood, effect or Wall sections is on); followFx(id) plays one, marked as
  * Lights follow's (st.fx.by "follow"), only if the wall is still free;
  * followEnd() is Mood off for that effect alone, never for Ian's own pick.
+ * The board's ear for it: followSyncOn() sets the board's AudioReactive sound
+ * sync to Receive (POST /json/cfg, um.AudioReactive.sync.mode 2), so the
+ * effect hears the Pi's music (wall sync) and not its own mic, which barely
+ * hears the speaker; the mode it had is kept (st.sync.was). followSyncOff()
+ * puts that mode back, only if follow changed it and the board still says
+ * Receive. A board already on Receive is left alone both ways.
  *   createController({ env, dataDir, log, now, request, engine, lights, wledSeen,
  *                      timers, rng, put, current, today, timeoutMs })
  *     -> { start (-> the resource, to hold without a push), close, refresh, status, nowFlat, roomView (room readout), list, set(id, opts), off(opts),
@@ -78,6 +84,7 @@ const ambience = require('../ambience');
 const STATE_FILE = 'moods-state.json';
 const REQUEST_MS = 4000;
 const MAX_REPLY = 512 * 1024;
+const SYNC_RECEIVE = 2;   // WLED AudioReactive sound sync mode: 0 off (own mic), 1 send, 2 receive
 const RATE_BURST = 3;
 const RATE_EVERY_MS = 400;
 const PAUSE_MS = 5 * 60 * 1000;
@@ -211,7 +218,7 @@ function cleanResource(r) {
 /* ---------- the state file ---------- */
 
 function emptyState() {
-  return { v: 1, current: null, briByMood: {}, pair: true, tune: {}, snapshot: null, probe: null, last: null, offAt: 0, nightPicked: null, base: null, snapBase: null, fx: null };
+  return { v: 1, current: null, briByMood: {}, pair: true, tune: {}, snapshot: null, probe: null, last: null, offAt: 0, nightPicked: null, base: null, snapBase: null, fx: null, sync: null };
 }
 
 function cleanSnapshot(s) {
@@ -263,6 +270,7 @@ function loadState(file) {
   if (isObj(raw.probe)) st.probe = raw.probe;
   if (isObj(raw.last) && RESULTS.indexOf(raw.last.result) >= 0) st.last = { result: raw.last.result, at: Number(raw.last.at) || 0, why: typeof raw.last.why === 'string' ? raw.last.why : '' };
   st.offAt = Number(raw.offAt) || 0;
+  if (isObj(raw.sync) && Number.isInteger(raw.sync.was) && raw.sync.was >= 0 && raw.sync.was <= 255) st.sync = { was: raw.sync.was };
   if (!st.current && BASES.indexOf(raw.base) >= 0) st.base = raw.base;
   if (st.snapshot && BASES.indexOf(raw.snapBase) >= 0) st.snapBase = raw.snapBase;
   return st;
@@ -1919,9 +1927,12 @@ function createController(opts) {
   function followTaken() { return wallTaken() && !(st.fx && st.fx.by === 'follow' && !st.current); }
   // What a screen needs to ask: { ask, effects }. No ask when the wall is taken,
   // not set up, or the board's microphone is known to be off.
-  function followWall() {
+  // swap: asked again from the wall effect button while Lights follow is on, so
+  // Lights follow's own effect on the wall counts as free (it can be swapped).
+  function followWall(swap) {
     const effects = followChoices();
-    const ask = !!cfg.wledUrl && !catProblem && effects.length > 0 && !wallTaken() && !(st.probe && st.probe.mic === false);
+    const free = swap === true ? !followTaken() : !wallTaken();
+    const ask = !!cfg.wledUrl && !catProblem && effects.length > 0 && free && !(st.probe && st.probe.mic === false);
     return { ask, effects: ask ? effects : [], taken: followTaken() };
   }
   // The effect picked for Lights follow, only while the wall is still free (checked
@@ -1970,6 +1981,76 @@ function createController(opts) {
       return doOff({});
     });
   }
+  // Lights follow's effect is on the wall now (it started it, nobody changed it since).
+  // A wall changed or switched off outside the hub since (stale) counts as ended.
+  function followActive() { return !!(st.fx && st.fx.by === 'follow' && !st.current) && !stale(); }
+  // Follow switched the board to Receive and has not put it back yet.
+  function syncOwed() { return !!st.sync; }
+
+  // The board's AudioReactive sound sync mode from /json/cfg: { ok, mode } (mode
+  // null when the board has no such setting), or { ok: false, why }.
+  async function syncMode() {
+    const r = await wled('GET', '/json/cfg');
+    if (!r.ok) return { ok: false, why: r.why };
+    const ar = isObj(r.json.um) && isObj(r.json.um.AudioReactive) ? r.json.um.AudioReactive : null;
+    const mode = ar && isObj(ar.sync) && Number.isInteger(ar.sync.mode) ? ar.sync.mode : null;
+    return { ok: true, mode };
+  }
+  function syncWrite(mode) {
+    return wled('POST', '/json/cfg', { um: { AudioReactive: { sync: { mode } } } });
+  }
+
+  // Lights follow's effect is on: the board listens to the Pi's music (Receive).
+  // Answers { result }: ok (switched), already (it was on Receive: left alone,
+  // nothing to put back), nosync (no AudioReactive setting on the board),
+  // failed, notset or dry.
+  function followSyncOn() {
+    return queue(async () => {
+      if (catProblem || !cfg.wledUrl) return { result: 'notset' };
+      if (cfg.dry) return { result: 'dry' };
+      // Follow's effect already ended (a mood or Mood off queued first): nothing to hear.
+      if (!followActive()) return { result: 'ended' };
+      const m = await syncMode();
+      if (!m.ok) { log('moods: the board did not answer about sound sync'); return { result: 'failed' }; }
+      if (m.mode === null) { log('moods: the board has no sound sync setting (AudioReactive), left as it is'); return { result: 'nosync' }; }
+      if (m.mode === SYNC_RECEIVE) return { result: 'already' };
+      const w = await syncWrite(SYNC_RECEIVE);
+      const back = w.ok ? await syncMode() : w;
+      if (!back.ok || back.mode !== SYNC_RECEIVE) { log('moods: the board did not take sound sync receive'); return { result: 'failed' }; }
+      if (!st.sync) st.sync = { was: m.mode };
+      save();
+      log('moods: the board hears the Pi\'s music now (sound sync receive, for Lights follow)');
+      return { result: 'ok' };
+    });
+  }
+  // Lights follow's effect has ended: the board's sound sync mode goes back to
+  // what it was before follow, only if follow changed it and the board still
+  // says Receive (a change made on the board since is left). { result }: ok,
+  // ignored (nothing owed), left, kept (wall sync is on by hand: put back
+  // when it goes off), failed (kept owed, tried again next time).
+  function followSyncOff() {
+    return queue(async () => {
+      if (!st.sync) return { result: 'ignored' };
+      if (catProblem || !cfg.wledUrl || cfg.dry) return { result: 'ignored' };
+      // Wall sync on by hand still needs Receive: kept owed, put back when it goes off.
+      if (lights && lights.settings().wall) return { result: 'kept' };
+      const was = st.sync.was;
+      const m = await syncMode();
+      if (!m.ok) { log('moods: the board did not answer about sound sync, put back later'); return { result: 'failed' }; }
+      if (m.mode !== SYNC_RECEIVE) {
+        st.sync = null;
+        save();
+        log('moods: the board\'s sound sync changed since Lights follow set it, left as it is');
+        return { result: 'left' };
+      }
+      const w = await syncWrite(was);
+      if (!w.ok) { log('moods: the board did not take its sound sync back, put back later'); return { result: 'failed' }; }
+      st.sync = null;
+      save();
+      log('moods: the board listens as before (sound sync put back after Lights follow)');
+      return { result: 'ok' };
+    });
+  }
   function fxOpt(d) { const x = {}; FX_KEYS.forEach((k) => { if (d[k] !== undefined) x[k] = d[k]; }); return x; }
   function set(id, x) { return queue(() => doSet(id, x)); }
   function off(x) { return queue(() => doOff(x)); }
@@ -2009,7 +2090,7 @@ function createController(opts) {
   }
 
   return {
-    start, close, refresh, status, nowFlat, roomView, list, effects: effectsList, soundNow, set, fx: fxSet, followWall, followEffects: followChoices, followTaken, followFx, followEnd, off, base, bri, night, event, probe, tune, wall, looks,
+    start, close, refresh, status, nowFlat, roomView, list, effects: effectsList, soundNow, set, fx: fxSet, followWall, followEffects: followChoices, followTaken, followFx, followEnd, followActive, syncOwed, followSyncOn, followSyncOff, off, base, bri, night, event, probe, tune, wall, looks,
     screenAllowed, screenSet, command, http: httpCall,
     resource: build, engine: () => engine,
     debug: () => ({ director: dirHandles.size, ups: upHandles.size, pausedUntil, snapshot: copy(st.snapshot), state: copy(st) })

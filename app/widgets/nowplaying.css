@@ -679,54 +679,63 @@
 .panel.is-full .np-page.np-card .np-actions { margin-top: 0.6rem; }
 .panel.is-full .np-page.np-card .np-viz-btn { font-size: 0.85rem; padding: 0.25rem 0.85rem 0.3rem 0.6rem; }
 .panel.is-full .np-page.np-card .np-viz-ic { width: 1rem; height: 1rem; margin-right: 0.4rem; }
-/* ---------- the Lights follow switch ----------
-   The Visualizer's pill, beside it, with a small switch at its end: a dim
-   track and a grey knob when off; the knob slides right and the track goes
-   the equalizer's green when on. Only the knob moves (transform), and only
-   for a tap; a tap still on its way to the Pi dims the switch a little.
-   On the expanded page it has its own line under the Visualizer button
-   (the band's corner keeps its room); full screen it sits beside it, and
-   when that row is too narrow it wraps instead of clipping. In the small
-   card it is just the bulb and the switch, so the card stays one row. */
+/* ---------- the Lights follow bulb ----------
+   The Visualizer's pill, beside it, led by a light bulb that is the switch:
+   off, a plain grey outline; on, the bulb lights up (warm glass, short rays
+   and a soft glow behind it), never the equalizer's green. Only opacity
+   changes (the rays and the glow fade in), and a press scales the pill. A
+   tap still on its way to the Pi dims the bulb a little. While on, the wall
+   effect button (three lines, a round pill) follows it; the two wrap
+   together, never apart.
+   On the expanded page they have their own line under the Visualizer
+   button (the band's corner keeps its room); full screen they sit beside
+   it, and a row too narrow wraps instead of clipping. In the small card
+   the bulb shows without its word, so the card stays one row. */
 .np-actions { -webkit-flex-wrap: wrap; flex-wrap: wrap; margin-top: 0.25rem; margin-left: -0.75rem; }
-.np-actions > .np-viz-btn { margin-top: 0.5rem; margin-left: 0.75rem; }
+.np-actions > .np-viz-btn,
+.np-follow-group { margin-top: 0.5rem; margin-left: 0.75rem; }
+.np-follow-group { display: flex; min-width: 0; max-width: 100%; }
+.np-follow-group > .np-follow-menu { margin-left: 0.6rem; }
 .np-break { -webkit-flex: 0 0 100%; flex: 0 0 100%; height: 0; }
-.np-sw {
-  position: relative;
-  flex: 0 0 auto;
-  width: 2.1rem;
-  height: 1.2rem;
-  margin-left: 0.7rem;
-  border-radius: 1rem;
-  background: rgba(255, 255, 255, 0.16);
-}
-.np-sw-knob {
+.np-bulb { position: relative; }
+.np-bulb-svg { position: relative; display: block; width: 100%; height: 100%; }
+.np-bulb-glow {
   position: absolute;
-  left: 0.15rem;
-  top: 0.15rem;
-  width: 0.9rem;
-  height: 0.9rem;
+  left: -0.55rem;
+  top: -0.5rem;
+  right: -0.55rem;
+  bottom: -0.35rem;
   border-radius: 50%;
-  background: var(--text-2);
-  -webkit-transition: -webkit-transform 180ms cubic-bezier(0.2, 0.7, 0.2, 1);
-  transition: transform 180ms cubic-bezier(0.2, 0.7, 0.2, 1);
+  background: radial-gradient(circle at 50% 42%, rgba(255, 206, 110, 0.55) 0%, rgba(255, 206, 110, 0.18) 45%, rgba(255, 206, 110, 0) 70%);
+  opacity: 0;
+  -webkit-transition: opacity 220ms ease-out;
+  transition: opacity 220ms ease-out;
 }
-.np-follow.is-on .np-sw { background: rgba(123, 224, 160, 0.42); }
-.np-follow.is-on .np-sw-knob { background: #7be0a0; -webkit-transform: translateX(0.9rem); transform: translateX(0.9rem); }
-.np-follow.is-focused .np-sw-knob { background: var(--text); }
-.np-follow.is-focused.is-on .np-sw-knob { background: #7be0a0; }
-.np-follow.is-sending .np-sw { opacity: 0.55; }
+.np-bulb-glass { fill: rgba(255, 214, 128, 0); }
+.np-bulb-rays {
+  opacity: 0;
+  -webkit-transition: opacity 220ms ease-out;
+  transition: opacity 220ms ease-out;
+}
+.np-follow.is-on .np-viz-ic,
+.np-follow.is-focused.is-on .np-viz-ic { color: #ffd47e; }
+.np-follow.is-on .np-bulb-glass { fill: rgba(255, 214, 128, 0.45); }
+.np-follow.is-on .np-bulb-rays { opacity: 1; }
+.np-follow.is-on .np-bulb-glow { opacity: 1; }
+.np-follow.is-sending .np-bulb { opacity: 0.55; }
+.np-follow-menu { -webkit-justify-content: center; justify-content: center; padding: 0.38rem 0.55rem 0.42rem 0.55rem; }
+.np-follow-menu .np-viz-ic { margin-right: 0; }
+.np-follow-menu.is-focused .np-viz-ic { color: var(--text); }
 .panel.is-full .np-actions { margin-top: 0.5rem; }
-.panel.is-full .np-sw { width: 2.5rem; height: 1.4rem; margin-left: 0.8rem; }
-.panel.is-full .np-sw-knob { width: 1.1rem; height: 1.1rem; }
-.panel.is-full .np-follow.is-on .np-sw-knob { -webkit-transform: translateX(1.1rem); transform: translateX(1.1rem); }
+.panel.is-full .np-follow-menu { padding: 0.45rem 0.7rem 0.5rem 0.7rem; }
 .panel.is-full .np-page.np-card .np-actions { margin-top: 0.2rem; margin-left: -0.5rem; }
-.panel.is-full .np-page.np-card .np-actions > .np-viz-btn { margin-top: 0.4rem; margin-left: 0.5rem; }
+.panel.is-full .np-page.np-card .np-actions > .np-viz-btn,
+.panel.is-full .np-page.np-card .np-follow-group { margin-top: 0.4rem; margin-left: 0.5rem; }
+.panel.is-full .np-page.np-card .np-follow-group > .np-follow-menu { margin-left: 0.4rem; }
 .panel.is-full .np-page.np-card .np-follow .np-viz-tx { display: none; }
 .panel.is-full .np-page.np-card .np-follow { padding-right: 0.6rem; }
-.panel.is-full .np-page.np-card .np-sw { width: 1.8rem; height: 1rem; margin-left: 0.1rem; }
-.panel.is-full .np-page.np-card .np-sw-knob { width: 0.7rem; height: 0.7rem; }
-.panel.is-full .np-page.np-card .np-follow.is-on .np-sw-knob { -webkit-transform: translateX(0.8rem); transform: translateX(0.8rem); }
+.panel.is-full .np-page.np-card .np-follow .np-viz-ic { margin-right: 0; }
+.panel.is-full .np-page.np-card .np-follow-menu { padding: 0.25rem 0.45rem 0.3rem 0.45rem; }
 /* ---------- the wall effect picker (after Lights follow goes on) ----------
    A dark dialog over the page, the same in day and night looks. The
    preview leads (how the wall will move), then the list in two columns,

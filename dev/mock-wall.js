@@ -12,7 +12,9 @@
  *   GET  /presets.json    the saved presets: 1 Warm amber test, 2 Slow forest, 3 Wall sections, 4 Deep sea shimmer,
  *                         5 Lake 1, 6 Lake 2 (presets 4 and 5 and 6 bring bri 200, 90, 90 with them)
  *   GET  /json/info       { ver, leds: { count, maxpwr, maxseg, pwr }, ... }
- *   GET  /json/cfg        { hw: { led: { maxpwr, ledma } }, light: { gc: { bri, col, val } }, if: { live: { en } } }
+ *   GET  /json/cfg        { hw: { led: { maxpwr, ledma } }, light: { gc: { bri, col, val } }, if: { live: { en } },
+ *                         um: { AudioReactive: { enabled, sync: { port, mode } } } }
+ *   POST /json/cfg        a change; only um.AudioReactive.sync.mode is taken (0-2)
  *
  *   const w = await require('./mock-wall').start();
  *   w.url                 'http://127.0.0.1:PORT' (loopback only)
@@ -32,7 +34,11 @@
  *                         at once, keeping the brightness
  *   w.gamma(v)            the colour gamma /json/cfg reports as light.gc.col
  *                         (default 2.8; null leaves light out of cfg)
- *   w.reset()             all ok, preset 2 on, the calls forgotten
+ *   w.syncMode(m)         the AudioReactive sound sync mode /json/cfg reports
+ *                         (0 off, 1 send, 2 receive; null: no AudioReactive);
+ *                         w.syncMode() reads it. Default 0
+ *   w.cfgPosts()          the bodies POSTed to /json/cfg, in order
+ *   w.reset()             all ok, preset 2 on, sync mode 0, the calls forgotten
  *   w.close()
  *
  * Nothing here reaches a real wall: it listens on 127.0.0.1 only.
@@ -79,6 +85,7 @@ function start(opts) {
   const hanging = new Set();
   let lag = 0;
   let gamma = 2.8;
+  let syncMode = 0;
   const lagTimers = new Set();
 
   function send(res, status, body) {
@@ -142,6 +149,12 @@ function start(opts) {
         if (body && typeof body === 'object') apply(body);
         return send(res, 200, { success: true });
       }
+      if (p === '/json/cfg' && req.method === 'POST') {
+        if (mode === 'refuse') return send(res, 400, { error: 9 });
+        const m = body && body.um && body.um.AudioReactive && body.um.AudioReactive.sync ? body.um.AudioReactive.sync.mode : undefined;
+        if (syncMode !== null && Number.isInteger(m) && m >= 0 && m <= 2) syncMode = m;
+        return send(res, 200, { success: true });
+      }
       if (req.method !== 'GET') return send(res, 405, { error: 'method' });
       if (p === '/json/state') return send(res, 200, state);
       if (p === '/json/effects') return send(res, 200, effects);
@@ -151,6 +164,7 @@ function start(opts) {
       if (p === '/json/cfg') {
         const cfg = { hw: { led: { total: 164, maxpwr: 1000, ledma: 55, ins: [{ len: 164, ledma: 55 }] } }, if: { live: { en: true } } };
         if (gamma !== null) cfg.light = { 'scale-bri': 100, gc: { bri: 1, col: gamma, val: 2.8 } };
+        if (syncMode !== null) cfg.um = { AudioReactive: { enabled: true, sync: { port: 11988, mode: syncMode } } };
         return send(res, 200, cfg);
       }
       return send(res, 404, { error: 'not found' });
@@ -172,9 +186,11 @@ function start(opts) {
         set: (f) => { Object.assign(state, f || {}); },
         presetLag: (ms) => { lag = ms || 0; },
         gamma: (v) => { gamma = v === undefined ? 2.8 : v; },
+        syncMode: (m) => { if (m !== undefined) syncMode = m; return syncMode; },
+        cfgPosts: () => calls.filter((c) => c.method === 'POST' && c.path === '/json/cfg').map((c) => c.body),
         reset: () => {
           lagTimers.forEach((t) => clearTimeout(t)); lagTimers.clear();
-          state = liveState(); mode = 'ok'; posts = 0; lag = 0; gamma = 2.8; effects = names(CATALOG.fx, 190, 'FX'); calls.length = 0;
+          state = liveState(); mode = 'ok'; posts = 0; lag = 0; gamma = 2.8; syncMode = 0; effects = names(CATALOG.fx, 190, 'FX'); calls.length = 0;
         },
         close: () => new Promise((r) => {
           lagTimers.forEach((t) => clearTimeout(t)); lagTimers.clear();

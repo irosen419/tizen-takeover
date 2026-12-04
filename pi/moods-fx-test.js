@@ -446,6 +446,95 @@ async function main() {
     await c.close();
   });
 
+  await check('Lights follow\'s board ear: Receive only while its effect is on, read back, the old mode kept across a restart and put back once; wall sync by hand keeps it; no AudioReactive, no answer, dry run', async () => {
+    wall.reset();
+    const dir = tmpDir();
+    const logs = [];
+    const lightsSet = { wall: false };
+    const lights = { settings: () => lightsSet };
+    const c = mk(wall, dir, { log: (l) => logs.push(l), lights });
+    assert.strictEqual((await c.followSyncOff()).result, 'ignored', 'nothing owed');
+    assert.strictEqual(wall.calls.length, 0, 'and nothing asked');
+    assert.strictEqual((await c.followSyncOn()).result, 'ended', 'no follow effect on: nothing set');
+    assert.strictEqual(wall.calls.length, 0);
+    await c.followFx('juggles');
+    wall.syncMode(0);
+    assert.strictEqual((await c.followSyncOn()).result, 'ok');
+    assert.strictEqual(wall.syncMode(), 2);
+    assert.strictEqual(c.syncOwed(), true);
+    assert.strictEqual((await c.followSyncOn()).result, 'already', 'a second time: already on Receive');
+    assert.strictEqual(c.debug().state.sync.was, 0, 'still the first mode');
+    await c.close();
+    const c2 = mk(wall, dir, { lights });
+    assert.strictEqual(c2.syncOwed(), true, 'kept across a restart');
+    // Wall sync on by hand: kept owed, put back once it is off.
+    lightsSet.wall = true;
+    assert.strictEqual((await c2.followSyncOff()).result, 'kept');
+    assert.strictEqual(wall.syncMode(), 2);
+    lightsSet.wall = false;
+    // No answer: kept owed, tried again later.
+    wall.mode('down');
+    assert.strictEqual((await c2.followSyncOff()).result, 'failed');
+    assert.strictEqual(c2.syncOwed(), true);
+    wall.mode('ok');
+    assert.strictEqual((await c2.followSyncOff()).result, 'ok');
+    assert.strictEqual(wall.syncMode(), 0);
+    assert.strictEqual(c2.syncOwed(), false);
+    assert.strictEqual((await c2.followSyncOff()).result, 'ignored', 'put back once');
+    // A board on Receive before follow: nothing written, nothing owed.
+    wall.syncMode(2);
+    const n = wall.cfgPosts().length;
+    assert.strictEqual((await c2.followSyncOn()).result, 'already');
+    assert.strictEqual(c2.syncOwed(), false);
+    assert.strictEqual(wall.cfgPosts().length, n);
+    // A board that refuses the write.
+    wall.syncMode(0);
+    wall.mode('refuse');
+    assert.strictEqual((await c2.followSyncOn()).result, 'failed');
+    assert.strictEqual(c2.syncOwed(), false);
+    wall.mode('ok');
+    // A mode changed on the board since: left, and forgotten.
+    await c2.followSyncOn();
+    wall.syncMode(1);
+    assert.strictEqual((await c2.followSyncOff()).result, 'left');
+    assert.strictEqual(wall.syncMode(), 1);
+    assert.strictEqual(c2.syncOwed(), false);
+    await c2.close();
+    // A board without AudioReactive.
+    wall.reset();
+    wall.syncMode(null);
+    const c3 = mk(wall);
+    await c3.followFx('juggles');
+    assert.strictEqual((await c3.followSyncOn()).result, 'nosync');
+    assert.strictEqual(wall.cfgPosts().length, 0);
+    await c3.close();
+    // Dry run and no wall: nothing sent.
+    wall.reset();
+    const c4 = ctl.createController({ env: { WLED_URL: wall.url, MOODS_DRY: '1' }, dataDir: tmpDir() });
+    assert.strictEqual((await c4.followSyncOn()).result, 'dry');
+    assert.strictEqual(wall.calls.length, 0);
+    await c4.close();
+    const c5 = ctl.createController({ env: {}, dataDir: tmpDir() });
+    assert.strictEqual((await c5.followSyncOn()).result, 'notset');
+    await c5.close();
+    assert.ok(logs.length > 0 && logs.every((l) => /^moods: /.test(l) && l.indexOf(String(wall.port)) < 0), logs.join(' | '));
+  });
+
+  await check('Lights follow: followActive is true only while its own effect is on', async () => {
+    wall.reset();
+    const c = mk(wall);
+    assert.strictEqual(c.followActive(), false);
+    await c.followFx('juggles');
+    assert.strictEqual(c.followActive(), true);
+    await c.fx('candle', {});
+    assert.strictEqual(c.followActive(), false, 'another effect over it');
+    await c.off({});
+    await c.followFx('juggles');
+    await c.followEnd();
+    assert.strictEqual(c.followActive(), false, 'ended');
+    await c.close();
+  });
+
   await check('Lights follow: a wall changed outside the hub since (stale) is left alone and loses the mark', async () => {
     wall.reset();
     let seen = null;

@@ -1615,6 +1615,48 @@ async function main() {
     assert.strictEqual((await mail('moods.sound', { on: true })).message, 'No mood is on, so nothing changed.');
   });
 
+  await check('Lights follow wall effect button: { on: true, ask: true } asks again and changes nothing; its own effect can be swapped, Ian\'s own wall and follow off give no question', async () => {
+    const pause = () => new Promise((r) => setTimeout(r, 1300));   // the screens' rate limit
+    await api('POST', '/api/moods/off', {});
+    await api('POST', '/api/lights', { follow: false, on: false });
+    await pause();
+    // Follow off: no question, and nothing switched on.
+    let r = await scr('POST', '/lights/follow', { on: true, ask: true });
+    assert.strictEqual(r.status, 200, JSON.stringify(r.body));
+    assert.deepStrictEqual(r.body.wall, { result: 'off' });
+    assert.strictEqual((await lightsSt()).settings.follow, false);
+    assert.strictEqual((await lightsSt()).settings.on, false, 'the lamp and bars stay off');
+    await pause();
+    assert.strictEqual((await scr('POST', '/lights/follow', { on: false, ask: true })).status, 400);
+    assert.strictEqual((await scr('POST', '/lights/follow', { on: true, ask: 'yes' })).status, 400);
+    assert.strictEqual((await scr('POST', '/lights/follow', { on: true, ask: true, fx: 'juggles' })).status, 400);
+    await pause();
+    r = await scr('POST', '/lights/follow', { on: true });
+    assert.strictEqual(r.body.wall.ask, true);
+    r = await scr('POST', '/lights/follow', { on: true, fx: 'juggles' });
+    assert.strictEqual((await nowOf()).fx, 'juggles');
+    // The lamp and bars gave way since: asking again never switches them back on.
+    await api('POST', '/api/lights', { on: false });
+    await pause();
+    r = await scr('POST', '/lights/follow', { on: true, ask: true });
+    assert.strictEqual(r.body.wall.ask, true, 'its own effect can be swapped');
+    assert.strictEqual(r.body.wall.effects.length, 8);
+    assert.strictEqual((await lightsSt()).settings.on, false, 'asking changed nothing');
+    assert.strictEqual((await nowOf()).fx, 'juggles', 'the wall untouched by asking');
+    r = await scr('POST', '/lights/follow', { on: true, fx: 'waterfall' });
+    assert.strictEqual(r.body.wall.result, 'ok');
+    assert.strictEqual((await nowOf()).fx, 'waterfall');
+    await pause();
+    // Ian's own mood on the wall: no question.
+    await api('POST', '/api/moods/fx', { id: 'candle' });
+    r = await scr('POST', '/lights/follow', { on: true, ask: true });
+    assert.deepStrictEqual(r.body.wall, { ask: false, effects: [], taken: true });
+    assert.strictEqual((await nowOf()).fx, 'candle');
+    await api('POST', '/api/moods/off', {});
+    await api('POST', '/api/lights', { follow: false, on: false });
+    await pause();
+  });
+
   await check('Lights follow and the wall: the switch asks only while the wall is free, plays the pick, and its off, ./hub, HA and the speaker end only its own effect', async () => {
     const pause = () => new Promise((r) => setTimeout(r, 1300));   // the screens' rate limit
     await api('POST', '/api/moods/off', {});
@@ -1627,7 +1669,7 @@ async function main() {
     assert.strictEqual(r.body.wall.effects.length, 8);
     assert.strictEqual(r.body.wall.effects[0].id, 'ripple-peak');
     r = await scr('POST', '/lights/follow', { on: true, fx: 'juggles' });
-    assert.deepStrictEqual(r.body.wall, { result: 'ok', fx: 'juggles' });
+    assert.deepStrictEqual(r.body.wall, { result: 'ok', fx: 'juggles', sync: 'ok' });
     assert.strictEqual((await nowOf()).fx, 'juggles');
     assert.strictEqual((await lightsSt()).settings.follow, true);
     r = await scr('POST', '/lights/follow', { on: false });
@@ -1699,7 +1741,7 @@ async function main() {
       assert.strictEqual(r.body.wall.ask, true, JSON.stringify(r.body.wall));
       await pause();
       r = await scr2('POST', '/lights/follow', { on: true, fx: 'juggles' });
-      assert.deepStrictEqual(r.body.wall, { result: 'ok', fx: 'juggles' });
+      assert.deepStrictEqual(r.body.wall, { result: 'ok', fx: 'juggles', sync: 'ok' });
       assert.strictEqual(wall.state().on, true, 'the wall follows the music');
       await pause();
       r = await scr2('POST', '/lights/follow', { on: false });
@@ -1714,6 +1756,82 @@ async function main() {
       await api2('POST', '/api/lights', { follow: false, on: false });
       await stop(h2);
     }
+  });
+
+  await check('Lights follow and wall sync: its effect turns wall sync on and the board to Receive; its end puts back only what it switched', async () => {
+    const pause = () => new Promise((r) => setTimeout(r, 1300));   // the screens' rate limit
+    const settle = async (fn) => { for (let i = 0; i < 40 && !fn(); i++) await new Promise((res) => setTimeout(res, 25)); };
+    await api('POST', '/api/moods/off', {});
+    await api('POST', '/api/lights', { follow: false, on: false, wall: false });
+    wall.syncMode(0);
+    const cfg0 = wall.cfgPosts().length;
+    await pause();
+    // The switch alone (no effect yet) changes nothing on the board.
+    let r = await scr('POST', '/lights/follow', { on: true });
+    assert.strictEqual(r.body.wall.ask, true);
+    assert.strictEqual((await lightsSt()).settings.wall, false, 'no effect, no wall sync');
+    assert.strictEqual(wall.cfgPosts().length, cfg0);
+    r = await scr('POST', '/lights/follow', { on: true, fx: 'ripple-peak' });
+    assert.deepStrictEqual(r.body.wall, { result: 'ok', fx: 'ripple-peak', sync: 'ok' });
+    let ls = (await lightsSt()).settings;
+    assert.deepStrictEqual([ls.wall, ls.wallBy], [true, 'follow']);
+    assert.strictEqual(wall.syncMode(), 2, 'the board receives');
+    assert.deepStrictEqual(wall.cfgPosts().slice(-1)[0], { um: { AudioReactive: { sync: { mode: 2 } } } }, 'only the mode is written');
+    // Follow off: Mood off, wall sync off, the board back on its mic.
+    await pause();
+    r = await scr('POST', '/lights/follow', { on: false });
+    assert.strictEqual(r.body.wall.result, 'ok');
+    ls = (await lightsSt()).settings;
+    assert.deepStrictEqual([ls.wall, ls.wallBy], [false, '']);
+    assert.strictEqual(wall.syncMode(), 0, 'the board listens with its mic again');
+    // Mood off by hand over follow's effect puts them back too.
+    await api('POST', '/api/command', { type: 'follow', data: { on: true, fx: 'juggles' } });
+    assert.strictEqual(wall.syncMode(), 2);
+    await api('POST', '/api/moods/off', {});
+    await settle(() => wall.syncMode() === 0);
+    assert.strictEqual(wall.syncMode(), 0, 'Mood off');
+    assert.strictEqual((await lightsSt()).settings.wall, false);
+    // A mood over it ends it as well.
+    await api('POST', '/api/command', { type: 'follow', data: { on: true, fx: 'juggles' } });
+    await api('POST', '/api/moods/set', { id: 'warm-glow', pair: false });
+    await settle(() => wall.syncMode() === 0);
+    assert.strictEqual(wall.syncMode(), 0, 'a mood over it');
+    assert.strictEqual((await lightsSt()).settings.wall, false);
+    await api('POST', '/api/moods/off', {});
+    // Ian's own wall sync is never switched off, and the board then stays on Receive.
+    await api('POST', '/api/lights', { wall: true });
+    await api('POST', '/api/command', { type: 'follow', data: { on: true, fx: 'juggles' } });
+    assert.strictEqual((await lightsSt()).settings.wallBy, '', 'wall sync was already his');
+    await api('POST', '/api/command', { type: 'follow', data: { on: false } });
+    assert.strictEqual((await lightsSt()).settings.wall, true, 'his wall sync stays on');
+    assert.strictEqual(wall.syncMode(), 2, 'and the board keeps receiving for it');
+    await api('POST', '/api/lights', { wall: false });
+    await settle(() => wall.syncMode() === 0);
+    assert.strictEqual(wall.syncMode(), 0, 'his wall sync off: the board back on its mic');
+    // A board already on Receive is left on Receive; one changed on its page since is left as it is.
+    wall.syncMode(2);
+    const before = wall.cfgPosts().length;
+    await api('POST', '/api/command', { type: 'follow', data: { on: true, fx: 'juggles' } });
+    await api('POST', '/api/command', { type: 'follow', data: { on: false } });
+    assert.strictEqual(wall.syncMode(), 2);
+    assert.strictEqual(wall.cfgPosts().length, before, 'nothing written');
+    wall.syncMode(0);
+    await api('POST', '/api/command', { type: 'follow', data: { on: true, fx: 'juggles' } });
+    wall.syncMode(1);
+    await api('POST', '/api/command', { type: 'follow', data: { on: false } });
+    assert.strictEqual(wall.syncMode(), 1, 'a mode set on the board since is left');
+    // The speaker going away ends it.
+    wall.syncMode(0);
+    await api('POST', '/api/command', { type: 'follow', data: { on: true, fx: 'freqwave' } });
+    await api('POST', '/api/speaker', { state: 'ok' });
+    await api('POST', '/api/speaker', { state: 'gone' });
+    await settle(() => wall.syncMode() === 0);
+    assert.strictEqual(wall.syncMode(), 0, 'the speaker went away');
+    assert.strictEqual((await lightsSt()).settings.wall, false);
+    await api('POST', '/api/speaker', { state: 'ok' });
+    await api('POST', '/api/lights', { follow: false, on: false });
+    assert.ok(logs.some((l) => / moods: the board hears the Pi's music now \(sound sync receive, for Lights follow\)$/.test(l)));
+    assert.ok(logs.some((l) => / music lights: wall sync off, Lights follow's wall effect ended$/.test(l)));
   });
 
   await check('logs: every Moods line starts "moods:" and holds no address, token, mood name or id', () => {

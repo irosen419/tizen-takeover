@@ -155,6 +155,8 @@ function fakeHa(initial, slowMs) {
       return copy;
     },
     restore: async (k, s) => { calls.push({ k: k, s: s }); states[k] = JSON.parse(JSON.stringify(s)); return true; },
+    refreshes: [],
+    refresh: async function (list) { this.refreshes.push(list.slice()); return true; },
     fingerprint: (s) => haLib.fingerprint(s, 'full')
   };
 }
@@ -649,6 +651,31 @@ async function main() {
     assert.strictEqual(storeLib.createStore({ dataDir: dir }).settings().on, false, 'kept across a restart');
   });
 
+  await check('store: Lights follow\'s wall sync is marked as its own, undone only while still its own, and never set by a person', () => {
+    const dir = tmpDir();
+    const st = storeLib.createStore({ dataDir: dir });
+    assert.strictEqual(st.settings().wallBy, '');
+    assert.strictEqual(st.followWallOn(), true);
+    assert.deepStrictEqual([st.settings().wall, st.settings().wallBy], [true, 'follow']);
+    assert.strictEqual(st.followWallOn(), false, 'already on');
+    assert.strictEqual(storeLib.createStore({ dataDir: dir }).settings().wallBy, 'follow', 'kept across a restart');
+    assert.strictEqual(st.followWallOff(), true);
+    assert.deepStrictEqual([st.settings().wall, st.settings().wallBy], [false, '']);
+    assert.strictEqual(st.followWallOff(), false, 'nothing to undo');
+    // A person's switch is theirs.
+    st.change({ wall: true });
+    assert.strictEqual(st.followWallOn(), false);
+    assert.strictEqual(st.followWallOff(), false, 'his wall sync stays on');
+    assert.strictEqual(st.settings().wall, true);
+    st.change({ wall: false });
+    st.followWallOn();
+    st.change({ wall: true });
+    assert.strictEqual(st.settings().wallBy, '', 'switched by hand while follow had it: his now');
+    assert.strictEqual(st.followWallOff(), false);
+    assert.throws(() => st.change({ wallBy: 'follow' }), /400|not|unknown|only/i);
+    assert.strictEqual(settingsLib.clean({ wall: false, wallBy: 'follow' }).wallBy, '', 'no mark without wall sync');
+  });
+
   await check('store: extraLooks (Moods\' own looks) are picked by id and painted, never listed', () => {
     const extra = [{ id: 'mood-test', name: 'Test', lamp: { brightness: 20, color: [255, 0, 0] }, bars: { brightness: 20, color: [0, 0, 255] } }];
     const st = storeLib.createStore({ dataDir: tmpDir(), extraLooks: () => extra });
@@ -878,6 +905,229 @@ async function main() {
     assert.deepStrictEqual(await g.e.watch(), []);
     assert.deepStrictEqual(await g.e.watch(), []);
     assert.ok(g.e.looking(), 'the preset is still on');
+  });
+
+  // An engine whose Govee cloud says whether each light is on (power).
+  const cloudRig = (power, haWatch) => {
+    const g = rig();
+    if (haWatch) g.ha.watch = haWatch;
+    g.cloudCalls = [];
+    g.e = engineLib.createEngine({
+      addresses: { lamp: 'x', bars: 'y' },
+      send: (k, buf) => {
+        const msg = JSON.parse(buf.toString()).msg;
+        g.sent.push({ k: k, t: g.t.now, msg: msg });
+        if (g.ha.states[k] && msg.cmd === 'brightness') g.ha.states[k] = { on: true, available: true, brightness: Math.round(msg.data.value * 2.55), colorMode: 'rgb', rgb: [47, 181, 163], kelvin: null, effect: null };
+      },
+      ha: g.ha, now: () => g.t.now, log: (s) => g.logs.push(s), capture: null, delayMs: 0,
+      cloud: { configured: true, fire: async () => true, snapshotNames: async () => ({}), power: async (k) => { g.cloudCalls.push({ k: k, t: g.t.now }); return power[k]; } }
+    });
+    return g;
+  };
+  const turnsOff = (g, k, from) => g.sent.filter((x) => x.k === k && x.msg.cmd === 'turn' && x.msg.data.value === 0 && x.t >= (from || 0)).length;
+  // Watch every 3 s for ms, as the engine's timer does, frames in between.
+  const watchFor = async (g, ms) => { for (let t = 0; t < ms; t += engineLib.WATCH_EVERY_MS) { await tick(g, engineLib.WATCH_EVERY_MS); await g.e.watch(); } };
+
+  await check('engine: a moving preset\'s light switched off another way (Home Assistant) stops the preset and stays off; the other light follows within a minute', async () => {
+    const g = rig();
+    hubLook(g, { look: 'magenta-wave' });
+    await tick(g, 1200);
+    g.t.now += engineLib.WATCH_SETTLE_MS;
+    await g.e.watch();                       // notes the preset's state
+    assert.ok(g.ha.refreshes.length >= 1, 'Home Assistant asked to poll the lights');
+    assert.deepStrictEqual(g.ha.refreshes[0].sort(), ['bars', 'lamp']);
+    g.ha.states.lamp = Object.assign({}, g.ha.states.lamp, { on: false });   // Alexa: lamp off
+    const t0 = g.t.now;
+    assert.deepStrictEqual(await g.e.watch(), ['lamp']);
+    assert.strictEqual(g.e.looking(), null, 'preset stopped');
+    assert.ok(turnsOff(g, 'lamp', t0) >= 1, 'the lamp is sent off (a frame may have lit it again)');
+    assert.strictEqual(turnsOff(g, 'bars', t0), 0, 'the bars are left alone');
+    const ev = g.e.report().events.find((x) => x.type === 'look-changed');
+    assert.deepStrictEqual([ev.lookAt, ev.lights, ev.off], [g.settings.lookAt, ['lamp'], ['lamp']]);
+    assert.ok(g.logs.indexOf('music lights: preset stopped (floor lamp switched off another way); left off') >= 0, g.logs.join(' | '));
+    const t1 = g.t.now;
+    await tick(g, 5000);
+    assert.strictEqual(ptReals(g, 'lamp', t1).length + ptReals(g, 'bars', t1).length, 0, 'no more frames');
+    // The bars go off a moment later (a group "lights off"): kept off too.
+    g.ha.states.bars = Object.assign({}, g.ha.states.bars, { on: false });
+    assert.deepStrictEqual(await g.e.watch(), ['bars']);
+    assert.ok(turnsOff(g, 'bars', t1) >= 1);
+    assert.ok(g.logs.indexOf('music lights: light bars switched off too; left off') >= 0, g.logs.join(' | '));
+    // Nothing repaints when the hub's answer still names the old preset.
+    g.e.applyHub({ settings: Object.assign({}, g.settings), look: lookById('magenta-wave'), song: { bpm: 0 } }, 0);
+    const t2 = g.t.now;
+    await tick(g, 3000);
+    assert.strictEqual(ptReals(g, 'lamp', t2).length, 0);
+  });
+
+  await check('engine: after a switch-off stopped a preset, the other light left on is not touched, and the watch ends after a minute', async () => {
+    const g = rig();
+    hubLook(g, { look: 'magenta-wave' });
+    await tick(g, 1200);
+    g.t.now += engineLib.WATCH_SETTLE_MS;
+    await g.e.watch();
+    g.ha.states.lamp = Object.assign({}, g.ha.states.lamp, { on: false });
+    await g.e.watch();
+    const t0 = g.t.now;
+    await watchFor(g, engineLib.AFTER_OFF_MS + 6000);
+    assert.strictEqual(turnsOff(g, 'bars', t0), 0);
+    const n = g.ha.refreshes.length;
+    g.ha.states.bars = Object.assign({}, g.ha.states.bars, { on: false });
+    assert.deepStrictEqual(await g.e.watch(), [], 'past the minute: nothing more');
+    assert.strictEqual(g.ha.refreshes.length, n, 'no more polls asked for');
+  });
+
+  await check('engine: Govee\'s cloud seeing a moving preset\'s light go from on to off stops it; one cloud read every 15 s, taking turns', async () => {
+    const power = { lamp: true, bars: true };
+    const g = cloudRig(power, 'off');        // Home Assistant noticing off: the cloud alone
+    hubLook(g, { look: 'magenta-wave' });
+    await tick(g, 1200);
+    g.t.now += engineLib.WATCH_SETTLE_MS;
+    await watchFor(g, 30000);
+    assert.ok(g.e.looking(), 'still on');
+    assert.ok(g.cloudCalls.length >= 2 && g.cloudCalls.length <= 3, g.cloudCalls.length + ' cloud reads in 30 s');
+    assert.deepStrictEqual(g.cloudCalls.slice(0, 2).map((c) => c.k), ['lamp', 'bars']);
+    for (let i = 1; i < g.cloudCalls.length; i++) assert.ok(g.cloudCalls[i].t - g.cloudCalls[i - 1].t >= engineLib.CLOUD_POWER_EVERY_MS);
+    assert.deepStrictEqual(g.ha.refreshes, [], 'Home Assistant noticing is off: no polls asked for');
+    power.bars = false;                      // the Govee app: bars off
+    const nb = g.cloudCalls.length;
+    await watchFor(g, 18000);
+    assert.ok(g.e.looking(), 'one off read is not enough (the cloud may be catching up)');
+    await watchFor(g, 30000);
+    const after = g.cloudCalls.slice(nb).map((c) => c.k);
+    assert.deepStrictEqual(after.slice(after.indexOf('bars'), after.indexOf('bars') + 2), ['bars', 'bars'], 'an off read is checked again on the same light');
+    assert.strictEqual(g.e.looking(), null);
+    assert.ok(turnsOff(g, 'bars') >= 1);
+    assert.strictEqual(turnsOff(g, 'lamp'), 0);
+    assert.deepStrictEqual(g.e.report().events.find((x) => x.type === 'look-changed').off, ['bars']);
+  });
+
+  await check('engine: the cloud saying off without ever saying on (it missed the preset\'s own turn on) stops nothing; a still preset asks nothing', async () => {
+    const g = cloudRig({ lamp: false, bars: false }, 'off');
+    hubLook(g, { look: 'magenta-wave' });
+    await tick(g, 1200);
+    g.t.now += engineLib.WATCH_SETTLE_MS;
+    await watchFor(g, 45000);
+    assert.ok(g.e.looking(), 'the preset carries on');
+    assert.strictEqual(turnsOff(g, 'lamp') + turnsOff(g, 'bars'), 0);
+    const s = cloudRig({ lamp: true, bars: true });
+    hubLook(s, { look: 'magenta-dusk' });
+    await tick(s, 1200);
+    s.t.now += engineLib.WATCH_SETTLE_MS;
+    await watchFor(s, 30000);
+    assert.deepStrictEqual([s.cloudCalls.length, s.ha.refreshes.length], [0, 0], 'a still preset is never relit, so nothing extra is asked');
+    // A still preset's light switched off still ends it (and is left off).
+    s.ha.states.lamp = Object.assign({}, s.ha.states.lamp, { on: false });
+    assert.deepStrictEqual(await s.e.watch(), ['lamp']);
+    assert.strictEqual(s.e.looking(), null);
+  });
+
+  await check('engine: music lights switched on after a switch-off stopped a preset end the after-off watch', async () => {
+    const g = rig();
+    hubLook(g, { look: 'magenta-wave' });
+    await tick(g, 1200);
+    g.t.now += engineLib.WATCH_SETTLE_MS;
+    await g.e.watch();
+    g.ha.states.lamp = Object.assign({}, g.ha.states.lamp, { on: false });
+    await g.e.watch();
+    hubLook(g, { on: true });
+    const t0 = g.t.now;
+    g.ha.states.bars = Object.assign({}, g.ha.states.bars, { on: false });
+    await g.e.watch();
+    assert.strictEqual(turnsOff(g, 'bars', t0), 0);
+  });
+
+  await check('engine: a cloud that answers nothing is asked only every 5 minutes; Home Assistant polls are asked at most every 10 s', async () => {
+    const g = cloudRig({ lamp: null, bars: null });
+    hubLook(g, { look: 'magenta-wave' });
+    await tick(g, 1200);
+    g.t.now += engineLib.WATCH_SETTLE_MS;
+    await watchFor(g, 4 * 60000);
+    assert.ok(g.cloudCalls.length >= 4 && g.cloudCalls.length <= 5, g.cloudCalls.length + ' cloud reads in 4 minutes');
+    const r = g.ha.refreshes.length;
+    assert.ok(r >= 18 && r <= 25, r + ' Home Assistant polls in 4 minutes (watched every 3 s, so every 12 s)');
+  });
+
+  await check('engine: a snapshot still waiting to be fired is dropped once its preset has stopped', async () => {
+    const g = rig();
+    const asked = [];
+    g.e = engineLib.createEngine({
+      addresses: { lamp: 'x', bars: 'y' }, send: (k, buf) => g.sent.push({ k: k, t: g.t.now, msg: JSON.parse(buf.toString()).msg }),
+      ha: g.ha, now: () => g.t.now, log: (s) => g.logs.push(s), capture: null, delayMs: 0,
+      cloud: { configured: true, fire: async (k, n, still) => { asked.push(still); return true; }, snapshotNames: async () => ({}) }
+    });
+    hubLook(g, { look: 'my-chill' }, looksLib.check({ id: 'my-chill', name: 'Chill', lamp: { snapshot: 'A' }, bars: { snapshot: 'B' } }));
+    await tick(g, 500);
+    assert.ok(asked.length === 2 && asked.every((f) => typeof f === 'function' && f() === true));
+    hubLook(g, { look: '' });
+    assert.ok(asked.every((f) => f() === false));
+  });
+
+  await check('cloud: a failed device list is not read again for a minute; power reads stop at the daily cap', async () => {
+    const t = { now: 100000 };
+    let gets = 0;
+    let fail = true;
+    const c = cloudLib.createCloud({
+      key: 'k', now: () => t.now, log: () => {},
+      http: async (m) => {
+        if (m === 'GET') { gets++; if (fail) throw new Error('Govee answered 401'); return { data: [{ sku: 'H6076', device: 'AA:BB', capabilities: [] }] }; }
+        return { payload: { capabilities: [{ instance: 'powerSwitch', state: { value: 1 } }] } };
+      }
+    });
+    assert.strictEqual(await c.power('lamp'), null);
+    t.now += 15000;
+    assert.strictEqual(await c.power('lamp'), null);
+    assert.strictEqual(gets, 1, 'not read again within the minute');
+    fail = false;
+    t.now += 60000;
+    assert.strictEqual(await c.power('lamp'), true);
+    for (let i = 1; i < cloudLib.POWER_PER_DAY; i++) await c.power('lamp');
+    assert.strictEqual(await c.power('lamp'), null, 'over the daily cap');
+    t.now += 24 * 3600 * 1000;
+    assert.strictEqual(await c.power('lamp'), true, 'a new day');
+  });
+
+  await check('cloud: power reads powerSwitch (offline is unknown); a 429 stops the reads for 10 minutes', async () => {
+    assert.strictEqual(cloudLib.readPower({ payload: { capabilities: [{ type: 'devices.capabilities.on_off', instance: 'powerSwitch', state: { value: 0 } }] } }), false);
+    assert.strictEqual(cloudLib.readPower({ payload: { capabilities: [{ instance: 'online', state: { value: true } }, { instance: 'powerSwitch', state: { value: 1 } }] } }), true);
+    assert.strictEqual(cloudLib.readPower({ payload: { capabilities: [{ instance: 'online', state: { value: false } }, { instance: 'powerSwitch', state: { value: 0 } }] } }), null);
+    assert.strictEqual(cloudLib.readPower(null), null);
+    const t = { now: 100000 };
+    const calls = [];
+    let slow = false;
+    const logs = [];
+    const c = cloudLib.createCloud({
+      key: 'k', now: () => t.now, log: (s) => logs.push(s),
+      http: async (m, p, b) => {
+        calls.push({ m: m, p: p, b: b });
+        if (m === 'GET') return { data: [{ sku: 'H6076', device: 'AA:BB', capabilities: [] }, { sku: 'H6056', device: 'CC:DD', capabilities: [] }] };
+        if (slow) throw new Error('Govee says slow down');
+        return { payload: { capabilities: [{ instance: 'powerSwitch', state: { value: 1 } }] } };
+      }
+    });
+    assert.strictEqual(await c.power('lamp'), true);
+    const st = calls.find((x) => x.p === '/router/api/v1/device/state');
+    assert.deepStrictEqual(st.b.payload, { sku: 'H6076', device: 'AA:BB' });
+    slow = true;
+    assert.strictEqual(await c.power('lamp'), null);
+    assert.ok(logs.some((l) => /slow down/.test(l)));
+    const n = calls.length;
+    t.now += cloudLib.SLOW_DOWN_MS - 1000;
+    assert.strictEqual(await c.power('bars'), null);
+    assert.strictEqual(calls.length, n, 'nothing asked while slowing down');
+    slow = false;
+    t.now += 2000;
+    assert.strictEqual(await c.power('bars'), true);
+    assert.strictEqual(await cloudLib.createCloud({ key: '' }).power('lamp'), null);
+  });
+
+  await check('store: a switch-off from the engine ends the preset with its own log line', async () => {
+    const logs = [];
+    const st = storeLib.createStore({ dataDir: tmpDir(), log: (s) => logs.push(s) });
+    st.change({ look: 'octane' });
+    st.engineReport({ events: [{ type: 'look-changed', lookAt: st.settings().lookAt, lights: ['lamp'], off: ['lamp'] }] });
+    assert.strictEqual(st.settings().look, '');
+    assert.ok(logs.indexOf('music lights: preset stopped, a light was switched off another way') >= 0, logs.join(' | '));
   });
 
   await check('store: picking a preset turns music lights off (reason look), unknown ids refused; a scene or the engine ends it', async () => {

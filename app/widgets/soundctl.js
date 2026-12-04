@@ -744,25 +744,52 @@
       el('span', 'sc-q-text', q, T(QUICK[i][1], QUICK[i][2]));
       page.qk.push(q);
     }
+    keepRail(rail, 'quick');
   }
 
   // Keeps the focused quick start on the rail in view (instant: focus never animates).
   function railTo(chip) {
-    if (!page || !page.rail || !chip) return;
+    if (!page || !page.rail || !chip || railHeld('quick')) return;
     var railW = page.rail.clientWidth;
     var left = chip.offsetLeft;
     var right = left + chip.offsetWidth;
-    var shift = page.shift || 0;
+    var shift = shiftOf(page.rail, page.shift);
     var pad = 0.4 * rem();
     if (right - shift > railW - pad) shift = right - railW + pad;
     if (left - shift < pad) shift = Math.max(0, left - pad);
     var max = Math.max(0, page.track.scrollWidth - railW);
     shift = Math.max(0, Math.min(max, shift));
     page.shift = shift;
-    page.track.style.webkitTransform = 'translateX(' + (-shift) + 'px)';
-    page.track.style.transform = 'translateX(' + (-shift) + 'px)';
+    slideRail(page.rail, page.track, shift, 'quick');
   }
 
+  // On a tablet a finger scrolls a rail itself (app/tablet.css: overflow-x
+  // auto). railTo places a rail once (its first draw: the card on in view);
+  // after that the finger owns it, so a tap, a refocus or a redraw never
+  // moves it, and railLeft keeps it where it was left across redraws. A TV
+  // slides the track by focus. docs/tablet-mode.md "Touch scrolling".
+  var railLeft = {};
+  function railHeld(name) { return !!(C && C.tablet && railLeft.hasOwnProperty(name)); }
+  function shiftOf(rail, saved) { return C && C.tablet ? rail.scrollLeft : (saved || 0); }
+  function slideRail(rail, track, shift, name) {
+    if (C && C.tablet) {
+      track.style.webkitTransform = '';
+      track.style.transform = '';
+      rail.scrollLeft = shift;
+      railLeft[name] = rail.scrollLeft;
+      return;
+    }
+    track.style.webkitTransform = 'translateX(' + (-shift) + 'px)';
+    track.style.transform = 'translateX(' + (-shift) + 'px)';
+  }
+  function keepRail(rail, name) {
+    if (!C || !C.tablet) return;
+    if (railLeft[name]) rail.scrollLeft = railLeft[name];
+    rail.addEventListener('scroll', function () {
+      // A scroll still on its way from a rail a redraw removed reads 0: not that.
+      if (document.body.contains(rail)) railLeft[name] = rail.scrollLeft;
+    });
+  }
   function fitPage(body) {
     if (!page) return;
     var r = rem();
