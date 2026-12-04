@@ -580,7 +580,9 @@
         var top = card.root.getBoundingClientRect().top;
         var above = Math.max(card.art.getBoundingClientRect().bottom, card.text.getBoundingClientRect().bottom) - top;
         var barTop = card.bar.getBoundingClientRect().top - top;
-        card.next.style.top = Math.round(above + Math.max(0, (barTop - above - nextH) / 2)) + 'px';
+        // On a tall tile it stays near the bar rather than floating mid-tile.
+        var mid = above + Math.max(0, (barTop - above - nextH) / 2);
+        card.next.style.top = Math.round(Math.max(mid, barTop - nextH - 1.6 * r)) + 'px';
         card.next.style.bottom = 'auto';
       }
       return;
