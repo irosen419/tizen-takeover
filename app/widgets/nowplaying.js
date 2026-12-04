@@ -48,7 +48,7 @@
  * middle, without a readable picture the mood's colors), and the page
  * shrinks to a small card in the upper left (fitCard). At the still wash
  * level the page keeps its big picture layout. HUB_CONFIG.widgets.nowplaying
- * Beside it, the Lights follow switch (data-np="follow", role=switch): the
+ * Beside it, the Lights follow bulb (data-np="follow", role=switch; lit when on): the
  * Pi's music lights setting "follow" (its "lightlooks" resource says where
  * it stands; an older Pi says nothing and there is no switch). OK posts
  * /lights/follow { on }: on also switches the lamp and bars on now, off
@@ -58,6 +58,10 @@
  * sound effects the wall should run (the picker, .np-pick, every time): OK on
  * one posts { on: true, fx }; "Not now" or Back leaves the wall alone. The
  * Pi ends that effect when the switch goes off; Ian's own wall is never touched.
+ * While Lights follow is on, a wall effect button (three lines, data-np=
+ * "follow-menu") sits right after the bulb: OK posts { on: true, ask: true },
+ * which changes nothing on the Pi, and opens the picker again when the wall is
+ * free or holds Lights follow's own effect (so it can be swapped).
  * .visualizer false (or ?viz=off) is a hard off: no button. The Pi adds the
  * song's "vibe" (data.vibe) a moment after the song; it is not part of
  * signature(), so it changes the visualizer in place, never redraws the page.
@@ -859,29 +863,69 @@
     return follow === true;
   }
 
-  // A pill like the Visualizer's, with a small switch at its end. The word
-  // stays put; the knob says on or off (green when on), so a longer Spanish
-  // word only makes the pill wider. Never the first focus (OK there stays
-  // Full screen or the Visualizer). In the small card only the bulb and the
-  // switch show (the word is its aria-label), so the card keeps one row.
+  // A pill like the Visualizer's: a light bulb and the words. The bulb is
+  // the switch: unlit (a grey outline) when off, lit when on (warm glass,
+  // rays and a soft glow, faded in with opacity only). A longer Spanish word
+  // only makes the pill wider. Never the first focus (OK there stays Full
+  // screen or the Visualizer). In the small card only the bulb shows (the
+  // word is its aria-label), so the card keeps one row. While it is on, the
+  // wall effect button (three lines) sits right after it.
+  var BULB_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' +
+    '<g class="np-bulb-rays"><path d="M12 .9v1.2M3.6 4.3l.9.9M20.4 4.3l-.9.9M1 11.6h1.3M21.7 11.6H23"/></g>' +
+    '<path class="np-bulb-glass" d="M12 4.2a5.6 5.6 0 0 0-3.4 10.1c.6.5 1 1.1 1 1.9V16.6h4.8v-.4c0-.8.4-1.4 1-1.9A5.6 5.6 0 0 0 12 4.2z"/>' +
+    '<path d="M9.8 19.3h4.4M10.6 22h2.8"/></svg>';
   function followButton(row) {
     var on = followShown();
     var sending = !!followAsk && now() - followAsk.at < FOLLOW_WAIT_MS;
-    var b = el('div', 'f np-viz-btn np-follow' + (on ? ' is-on' : '') + (sending ? ' is-sending' : ''), row);
+    // The bulb and the wall effect button wrap together, never apart.
+    var group = el('div', 'np-follow-group', row);
+    var b = el('div', 'f np-viz-btn np-follow' + (on ? ' is-on' : '') + (sending ? ' is-sending' : ''), group);
     b.setAttribute('data-key', 'np:follow');
     b.setAttribute('data-np', 'follow');
     b.setAttribute('role', 'switch');
     b.setAttribute('aria-checked', on ? 'true' : 'false');
     var word = T('nowplaying.follow', 'Lights follow');
     b.setAttribute('aria-label', word);
-    var mark = el('span', 'np-viz-ic', b);
-    mark.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' +
-      '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.2 1 2V16h5.2v-.2c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z"/></svg>';
+    var mark = el('span', 'np-viz-ic np-bulb', b);
+    el('span', 'np-bulb-glow', mark);
+    var svg = el('span', 'np-bulb-svg', mark);
+    svg.innerHTML = BULB_SVG;
     el('span', 'np-viz-tx', b, word);
-    var sw = el('span', 'np-sw', b);
-    el('span', 'np-sw-knob', sw);
     page.followBtn = b;
+    page.menuBtn = null;
+    if (on) menuButton();
     return b;
+  }
+
+  // The wall effect button: shown only while Lights follow is on, right after
+  // the bulb, so the picker can be opened again without switching off and on.
+  function menuButton() {
+    var b = page && page.followBtn;
+    if (!b || page.menuBtn) return page && page.menuBtn;
+    var m = document.createElement('div');
+    m.className = 'f np-viz-btn np-follow-menu';
+    m.setAttribute('data-key', 'np:follow-menu');
+    m.setAttribute('data-np', 'follow-menu');
+    m.setAttribute('role', 'button');
+    m.setAttribute('aria-haspopup', 'dialog');
+    var word = T('nowplaying.menu', 'Wall effect');
+    m.setAttribute('aria-label', word);
+    m.setAttribute('title', word);
+    var ic = el('span', 'np-viz-ic', m);
+    ic.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true" focusable="false">' +
+      '<path d="M4.5 7h15M4.5 12h15M4.5 17h15"/></svg>';
+    b.parentNode.appendChild(m);
+    page.menuBtn = m;
+    return m;
+  }
+
+  function dropMenu() {
+    var m = page && page.menuBtn;
+    if (!m) return;
+    // The remote's focus never stays on a button that is gone.
+    if (/\bis-focused\b/.test(m.className) && page.followBtn && C && C.focus) C.focus(page.followBtn);
+    if (m.parentNode) m.parentNode.removeChild(m);
+    page.menuBtn = null;
   }
 
   // OK on the switch: asks the Pi; the switch moves at once and settles on
@@ -908,6 +952,30 @@
       else if (want && !err && follow === true && r && r.wall && r.wall.taken === true) {
         if (C && C.toast) C.toast(T('nowplaying.pickTaken', 'Something is already on the wall, so it stays as it is'), 4000);
       } else if (!want) closePick();
+    }));
+  }
+
+  // OK on the wall effect button: asks the Pi again whether the wall is free
+  // ({ on: true, ask: true } changes nothing: not follow, not the lamp and bars).
+  // Lights follow's own effect counts as free, so it can be swapped.
+  var menuPress = 0;
+  function pressMenu() {
+    if (!canFollow() || followShown() !== true || pick || followAsk) return;   // a Lights follow tap on its way asks itself
+    var press = ++menuPress;
+    var mine = followPress;
+    C.live.post('/lights/follow', { on: true, ask: true }, safe(function (err, r) {
+      // A Lights follow tap since, or another press, has the last word.
+      if (press !== menuPress || mine !== followPress || pick || !page) return;
+      if (err || !r) {
+        if (C && C.toast) C.toast(T('nowplaying.menuFailed', 'The Pi didn\u2019t answer. Try again in a moment.'), 4000);
+        return;
+      }
+      if (r.lightlooks && typeof r.lightlooks.follow === 'boolean') { follow = r.lightlooks.follow; redrawFollow(); }
+      if (follow !== true) return;
+      if (r.wall && r.wall.ask === true) openPick(r.wall.effects, 'menu');
+      else if (r.wall && r.wall.taken === true) {
+        if (C && C.toast) C.toast(T('nowplaying.pickTaken', 'Something is already on the wall, so it stays as it is'), 4000);
+      } else if (C && C.toast) C.toast(T('nowplaying.menuNone', 'The plant wall can\u2019t follow the music right now'), 4000);
     }));
   }
 
@@ -950,13 +1018,13 @@
   function fxName(e) { return spanish() && e.es ? e.es : e.name; }
   function fxDesc(e) { return spanish() && e.descEs ? e.descEs : e.desc; }
 
-  function openPick(list) {
+  function openPick(list, from) {
     var effects = cleanEffects(list);
     if (!effects.length || !page) return;
     var last = lsGet(PICK_KEY);
     var at = 0;
     for (var i = 0; i < effects.length; i++) if (effects[i].id === last) at = i;
-    pick = { effects: effects, focus: effects[at].id, sending: '' };
+    pick = { effects: effects, focus: effects[at].id, sending: '', from: from === 'menu' ? 'menu' : 'follow' };
     // A redraw draws the picker with the page and the Back hint ("Back: not now").
     if (C && C.redrawPanel) C.redrawPanel(); else drawPick();
     var row = page && page.pickRows && page.pickRows[pick.focus];
@@ -965,13 +1033,16 @@
 
   function closePick() {
     if (!pick) return;
+    var from = pick.from;
     pick = null;
     var box = page && page.pickEl;
     if (box && box.parentNode) box.parentNode.removeChild(box);
     if (page) { page.pickEl = null; page.pickRows = null; }
     if (page && C && C.redrawPanel && C.isOpen && C.isOpen()) C.redrawPanel();
-    // Focus back on the switch.
-    if (page && page.followBtn && C && C.focus) C.focus(page.followBtn);
+    // Focus back where the picker was opened from (the wall effect button,
+    // which is there whenever Lights follow is on, else the bulb).
+    var back = page && (from === 'menu' || followShown()) && page.menuBtn ? page.menuBtn : page && page.followBtn;
+    if (back && C && C.focus) C.focus(back);
   }
 
   function effectById(id) {
@@ -1140,6 +1211,7 @@
     var sending = !!followAsk && now() - followAsk.at < FOLLOW_WAIT_MS;
     b.className = b.className.replace(/ ?\bis-(on|sending)\b/g, '') + (on ? ' is-on' : '') + (sending ? ' is-sending' : '');
     b.setAttribute('aria-checked', on ? 'true' : 'false');
+    if (on) menuButton(); else dropMenu();
   }
 
   function takeLooks(d) {
@@ -1526,12 +1598,13 @@
       }
     },
 
-    // OK on the page's Visualizer button or Lights follow switch.
+    // OK on the page's Visualizer button, Lights follow bulb or wall effect button.
     onSelect: safe(function (target, ctx) {
       var what = target && target.getAttribute ? target.getAttribute('data-np') : '';
       if (pick && what !== 'pick' && what !== 'pick-skip') return;   // the picker answers first
       if (what === 'viz') pressViz(ctx);
       else if (what === 'follow') pressFollow();
+      else if (what === 'follow-menu') pressMenu();
       else if (what === 'pick') pressPick(target.getAttribute('data-fx'));
       else if (what === 'pick-skip' && !pick.sending) closePick();   // a pick on its way finishes first
     }),
@@ -1568,6 +1641,7 @@
     onClose: function (ctx) {
       pick = null;
       followPress++;   // an answer still on its way opens no picker on a later page
+      menuPress++;
       vizWanted = false;
       vizPress++;
       page = null;

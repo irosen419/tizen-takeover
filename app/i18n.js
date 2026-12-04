@@ -188,6 +188,10 @@
     'nowplaying.viz': 'Visualizador',
     'nowplaying.vizHide': 'Ocultar visualizador',
     'nowplaying.follow': 'Luces al ritmo',
+    // The button beside the Lights follow bulb that opens the wall effect picker again.
+    'nowplaying.menu': 'Efecto de la pared',
+    'nowplaying.menuFailed': 'La Pi no respondió. Inténtalo de nuevo en un momento.',
+    'nowplaying.menuNone': 'La pared de plantas no puede seguir la música ahora',
     // The wall effect picker after Lights follow goes on.
     'nowplaying.pickOn': 'Luces al ritmo activadas',
     'nowplaying.pickTitle': '¿Iluminamos también la pared de plantas?',

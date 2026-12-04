@@ -63,6 +63,8 @@
  *                        { wall: { ask, effects } }: the board's sound effects, offered only
  *                        while nothing Ian picked is on the wall), { on: true, fx } plays the
  *                        one picked; off ends the effect it started (Mood off) and nothing else
+ *                        { on: true, ask: true } (the wall effect button) only asks again,
+ *                        changing nothing; Lights follow's own effect counts as free
  *   POST /shows/unwatch  the TV takes a watched mark off an episode: { id, season, number }
  *   POST /shows/upto     the TV marks a show watched up to an episode: { id, season, number }
  *   POST /shows/caughtup the TV marks a show caught up (every aired episode): { id }
@@ -1290,7 +1292,9 @@ function start(options) {
     try {
       const on = isObj(b) ? b.on : undefined;
       const fx = isObj(b) ? b.fx : undefined;
+      const ask = isObj(b) ? b.ask : undefined;
       if (fx !== undefined && on !== true) throw bad('"fx" goes with { "on": true }');
+      if (ask !== undefined && (ask !== true || on !== true || fx !== undefined)) throw bad('"ask" is { "on": true, "ask": true }');
       if (fx !== undefined && !moods.followEffects().some((e) => e.id === fx)) throw bad('pick one of the sound effects for Lights follow');
       const set = musicLights.settings();
       // A screen's pick that lands after follow went off elsewhere does not turn it back on.
@@ -1304,6 +1308,13 @@ function start(options) {
           what + ' is on the plant wall, so nothing was changed. Press Mood off first (or Lights follow: on for the lamp and bars only).').catch(() => {});
         log('lights follow: refused, the wall is in use');
         return { status: 200, body: { ok: true, applied: false, lightlooks: musicLights.screenData(), wall: { result: 'taken' } } };
+      }
+      // The wall effect button beside the bulb: only the question again. Nothing
+      // changes (not follow, not the lamp and bars); off since means no question.
+      if (ask === true) {
+        const looks = musicLights.screenData();
+        if (musicLights.settings().follow !== true) return { status: 200, body: { ok: true, lightlooks: looks, wall: { result: 'off' } } };
+        return { status: 200, body: { ok: true, lightlooks: looks, wall: moods.followWall(true) } };
       }
       if (!screen) lightsHa.notify('home_hub_lights_follow', '', null).catch(() => {});
       if (fx === undefined || set.follow !== true || set.on !== true) musicLights.followSwitch(on);

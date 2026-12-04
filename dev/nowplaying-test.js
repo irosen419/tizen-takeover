@@ -935,30 +935,43 @@ async function vizChecks() {
       const info = document.querySelector('.np-info').getBoundingClientRect();
       const body = document.querySelector('.panel-body').getBoundingClientRect();
       const r = b.getBoundingClientRect();
-      const sw = b.querySelector('.np-sw').getBoundingClientRect();
+      const bulb = b.querySelector('.np-bulb').getBoundingClientRect();
+      const m = document.querySelector('.np-follow-menu');
       const out = [];
-      if (t.scrollWidth > t.clientWidth + 1) out.push('the word is cut: ' + t.textContent);
+      if (getComputedStyle(t).display !== 'none' && t.scrollWidth > t.clientWidth + 1) out.push('the word is cut: ' + t.textContent);
       if (r.right > info.right + 1) out.push('past the right');
       if (r.bottom > body.bottom + 1) out.push('below the page');
-      if (sw.right > r.right) out.push('switch outside the pill');
-      return { text: t.textContent, on: b.getAttribute('aria-checked'), out: out, viz: !!document.querySelector('.np-viz-btn:not(.np-follow)') };
+      if (bulb.left < r.left || bulb.right > r.right) out.push('bulb outside the pill');
+      if (document.querySelector('.np-sw')) out.push('the old switch is still there');
+      if (m) {
+        const mr = m.getBoundingClientRect();
+        if (mr.right > info.right + 1) out.push('menu past the right');
+        if (mr.left < r.right) out.push('menu not right of the bulb');
+        if (Math.abs((mr.top + mr.bottom) / 2 - (r.top + r.bottom) / 2) > 2) out.push('menu not on the bulb\'s line');
+      }
+      const lit = getComputedStyle(b.querySelector('.np-bulb-rays')).opacity;
+      return { text: t.textContent, on: b.getAttribute('aria-checked'), menu: !!m, lit: lit, color: getComputedStyle(b.querySelector('.np-viz-ic')).color, out: out, viz: !!document.querySelector('.np-viz-btn:not(.np-follow)') };
     });
     let f = await look();
-    assert(f.text === 'Luces al ritmo' && f.on === 'false' && f.viz && !f.out.length, 'small page: ' + JSON.stringify(f));
+    assert(f.text === 'Luces al ritmo' && f.on === 'false' && !f.menu && f.viz && !f.out.length, 'small page: ' + JSON.stringify(f));
     await s.page.evaluate(() => document.querySelector('.np-follow').click());
     await until(async () => (await control(pi, 'GET', '/api/lights')).settings.follow === true, 4000, 'the Pi never heard the tap');
     const st = (await control(pi, 'GET', '/api/lights')).settings;
     assert(st.on === true, 'music lights on with it');
     await until(async () => (await look()).on === 'true', 4000, 'the switch never showed on');
+    await sleep(300);   // the glow's fade
+    f = await look();
+    assert(f.menu && f.lit === '1' && f.color === 'rgb(255, 212, 126)' && !f.out.length, 'on: lit bulb, warm not green, menu beside it: ' + JSON.stringify(f));
+    assert((await s.page.evaluate(() => document.querySelector('.np-follow-menu').getAttribute('aria-label'))) === 'Efecto de la pared', 'the menu says what it is');
     // Full screen with the visualizer (its button): the same switch, the Pi's state.
     await s.page.evaluate(() => document.querySelector('.np-viz-btn:not(.np-follow)').click());
     await until(() => s.page.evaluate(() => window.HUB_TEST.mode() === 'full' && !window.HUB_TEST.busy() && !!document.querySelector('.np-follow')), 5000, 'no full screen');
     await sleep(300);
     f = await look();
-    assert(f.on === 'true' && !f.out.length, 'card: ' + JSON.stringify(f));
+    assert(f.on === 'true' && f.menu && !f.out.length, 'card: ' + JSON.stringify(f));
     // Switched off another way (./hub lights follow off): the switch follows.
     await control(pi, 'POST', '/api/lights', { follow: false, on: false });
-    await until(async () => (await look()).on === 'false', 4000, 'the switch never followed the Pi');
+    await until(async () => { const l = await look(); return l.on === 'false' && !l.menu; }, 4000, 'the switch never followed the Pi');
     mock.set('playing');
     await s.page.evaluate(() => window.HUB_I18N.setLang('en'));
     assert(s.errors.length === 0, 'page errors: ' + s.errors.join(' | '));
@@ -1016,6 +1029,18 @@ async function vizChecks() {
       await until(async () => (await wallNow()) === 'noisemeter', 5000, 'the wall never got the pick');
       await until(() => s.page.evaluate(() => !document.querySelector('.np-pick')), 3000, 'the picker stayed up');
       assert((await s.page.evaluate(() => localStorage.getItem('homeHub.nowplaying.wallfx.v1'))) === '"noisemeter"', 'remembered for next time');
+      // The wall effect button beside the bulb opens it again (no off and on), its own effect can be swapped.
+      await rest();
+      await s.page.evaluate(() => document.querySelector('.np-follow-menu').click());
+      await until(() => s.page.evaluate(() => { const f = document.querySelector('.np-pick-row.is-focused'); return !!f && f.getAttribute('data-fx') === 'noisemeter'; }), 5000, 'the menu did not open the picker again');
+      assert((await wallNow()) === 'noisemeter', 'asking again leaves the wall as it is');
+      await s.page.keyboard.press('ArrowLeft');
+      await sleep(80);
+      await rest();
+      await s.page.keyboard.press('Enter');
+      await until(async () => (await wallNow()) === 'midnoise', 5000, 'the swap never reached the wall');
+      await until(() => s.page.evaluate(() => !document.querySelector('.np-pick')), 3000, 'the picker stayed up');
+      assert((await focused()) === 'follow-menu', 'focus back on the menu: ' + await focused());
       // Off: the effect it started ends.
       await rest();
       await s.page.evaluate(() => document.querySelector('.np-follow').click());
@@ -1023,7 +1048,7 @@ async function vizChecks() {
       // On again: the last pick has the focus; Back is Not now and leaves the wall alone.
       await rest();
       await s.page.evaluate(() => document.querySelector('.np-follow').click());
-      await until(() => s.page.evaluate(() => { const f = document.querySelector('.np-pick-row.is-focused'); return !!f && f.getAttribute('data-fx') === 'noisemeter'; }), 5000, 'the last pick was not focused');
+      await until(() => s.page.evaluate(() => { const f = document.querySelector('.np-pick-row.is-focused'); return !!f && f.getAttribute('data-fx') === 'midnoise'; }), 5000, 'the last pick was not focused');
       await s.page.keyboard.press('Escape');
       await until(() => s.page.evaluate(() => !document.querySelector('.np-pick') && window.HUB_TEST.open() === 'nowplaying'), 3000, 'Back did not close only the picker');
       assert((await wallNow()) === '', 'Not now sent nothing');
