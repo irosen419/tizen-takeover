@@ -1242,7 +1242,7 @@ const COMMANDS = {
     args: {},
     run: async (a, ctx) => {
       const r = await ctx.call('GET', '/api/lights');
-      return { message: lines(hubctl.lightsLookLines(r)), data: { looks: r.looks.map((l) => ({ id: l.id, name: l.name, motion: l.motion, saved: l.saved })), on: r.settings.look } };
+      return { message: lines(hubctl.lightsLookLines(r)), data: { looks: r.looks.map((l) => ({ id: l.id, name: l.name, motion: l.motion, saved: l.saved, facts: l.facts || null })), on: r.settings.look } };
     }
   },
   'lights.preset': {

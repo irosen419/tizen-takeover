@@ -84,6 +84,7 @@ const P = require('./preview');
 const E = require('./engine');
 const SOUNDS = require('./sounds');
 const FX = require('./effects');
+const FACTS = require('./facts');
 const CR = require('../lights/crescendo');
 const SUN = require('./sunrise');
 const ambience = require('../ambience');
@@ -880,7 +881,8 @@ function createController(opts) {
       if (param && param.night) param.night.tonight = pickedToday(m) || W.nightOf(m, ctx);
       return {
         id: m.id, name: m.name, es: m.es, desc: m.desc, descEs: m.descEs, group: m.group, sw: (m.sw || []).slice(0, 4),
-        bri: m.bri, tags: tagsOf(m, comp), param, pv, family: m.family || null, sound: !!soundOf(m)
+        bri: m.bri, tags: tagsOf(m, comp), param, pv, family: m.family || null, sound: !!soundOf(m),
+        facts: FACTS.copy(m.facts)
       };
     });
     return listCache;
@@ -1216,13 +1218,15 @@ function createController(opts) {
 
   // What a screen or ./hub moods fx shows: every effect and saved preset, in the file's order.
   function effectsList() {
-    if (!fxData) return { colorSets: [], items: [] };
+    if (!fxData) return { colorSets: [], items: [], builtIn: [] };
     const sets = fxData.colorSets.map((c) => ({ id: c.id, name: c.name, es: c.es, col: c.col.slice(), pick: c.pick }));
     const rows = fxData.effects.map((e) => {
       const set = e.via === 'own' ? null : FX.colorSetOf(fxData, e.colors);
-      return { id: e.id, kind: 'effect', group: e.group, name: e.name, es: e.es, desc: e.desc, descEs: e.descEs, via: e.via, colors: e.colors || '', swatch: set ? set.col.slice() : e.swatch.slice(), speed: e.sx, strength: e.ix, bri: e.bri, mic: e.mic === true };
-    }).concat(fxData.presets.map((e) => ({ id: e.id, kind: 'preset', group: 'saved', name: e.name, es: e.es, desc: e.desc, descEs: e.descEs, via: 'own', colors: '', swatch: e.swatch.slice(), speed: null, strength: null, bri: null, mic: false })));
-    return { colorSets: sets, items: rows };
+      return { id: e.id, kind: 'effect', group: e.group, name: e.name, es: e.es, desc: e.desc, descEs: e.descEs, via: e.via, colors: e.colors || '', swatch: set ? set.col.slice() : e.swatch.slice(), speed: e.sx, strength: e.ix, bri: e.bri, mic: e.mic === true, facts: FACTS.copy(e.facts) };
+    }).concat(fxData.presets.map((e) => ({ id: e.id, kind: 'preset', group: 'saved', name: e.name, es: e.es, desc: e.desc, descEs: e.descEs, via: 'own', colors: '', swatch: e.swatch.slice(), speed: null, strength: null, bri: null, mic: false, facts: FACTS.copy(e.facts) })));
+    // The wall picks drawn in code (Crescendo, Wall sections): only their facts.
+    const builtIn = (fxData.builtIn || []).map((e) => ({ id: e.id, name: e.name, facts: FACTS.copy(e.facts) }));
+    return { colorSets: sets, items: rows, builtIn };
   }
 
   function fxArgs(x) {
@@ -1924,10 +1928,10 @@ function createController(opts) {
   // on the board), then the board's sound effects (none when its mic is known off).
   function followChoices() {
     const c = CR.CHOICE;
-    const out = wallMap ? [{ id: c.id, name: c.name, es: c.es, desc: c.desc, descEs: c.descEs, swatch: c.swatch.slice() }] : [];
+    const out = wallMap ? [{ id: c.id, name: c.name, es: c.es, desc: c.desc, descEs: c.descEs, swatch: c.swatch.slice(), facts: FX.factsOf(fxData, c.id) }] : [];
     if (!fxData || (st.probe && st.probe.mic === false)) return out;
     return out.concat(effectsList().items.filter((e) => e.kind === 'effect' && e.group === 'sound' && e.mic)
-      .map((e) => ({ id: e.id, name: e.name, es: e.es, desc: e.desc, descEs: e.descEs, swatch: e.swatch.slice() })));
+      .map((e) => ({ id: e.id, name: e.name, es: e.es, desc: e.desc, descEs: e.descEs, swatch: e.swatch.slice(), facts: e.facts })));
   }
   // Something Ian put on the wall (a mood, a wall effect, Wall sections) is left
   // alone: no question, no effect. Wall off, or the wall as it was before any mood, is free.

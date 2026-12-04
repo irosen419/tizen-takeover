@@ -94,7 +94,7 @@ function createStore(opt) {
   function lookList() {
     return allLooks().map((l) => {
       const r = looksLib.resolve(Object.assign({}, l, { motion: 'still' }), 0);
-      return { id: l.id, name: l.name, es: l.es, motion: l.motion, saved: !!l.saved, lamp: r.lamp, bars: r.bars };
+      return { id: l.id, name: l.name, es: l.es, motion: l.motion, saved: !!l.saved, lamp: r.lamp, bars: r.bars, facts: l.facts ? JSON.parse(JSON.stringify(l.facts)) : null };
     });
   }
 
@@ -102,7 +102,7 @@ function createStore(opt) {
   // whether music lights run (a preset is then paused).
   function screenData() {
     return {
-      looks: lookList().map((l) => ({ id: l.id, name: l.name, es: l.es, motion: l.motion, saved: l.saved, lamp: l.lamp.colors, bars: l.bars.colors })),
+      looks: lookList().map((l) => ({ id: l.id, name: l.name, es: l.es, motion: l.motion, saved: l.saved, lamp: l.lamp.colors, bars: l.bars.colors, facts: l.facts })),
       on: s.look,
       music: s.on,
       follow: s.follow

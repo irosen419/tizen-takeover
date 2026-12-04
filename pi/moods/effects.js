@@ -22,11 +22,18 @@
  *   swatch }. The hub only ever selects it (never writes one); its number is
  *   found on the board by name and must be one of wall.json live.selectPresets
  *   (or protectedPresets).
+ * builtIn: the wall picks drawn in code, not by the board ({ id, name, facts }):
+ *   crescendo (pi/lights/crescendo.js, Lights follow) and sections (Wall
+ *   sections, controller.js). Only their facts are kept here.
+ * Every effect, saved preset and builtIn entry carries facts { motion, music,
+ *   sound, lights } (facts.js): checked when present; pi/vibes-facts-test.js
+ *   makes sure each has them.
  * Ids and names are checked against the same length limits as the moods.
  */
 const fs = require('fs');
 const path = require('path');
 const C = require('./catalog');
+const FACTS = require('./facts');
 
 const FILE = path.join(__dirname, 'effects.json');
 const ID_RE = /^[a-z][a-z0-9-]{0,31}$/;
@@ -34,6 +41,7 @@ const HEX_RE = /^#[0-9a-fA-F]{6}$/;
 const LIMITS = { name: 32, es: 40, desc: 90, descEs: 115 };
 const GROUPS = ['sound', 'calm'];
 const VIAS = ['colors', 'palette', 'own'];
+const BUILT_IN = ['crescendo', 'sections'];
 const isObj = (o) => !!o && typeof o === 'object' && !Array.isArray(o);
 const isByte = (n) => Number.isInteger(n) && n >= 0 && n <= 255;
 const DASHES = /[‐-―−]| - /;
@@ -95,6 +103,7 @@ function validate(d) {
     if (!Number.isInteger(e.bri) || e.bri < 10 || e.bri > 100) p(what + ' bri must be 10 to 100');
     ['mic', 'flash'].forEach((k) => { if (e[k] !== undefined && typeof e[k] !== 'boolean') p(what + ' ' + k + ' must be true or false'); });
     if (e.group === 'sound' && e.mic !== true) p(what + ' is in the sound group but not marked mic');
+    if (e.facts !== undefined) FACTS.check(e.facts, what).forEach(p);
   });
   if (!Array.isArray(d.presets)) p('presets missing');
   else d.presets.forEach((e) => {
@@ -104,6 +113,15 @@ function validate(d) {
     if (typeof e.preset !== 'string' || !e.preset.trim()) p('preset ' + e.id + ' preset (its name on the board) is missing');
     cols(e.swatch, 'preset ' + e.id + ' swatch', 3);
     if (typeof e.icon !== 'string' || !/^mdi:[a-z0-9-]+$/.test(e.icon)) p('preset ' + e.id + ' icon must look like mdi:waves');
+    if (e.facts !== undefined) FACTS.check(e.facts, 'preset ' + e.id).forEach(p);
+  });
+  if (d.builtIn !== undefined && !Array.isArray(d.builtIn)) p('builtIn must be a list');
+  else (d.builtIn || []).forEach((e) => {
+    if (!isObj(e)) { p('a builtIn entry is not an object'); return; }
+    id(e, 'builtIn');
+    if (BUILT_IN.indexOf(e.id) < 0) p('builtIn ' + e.id + ' must be one of ' + BUILT_IN.join(', '));
+    if (typeof e.name !== 'string' || !e.name.trim() || e.name.length > LIMITS.name) p('builtIn ' + e.id + ' name is missing or too long');
+    FACTS.check(e.facts, 'builtIn ' + e.id).forEach(p);
   });
   return out;
 }
@@ -122,6 +140,13 @@ function byId(d, id) {
   if (e) return Object.assign({ kind: 'effect' }, e);
   const p = (d.presets || []).filter((x) => x.id === id)[0];
   return p ? Object.assign({ kind: 'preset' }, p) : null;
+}
+
+// The facts of any wall pick by id (effect, saved preset or builtIn), or null.
+function factsOf(d, id) {
+  if (!d || typeof id !== 'string') return null;
+  const e = [].concat(d.effects || [], d.presets || [], d.builtIn || []).filter((x) => x.id === id)[0];
+  return e ? FACTS.copy(e.facts) : null;
 }
 
 function colorSetOf(d, id) {
@@ -143,4 +168,4 @@ function presetPeak(e) {
   return Math.max.apply(null, e.swatch.map((h) => { const r = C.hexToRgb(h); return r[0] + r[1] + r[2]; }));
 }
 
-module.exports = { presetPeak, load, validate, byId, colorSetOf, pickColors, nameKey, FILE, LIMITS };
+module.exports = { factsOf, BUILT_IN, presetPeak, load, validate, byId, colorSetOf, pickColors, nameKey, FILE, LIMITS };

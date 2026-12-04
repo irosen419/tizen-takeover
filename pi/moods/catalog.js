@@ -33,6 +33,9 @@
  *   pv        preview hints { base, glint?, anim, sw? } for the TV drawing
  *   needs     any of "mic", "sides", "candles"; fallback: design id or null
  *
+ * Every mood also carries facts { motion, music, sound, lights } (facts.js):
+ * checked here when present; pi/vibes-facts-test.js makes sure each has them.
+ *
  * Node 14 or newer, no npm packages. No clock, no network.
  */
 'use strict';
@@ -42,6 +45,7 @@ const SOUNDS = require('./sounds');
 const path = require('path');
 const Hebrew = require('./hebrew');
 const SUN = require('./sunrise');
+const FACTS = require('./facts');
 
 const DIR = __dirname;
 const MOODS_FILE = path.join(DIR, 'moods.json');
@@ -579,6 +583,7 @@ function validateCatalog(catalog, wall, opt, problems) {
       try { sd = SOUNDS.load(); } catch (e) { p(what + ' sound.play: ' + e.message); }
       if (sd && (typeof m.sound.play !== 'string' || !SOUNDS.byId(sd, m.sound.play))) p(what + ' sound.play is not a sound in sounds.json');
     }
+    if (m.facts !== undefined) FACTS.check(m.facts, what).forEach(p);
     if (!isObj(m.ha) || typeof m.ha.expose !== 'boolean') p(what + ' ha needs expose');
     if (m.hidden && m.ha && m.ha.expose) p(what + ' is hidden but exposed to Home Assistant');
     // A still mood (the "Still light" moods): steady colour on the whole wall, nothing moves.

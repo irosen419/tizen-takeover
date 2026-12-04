@@ -26,6 +26,9 @@
  * lamp Ian approved on 2026-11-27). Neither cycles to new colors. A snapshot
  * light does its own thing either way.
  *
+ * facts: the Vibes facts { motion, music, sound, lights } (pi/moods/facts.js),
+ * optional; every built-in look carries them (pi/vibes-facts-test.js).
+ *
  * resolve() turns a look into { lamp: { brightness, colors[7] }, bars: {
  * brightness, colors[12] } }, colors by section number, which is what the
  * engine paints. Pure; no lights, no files except loading looks.json.
@@ -38,6 +41,7 @@ const fs = require('fs');
 const path = require('path');
 const govee = require('./govee');
 const settingsLib = require('./settings');
+const FACTS = require('../moods/facts');
 
 const FILE = path.join(__dirname, 'looks.json');
 const SAVED_FILE = 'lights-looks.json';
@@ -104,7 +108,7 @@ function check(x, what) {
   const w = what || 'look';
   if (!x || typeof x !== 'object' || Array.isArray(x)) throw bad(w + ' must be an object');
   Object.keys(x).forEach((k) => {
-    if (['id', 'name', 'es', 'lamp', 'bars', 'motion', 'saved'].indexOf(k) < 0) throw bad(w + ': "' + k + '" is not a look setting');
+    if (['id', 'name', 'es', 'lamp', 'bars', 'motion', 'saved', 'facts'].indexOf(k) < 0) throw bad(w + ': "' + k + '" is not a look setting');
   });
   if (typeof x.id !== 'string' || !/^[a-z0-9][a-z0-9-]{0,39}$/.test(x.id)) throw bad(w + ': id must be 1-40 of a-z 0-9 -');
   const out = { id: x.id, name: checkName(x.name, w), es: x.es === undefined ? checkName(x.name, w) : checkName(x.es, w) };
@@ -113,6 +117,11 @@ function check(x, what) {
   const m = x.motion === undefined ? 'still' : x.motion;
   if (MOTIONS.indexOf(m) < 0) throw bad(w + ': motion must be ' + MOTIONS.join(' or '));
   out.motion = m;
+  if (x.facts !== undefined) {
+    const fp = FACTS.check(x.facts, w);
+    if (fp.length) throw bad(fp[0]);
+    out.facts = FACTS.copy(x.facts);
+  }
   if (x.saved === true) out.saved = true;
   return out;
 }
