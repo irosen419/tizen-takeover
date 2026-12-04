@@ -1901,6 +1901,8 @@ function createController(opts) {
   // Something Ian put on the wall (a mood, a wall effect, Wall sections) is left
   // alone: no question, no effect. Wall off, or the wall as it was before any mood, is free.
   function wallTaken() { return !!(st.current || st.fx || st.base === 'sections'); }
+  // Taken for a Lights follow pick: Lights follow's own effect may be swapped.
+  function followTaken() { return wallTaken() && !(st.fx && st.fx.by === 'follow' && !st.current); }
   // What a screen needs to ask: { ask, effects }. No ask when the wall is taken,
   // not set up, or the board's microphone is known to be off.
   function followWall() {
@@ -1914,9 +1916,7 @@ function createController(opts) {
   function followFx(id) {
     return queue(() => {
       if (typeof id !== 'string' || !followChoices().some((e) => e.id === id)) throw bad('pick one of the sound effects for Lights follow');
-      // Lights follow's own effect may be swapped for another (Home Assistant's Follow buttons).
-      const ownFollow = !!(st.fx && st.fx.by === 'follow' && !st.current);
-      if (wallTaken() && !ownFollow) return { ok: true, result: 'taken', applied: false, now: nowOf() };
+      if (followTaken()) return { ok: true, result: 'taken', applied: false, now: nowOf() };
       return doFx(id, { by: 'follow' });
     });
   }
@@ -1976,7 +1976,7 @@ function createController(opts) {
   }
 
   return {
-    start, close, refresh, status, nowFlat, list, effects: effectsList, soundNow, set, fx: fxSet, followWall, followEffects: followChoices, followFx, followEnd, off, base, bri, night, event, probe, tune, wall, looks,
+    start, close, refresh, status, nowFlat, list, effects: effectsList, soundNow, set, fx: fxSet, followWall, followEffects: followChoices, followTaken, followFx, followEnd, off, base, bri, night, event, probe, tune, wall, looks,
     screenAllowed, screenSet, command, http: httpCall,
     resource: build, engine: () => engine,
     debug: () => ({ director: dirHandles.size, ups: upHandles.size, pausedUntil, snapshot: copy(st.snapshot), state: copy(st) })

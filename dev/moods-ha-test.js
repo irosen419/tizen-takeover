@@ -116,7 +116,7 @@ check((dashFx.match(/perform_action: \S+/g) || []).every((a) => a === 'perform_a
 check(dashFx.indexOf('!secret') < 0 && dashFx.indexOf('HUB_BASE') < 0 && /title: "Wall effects"/.test(dashFx) && /path: wall-effects/.test(dashFx), 'effects dashboard: no secret, its own title and path');
 check(/\('fx-' ~ value_json\.fx/.test(pkg), 'package: the sensor says fx-<id> while a wall effect plays');
 check(count(dashFx, 'type: follow') === 10, 'effects dashboard: Follow music on, off and one per sound effect');
-check(dashFx.indexOf('data: {"on":true,"fx":"juggles"}') > dashFx.indexOf('heading: "Follow music"') && dashFx.indexOf('data: {"on":false}') > 0, 'effects dashboard: follow buttons under their heading');
+check(dashFx.indexOf('data: {"on":true,"fx":"juggles"}') > dashFx.indexOf('heading: "Lights follow (same switch as the TV)"') && dashFx.indexOf('data: {"on":false}') > 0, 'effects dashboard: follow buttons under their heading');
 check(count(dashFx, 'data: {"on":true,"fx":"candle"}') === 0, 'effects dashboard: no follow button for a calm effect');
 {
   let prev = 0;
