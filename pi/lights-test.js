@@ -900,7 +900,7 @@ async function main() {
     assert.strictEqual(st.settings().look, 'rainforest', 'news about an older pick is ignored');
     st.engineReport({ events: [{ type: 'look-changed', lookAt: st.settings().lookAt }] });
     assert.strictEqual(st.settings().look, '');
-    assert.deepStrictEqual(Object.keys(st.screenData()), ['looks', 'on', 'music']);
+    assert.deepStrictEqual(Object.keys(st.screenData()), ['looks', 'on', 'music', 'follow']);
   });
 
   await check('store: saved presets kept in data/lights-looks.json; built-in names protected; forget', () => {
@@ -1031,6 +1031,27 @@ async function main() {
     assert.strictEqual((await h.api('POST', '/api/lights/looks', { forget: 'octane' })).status, 400);
     await api('POST', '/api/lights/looks', { forget: 'my-pink-evening' });
     assert.strictEqual((await api('GET', '/api/lights')).settings.look, '');
+  });
+
+  await check('server: the Now Playing Lights follow switch (/lights/follow) sets follow and music lights together, and the resource says so', async () => {
+    await api('POST', '/api/lights', { on: false, follow: false });
+    assert.strictEqual((await scr('GET', '/live/state')).body.resources.lightlooks.data.follow, false);
+    await new Promise((r) => setTimeout(r, 1300));   // the screens' rate limit: a burst of 3, one more each 400 ms
+    const on = await scr('POST', '/lights/follow', { on: true });
+    assert.strictEqual(on.status, 200, JSON.stringify(on.body));
+    assert.strictEqual(on.body.lightlooks.follow, true);
+    assert.strictEqual(on.body.lightlooks.music, true);
+    let st = await api('GET', '/api/lights');
+    assert.strictEqual(st.settings.follow, true);
+    assert.strictEqual(st.settings.on, true);
+    assert.strictEqual((await scr('GET', '/live/state')).body.resources.lightlooks.data.follow, true);
+    assert.strictEqual((await scr('POST', '/lights/follow', { on: 'yes' })).status, 400);
+    const off = await scr('POST', '/lights/follow', { on: false });
+    assert.strictEqual(off.status, 200);
+    assert.strictEqual(off.body.lightlooks.follow, false);
+    st = await api('GET', '/api/lights');
+    assert.strictEqual(st.settings.on, false);
+    assert.strictEqual(st.settings.offReason, 'you');
   });
 
   /* ---------- Govee app snapshots (govee-cloud.js) ---------- */

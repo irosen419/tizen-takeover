@@ -679,4 +679,52 @@
 .panel.is-full .np-page.np-card .np-actions { margin-top: 0.6rem; }
 .panel.is-full .np-page.np-card .np-viz-btn { font-size: 0.85rem; padding: 0.25rem 0.85rem 0.3rem 0.6rem; }
 .panel.is-full .np-page.np-card .np-viz-ic { width: 1rem; height: 1rem; margin-right: 0.4rem; }
+/* ---------- the Lights follow switch ----------
+   The Visualizer's pill, beside it, with a small switch at its end: a dim
+   track and a grey knob when off; the knob slides right and the track goes
+   the equalizer's green when on. Only the knob moves (transform), and only
+   for a tap; a tap still on its way to the Pi dims the switch a little.
+   On the expanded page it has its own line under the Visualizer button
+   (the band's corner keeps its room); full screen it sits beside it, and
+   when that row is too narrow it wraps instead of clipping. In the small
+   card it is just the bulb and the switch, so the card stays one row. */
+.np-actions { -webkit-flex-wrap: wrap; flex-wrap: wrap; margin-top: 0.25rem; margin-left: -0.75rem; }
+.np-actions > .np-viz-btn { margin-top: 0.5rem; margin-left: 0.75rem; }
+.np-break { -webkit-flex: 0 0 100%; flex: 0 0 100%; height: 0; }
+.np-sw {
+  position: relative;
+  flex: 0 0 auto;
+  width: 2.1rem;
+  height: 1.2rem;
+  margin-left: 0.7rem;
+  border-radius: 1rem;
+  background: rgba(255, 255, 255, 0.16);
+}
+.np-sw-knob {
+  position: absolute;
+  left: 0.15rem;
+  top: 0.15rem;
+  width: 0.9rem;
+  height: 0.9rem;
+  border-radius: 50%;
+  background: var(--text-2);
+  -webkit-transition: -webkit-transform 180ms cubic-bezier(0.2, 0.7, 0.2, 1);
+  transition: transform 180ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.np-follow.is-on .np-sw { background: rgba(123, 224, 160, 0.42); }
+.np-follow.is-on .np-sw-knob { background: #7be0a0; -webkit-transform: translateX(0.9rem); transform: translateX(0.9rem); }
+.np-follow.is-focused .np-sw-knob { background: var(--text); }
+.np-follow.is-focused.is-on .np-sw-knob { background: #7be0a0; }
+.np-follow.is-sending .np-sw { opacity: 0.55; }
+.panel.is-full .np-actions { margin-top: 0.5rem; }
+.panel.is-full .np-sw { width: 2.5rem; height: 1.4rem; margin-left: 0.8rem; }
+.panel.is-full .np-sw-knob { width: 1.1rem; height: 1.1rem; }
+.panel.is-full .np-follow.is-on .np-sw-knob { -webkit-transform: translateX(1.1rem); transform: translateX(1.1rem); }
+.panel.is-full .np-page.np-card .np-actions { margin-top: 0.2rem; margin-left: -0.5rem; }
+.panel.is-full .np-page.np-card .np-actions > .np-viz-btn { margin-top: 0.4rem; margin-left: 0.5rem; }
+.panel.is-full .np-page.np-card .np-follow .np-viz-tx { display: none; }
+.panel.is-full .np-page.np-card .np-follow { padding-right: 0.6rem; }
+.panel.is-full .np-page.np-card .np-sw { width: 1.8rem; height: 1rem; margin-left: 0.1rem; }
+.panel.is-full .np-page.np-card .np-sw-knob { width: 0.7rem; height: 0.7rem; }
+.panel.is-full .np-page.np-card .np-follow.is-on .np-sw-knob { -webkit-transform: translateX(0.8rem); transform: translateX(0.8rem); }
 .css-end { top: 0; }

@@ -224,7 +224,7 @@ const prefs = require('./prefs');
 const screenreport = require('./screenreport');
 const moodsLib = require('./moods/controller');
 
-const SERVER_VERSION = '0.66.1';
+const SERVER_VERSION = '0.67.0';
 const PROTOCOL = 1;
 
 const DEFAULT_PORT = 8097;
@@ -738,7 +738,7 @@ function freshState() {
 // The lamp and bars presets for the screens (lights/store.js screenData);
 // the server fills it in as it starts.
 function emptyLooksData() {
-  return { looks: [], on: '', music: false };
+  return { looks: [], on: '', music: false, follow: false };
 }
 
 // Loads state.json, or starts a new one. A broken file is moved aside.
@@ -2902,7 +2902,7 @@ function start(options) {
       return res.end();
     }
     if (route === '/spotify/callback' && req.method === 'GET') return spotifyCallback(res, query);
-    const want = route === '/todo/ops' || route === '/translate' || route === '/linktests' || route === '/tvremote/run' || route === '/tv/launch' || route === '/echo/run' || route === '/awws/resync' || route === '/budget/goal' || route === '/budget/planned' || route === '/budget/split' || route === '/prefs' || route === '/shows/watched' || route === '/shows/unwatch' || route === '/shows/upto' || route === '/shows/caughtup' || route === '/guest/pin' || route === '/lights/look' || route === '/screen/report' || route.indexOf('/ambience/') === 0 ? 'POST' : 'GET';
+    const want = route === '/todo/ops' || route === '/translate' || route === '/linktests' || route === '/tvremote/run' || route === '/tv/launch' || route === '/echo/run' || route === '/awws/resync' || route === '/budget/goal' || route === '/budget/planned' || route === '/budget/split' || route === '/prefs' || route === '/shows/watched' || route === '/shows/unwatch' || route === '/shows/upto' || route === '/shows/caughtup' || route === '/guest/pin' || route === '/lights/look' || route === '/lights/follow' || route === '/screen/report' || route.indexOf('/ambience/') === 0 ? 'POST' : 'GET';
     if (req.method !== want) {
       return sendJson(res, 405, { ok: false, error: 'use ' + want + ' for ' + route }, Object.assign({ Allow: want }, cors));
     }
@@ -3138,6 +3138,22 @@ function start(options) {
       });
       return undefined;
     }
+    if (route === '/lights/follow') {
+      // The Lights follow switch on Now Playing: { on: true|false }. Rate-limited like Ambience.
+      if (!lights.screenAllowed()) {
+        req.resume();
+        return sendJson(res, 429, { ok: false, error: 'slow down' }, cors);
+      }
+      readBody(req, res, (body) => {
+        try {
+          musicLights.followSwitch(isObj(body) ? body.on : undefined);
+          sendJson(res, 200, { ok: true, lightlooks: musicLights.screenData() }, cors);
+        } catch (e) {
+          sendJson(res, e && e.status ? e.status : 500, { ok: false, error: e && e.status ? e.message : 'the server had a problem' }, cors);
+        }
+      });
+      return undefined;
+    }
     if (route.indexOf('/ambience/') === 0) {
       // The TV holds no secret: it may only name ids from the saved
       // settings, and not too fast. Nothing about it is logged here (the
@@ -3189,7 +3205,7 @@ function start(options) {
   const SCREEN_ROUTES = {
     '/live/state': 1, '/live/events': 1, '/live/poll': 1, '/todo/ops': 1, '/translate': 1, '/linktests': 1, '/tvremote/run': 1, '/tv/launch': 1, '/awws/resync': 1, '/budget/goal': 1, '/budget/planned': 1, '/budget/split': 1, '/prefs': 1, '/shows/watched': 1, '/shows/unwatch': 1, '/shows/upto': 1, '/shows/caughtup': 1, '/shows/episodes': 1, '/spotify/callback': 1,
     '/ambience/scene': 1, '/ambience/light': 1, '/ambience/mood': 1,
-    '/echo/run': 1, '/guest/pin': 1, '/lights/look': 1, '/screen/report': 1
+    '/echo/run': 1, '/guest/pin': 1, '/lights/look': 1, '/lights/follow': 1, '/screen/report': 1
   };
 
   // POST /moods/set is a touch route only, so the TV, the tablet and the phone
