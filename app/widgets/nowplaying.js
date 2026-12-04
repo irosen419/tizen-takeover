@@ -86,10 +86,10 @@
   var vizWanted = false;   // the Visualizer button asked for it (full screen only)
   var vizAskedAt = 0;     // the hub was asked to open the visualizer (HUB_NP_REMOTE.viz)
   var vizPress = 0;        // counts presses, so an old press's check never undoes a new one
-  var otherAt = { key: '', pos: 0, at: 0, playing: false };
+  var otherAt = { key: '', pos: 0, at: 0, playing: false };   // where a non-Spotify sound is, counted here
   var follow = null;       // Lights follow (the Pi's music lights "follow"): true, false, or null (an older Pi: no switch)
   var followAsk = null;    // { on, at }: a tap on its way to the Pi
-  var FOLLOW_WAIT_MS = 6000;   // where a non-Spotify sound is, counted here
+  var FOLLOW_WAIT_MS = 12000;  // longer than live.js's post timeout (10 s), so a tap's answer always lands first
 
   /* ---------- small helpers ---------- */
 
