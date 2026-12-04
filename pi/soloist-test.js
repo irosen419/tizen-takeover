@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 /*
  * pi/soloist/soloist.sh (./hub soloist): setup, update, status, remove and
- * run, with a fake curl, systemctl and Soloist build. No network, no real
- * systemd, and the key never shows in what it prints.
+ * run, with a fake curl, systemctl, docker and Soloist build. No network, no
+ * real systemd or Docker, and the key never shows in what it prints or on
+ * the docker command line.
  *
  *   node pi/soloist-test.js
  */
@@ -44,13 +45,19 @@ function exe(file, lines) {
 
 // A Soloist build whose --version says `version`, packed as Spotify packs it
 // (the program inside a folder).
-function build(root, version) {
+// broken: --version fails (like a build that needs a newer glibc).
+// exitCode: what a run ends with (10 = an expired build).
+function build(root, version, how) {
+  const h = how || {};
   const src = path.join(root, 'build-' + version);
   fs.mkdirSync(path.join(src, 'soloist-release'), { recursive: true });
   exe(path.join(src, 'soloist-release', 'soloist'), [
     '#!/bin/sh',
+    h.broken ? 'exit 1' : '',
     'if [ "$1" = "--version" ]; then echo "soloist ' + version + ' (built for tests)"; exit 0; fi',
-    'printf "%s\\n" "$@" > "$SOLOIST_RUN_LOG"'
+    'printf "%s\\n" "$@" > "$SOLOIST_RUN_LOG"',
+    'env > "$SOLOIST_RUN_LOG.env"',
+    'exit ' + (h.exitCode || 0)
   ]);
   const tar = path.join(root, 'soloist-' + version + '.tar.gz');
   cp.execFileSync('tar', ['-czf', tar, '-C', src, 'soloist-release']);
@@ -58,9 +65,21 @@ function build(root, version) {
 }
 
 // A fresh home, pi/.env and fake tools. Returns run(args, extraEnv).
+// A socket file that stays after the process that made it exits.
+function sock(p) {
+  fs.mkdirSync(path.dirname(p), { recursive: true });
+  cp.execFileSync(process.execPath, ['-e', "require('net').createServer().listen(process.argv[1], () => process.exit(0))", p]);
+}
+
+// audio: 'pipewire' (default), 'pulse', 'both' or 'none': the sockets in
+// the world's runtime folder.
 function world(opts) {
   const o = opts || {};
   const root = tmp();
+  const rt = path.join(root, 'run');
+  const audio = o.audio || 'pipewire';
+  if (audio === 'pipewire' || audio === 'both') sock(path.join(rt, 'pipewire-0'));
+  if (audio === 'pulse' || audio === 'both') sock(path.join(rt, 'pulse', 'native'));
   const home = path.join(root, 'home');
   fs.mkdirSync(home);
   const envFile = path.join(root, '.env');
@@ -86,6 +105,42 @@ function world(opts) {
     'esac',
     'exit 0'
   ]);
+  // docker: a Node fake. `run` maps the mounted paths back to this machine
+  // and runs the command here, with only the --env values it was given
+  // (plus PATH and the test's run log). Every call is logged.
+  const imageMark = path.join(root, 'image-built');
+  fs.writeFileSync(path.join(bin, 'docker'), [
+    '#!' + process.execPath,
+    "'use strict';",
+    "const fs = require('fs'); const cp = require('child_process');",
+    'const a = process.argv.slice(2); const E = process.env;',
+    "fs.appendFileSync(E.FAKE_LOG, 'docker ' + a.join(' ') + '\\n');",
+    "if (E.FAKE_DOCKER_DOWN) process.exit(1);",
+    "const mark = E.FAKE_IMAGE_MARK;",
+    "if (a[0] === 'info') process.exit(0);",
+    "if (a[0] === 'image' && a[1] === 'inspect') process.exit(fs.existsSync(mark) ? 0 : 1);",
+    "if (a[0] === 'image' && a[1] === 'rm') { try { fs.unlinkSync(mark); } catch (e) {} process.exit(0); }",
+    "if (a[0] === 'build') { if (E.FAKE_BUILD_FAIL) process.exit(1); fs.writeFileSync(mark, a[a.length - 1]); process.exit(0); }",
+    "if (a[0] === 'rm') process.exit(0);",
+    "if (a[0] === 'inspect') { if (!E.FAKE_BOX) process.exit(1); console.log(E.FAKE_BOX); process.exit(0); }",
+    "if (a[0] !== 'run') process.exit(0);",
+    "if (!fs.existsSync(mark)) { console.error('no such image'); process.exit(125); }",
+    "const vols = []; const env = { PATH: E.PATH, SOLOIST_RUN_LOG: E.SOLOIST_RUN_LOG };",
+    "let i = 1;",
+    "for (; i < a.length && a[i].indexOf('--') === 0; i++) {",
+    "  const f = a[i];",
+    "  if (f === '--rm' || f === '--init') continue;",
+    "  const v = a[++i];",
+    "  if (f === '--volume') { const p = v.split(':'); vols.push([p[1], p[0]]); }",
+    "  if (f === '--env') { const k = v.split('=')[0]; env[k] = v.indexOf('=') > 0 ? v.slice(k.length + 1) : E[k]; }",
+    "}",
+    "i++; // the image",
+    "const map = (x) => { for (const [d, src] of vols) { if (x === d || x.indexOf(d + '/') === 0) return src + x.slice(d.length); } return x; };",
+    "const cmd = a.slice(i).map(map);",
+    "if (cmd[0] === 'ldd') { process.stdout.write(E.FAKE_LDD || ''); process.exit(0); }",
+    "const r = cp.spawnSync(cmd[0], cmd.slice(1), { env: env, stdio: 'inherit' });",
+    "process.exit(r.status === null ? 1 : r.status);"
+  ].join('\n') + '\n', { mode: 0o755 });
   const log = path.join(root, 'log');
   fs.writeFileSync(log, '');
   const runLog = path.join(root, 'run.log');
@@ -93,7 +148,8 @@ function world(opts) {
     PATH: bin + path.delimiter + process.env.PATH,
     HOME: home, SOLOIST_HOME: home, SOLOIST_ENV: envFile, SOLOIST_ARCH: o.arch || 'aarch64',
     SOLOIST_BASE_URL: 'https://builds.example', FAKE_LOG: log, SOLOIST_RUN_LOG: runLog,
-    FAKE_TAR: build(root, o.version || '1.0.0')
+    FAKE_IMAGE_MARK: imageMark, XDG_RUNTIME_DIR: path.join(root, 'run'),
+    FAKE_TAR: build(root, o.version || '1.0.0', o.how)
   };
   ['SOLOIST_NAME', 'SOLOIST_WS_PORT', 'SOLOIST_API_KEY'].forEach((k) => { delete base[k]; });
   const run = (args, extra) => {
@@ -102,7 +158,7 @@ function world(opts) {
     const r = cp.spawnSync('sh', [SCRIPT].concat(args), { env: env, encoding: 'utf8' });
     return { code: r.status, out: (r.stdout || '') + (r.stderr || '') };
   };
-  return { root, home, envFile, log, runLog, run, build: (v) => build(root, v) };
+  return { root, home, envFile, log, runLog, imageMark, run, build: (v, how) => build(root, v, how) };
 }
 
 async function main() {
@@ -140,12 +196,15 @@ async function main() {
     const log = fs.readFileSync(w.log, 'utf8');
     assert.ok(log.indexOf('https://builds.example/soloist_release_arm64.tar.gz') >= 0, log);
     assert.ok(/systemctl --user daemon-reload/.test(log));
+    assert.ok(log.indexOf('docker build --quiet --tag home-hub-soloist ' + path.join(__dirname, 'soloist')) >= 0, log);
+    assert.ok(/docker run --rm --volume \S+:\/opt\/soloist\/soloist:ro home-hub-soloist \/opt\/soloist\/soloist --version/.test(log), log);
     assert.ok(/systemctl --user enable --now soloist\.service soloist-update\.timer/.test(log));
     assert.ok(fs.statSync(path.join(w.home, '.local', 'bin', 'soloist')).mode & 0o100);
     const unit = fs.readFileSync(path.join(w.home, '.config', 'systemd', 'user', 'soloist.service'), 'utf8');
     const repo = path.dirname(__dirname);
     assert.ok(unit.indexOf('ExecStart=/bin/sh ' + repo + '/pi/soloist/soloist.sh run') >= 0, unit);
-    assert.ok(/RestartPreventExitStatus=10/.test(unit));
+    assert.ok(/RestartPreventExitStatus=10/.test(unit) && /SuccessExitStatus=143/.test(unit));
+    assert.ok(unit.indexOf('ExecStopPost=/bin/sh ' + repo + '/pi/soloist/soloist.sh stop') >= 0, unit);
     assert.ok(unit.indexOf(KEY) < 0);
     ['soloist-update.service', 'soloist-update.timer'].forEach((u) => assert.ok(fs.existsSync(path.join(w.home, '.config', 'systemd', 'user', u))));
   });
@@ -183,6 +242,95 @@ async function main() {
     assert.strictEqual(val('--data-dir'), path.join(w.home, '.local', 'share', 'soloist'));
     assert.strictEqual(val('--cache-dir'), path.join(w.home, '.cache', 'soloist'));
     assert.strictEqual(r.out.indexOf(KEY), -1);
+    // made by us before docker, so not owned by root
+    assert.ok(fs.statSync(path.join(w.home, '.local', 'share', 'soloist')).isDirectory());
+    assert.ok(fs.statSync(path.join(w.home, '.cache', 'soloist')).isDirectory());
+  });
+
+  await check('run: in the container, host network, as this user, key by name only, program read-only', () => {
+    const w = world();
+    w.run(['setup']);
+    fs.writeFileSync(w.log, '');
+    assert.strictEqual(w.run(['run']).code, 0);
+    const log = fs.readFileSync(w.log, 'utf8');
+    assert.strictEqual(log.indexOf(KEY), -1, 'key on the docker command line');
+    assert.ok(/docker rm --force soloist/.test(log), log);
+    const line = log.split('\n').filter((l) => /^docker run --rm --init --name soloist /.test(l))[0];
+    assert.ok(line, log);
+    assert.ok(/ --network host /.test(line), line);
+    assert.ok(line.indexOf(' --user ' + process.getuid() + ':' + process.getgid() + ' ') > 0, line);
+    assert.ok(/ --env SOLOIST_API_KEY /.test(line), line);
+    assert.ok(line.indexOf(' --volume ' + path.join(w.home, '.local', 'bin', 'soloist') + ':/opt/soloist/soloist:ro ') > 0, line);
+    assert.ok(/ home-hub-soloist sh -c /.test(line), line);
+    assert.ok(/ --data-dir \/data --cache-dir \/cache /.test(line), line);
+    const env = fs.readFileSync(w.runLog + '.env', 'utf8');
+    assert.ok(/^HOME=\/tmp$/m.test(env), env);
+    assert.ok(env.indexOf('XDG_RUNTIME_DIR=' + path.join(w.root, 'run')) >= 0, env);
+  });
+
+  await check('run: the whole runtime folder is mounted (sockets survive a PipeWire restart); Pulse set when there', () => {
+    const line = (w) => fs.readFileSync(w.log, 'utf8').split('\n').filter((l) => /^docker run --rm --init/.test(l)).pop();
+    const w = world({ audio: 'both' });
+    w.run(['setup']);
+    const rt = path.join(w.root, 'run');
+    assert.strictEqual(w.run(['run']).code, 0);
+    let l = line(w);
+    assert.ok(l.indexOf(' --volume ' + rt + ':' + rt + ' --env XDG_RUNTIME_DIR=' + rt + ' ') > 0, l);
+    assert.ok(l.indexOf(' --env PULSE_SERVER=unix:' + rt + '/pulse/native ') > 0, l);
+    assert.ok(!/PIPEWIRE_RUNTIME_DIR/.test(l), l);
+    assert.strictEqual(w.run(['run'], { SOLOIST_AUDIO: 'pulse' }).code, 0);
+    assert.ok(/ --env PIPEWIRE_RUNTIME_DIR=\/nonexistent /.test(line(w)), line(w));
+    const p = world();
+    p.run(['setup']);
+    assert.strictEqual(p.run(['run']).code, 0);
+    assert.ok(!/PULSE_SERVER/.test(line(p)), line(p));
+    const r = p.run(['run'], { SOLOIST_AUDIO: 'pulse' });
+    assert.strictEqual(r.code, 1);
+    assert.ok(/no PulseAudio socket/.test(r.out), r.out);
+  });
+
+  await check('run without any sound socket fails (systemd retries in 20 s) and starts no container', () => {
+    const w = world({ audio: 'none' });
+    w.run(['setup']);
+    fs.writeFileSync(w.log, '');
+    const r = w.run(['run']);
+    assert.strictEqual(r.code, 1);
+    assert.ok(/no PipeWire or PulseAudio socket/.test(r.out), r.out);
+    assert.ok(!/docker run --rm --init/.test(fs.readFileSync(w.log, 'utf8')));
+  });
+
+  await check('run: an expired build (exit 10) comes out of docker run as 10, so systemd leaves it stopped', () => {
+    const w = world({ how: { exitCode: 10 } });
+    w.run(['setup']);
+    assert.strictEqual(w.run(['run']).code, 10);
+  });
+
+  await check('stop removes the container and never fails', () => {
+    const w = world();
+    assert.strictEqual(w.run(['stop']).code, 0);
+    assert.ok(/docker rm --force soloist/.test(fs.readFileSync(w.log, 'utf8')));
+  });
+
+  await check('setup without Docker access, or a failed image build: says so, installs nothing', () => {
+    const w = world();
+    let r = w.run(['setup'], { FAKE_DOCKER_DOWN: '1' });
+    assert.strictEqual(r.code, 1);
+    assert.ok(/Docker is not reachable/.test(r.out), r.out);
+    r = w.run(['setup'], { FAKE_BUILD_FAIL: '1' });
+    assert.strictEqual(r.code, 1);
+    assert.ok(/could not build the home-hub-soloist image/.test(r.out), r.out);
+    assert.ok(!fs.existsSync(path.join(w.home, '.local', 'bin', 'soloist')));
+    assert.ok(!/enable/.test(fs.readFileSync(w.log, 'utf8')));
+  });
+
+  await check('a build that does not run in the image names the missing libraries, installs nothing', () => {
+    const w = world({ how: { broken: true } });
+    let r = w.run(['setup'], { FAKE_LDD: '\tlinux-vdso.so.1 (0x0000)\n\tlibfoo.so.3 => not found\n\tlibbar.so.1 => not found\n' });
+    assert.strictEqual(r.code, 1);
+    assert.ok(/needs libraries the image lacks: libfoo\.so\.3 libbar\.so\.1/.test(r.out), r.out);
+    r = w.run(['setup']);
+    assert.ok(/does not run in the home-hub-soloist image/.test(r.out), r.out);
+    assert.ok(!fs.existsSync(path.join(w.home, '.local', 'bin', 'soloist')));
   });
 
   await check('update: same build leaves it alone; a newer one is swapped in and the service restarted', () => {
@@ -209,24 +357,31 @@ async function main() {
   await check('status: version, service, name, port, key present (never the key), next check', () => {
     const w = world();
     w.run(['setup']);
-    const r = w.run(['status']);
+    assert.ok(/container not running/.test(w.run(['status']).out));
+    const r = w.run(['status'], { FAKE_BOX: 'running' });
     assert.strictEqual(r.code, 0);
     assert.ok(/Soloist: soloist 1\.0\.0/.test(r.out), r.out);
     assert.ok(/service active, speaker name Home Hub, local port 8099/.test(r.out), r.out);
+    assert.ok(/container running/.test(r.out), r.out);
     assert.ok(/key: in pi\/\.env/.test(r.out));
     assert.ok(/next update check: Mon 2026-12-07 04:24:00/.test(r.out), r.out);
     assert.strictEqual(r.out.indexOf(KEY), -1);
     assert.ok(/key: missing/.test(world({ key: false }).run(['status']).out));
+    fs.unlinkSync(w.imageMark);
+    assert.ok(/image home-hub-soloist missing/.test(w.run(['status']).out));
   });
 
-  await check('remove: units, program, sign-in, cache and the key line go; the rest of pi/.env stays', () => {
+  await check('remove: units, container, image, program, sign-in, cache and the key line go; the rest of pi/.env stays', () => {
     const w = world();
     w.run(['setup']);
     fs.mkdirSync(path.join(w.home, '.local', 'share', 'soloist'), { recursive: true });
     fs.mkdirSync(path.join(w.home, '.cache', 'soloist'), { recursive: true });
     const r = w.run(['remove']);
     assert.strictEqual(r.code, 0);
-    assert.ok(/systemctl --user disable --now soloist\.service soloist-update\.timer/.test(fs.readFileSync(w.log, 'utf8')));
+    const log = fs.readFileSync(w.log, 'utf8');
+    assert.ok(/systemctl --user disable --now soloist\.service soloist-update\.timer/.test(log));
+    assert.ok(/docker rm --force soloist/.test(log) && /docker image rm home-hub-soloist/.test(log), log);
+    assert.ok(!fs.existsSync(w.imageMark));
     ['.local/bin/soloist', '.local/share/soloist', '.cache/soloist', '.config/systemd/user/soloist.service',
       '.config/systemd/user/soloist-update.timer', '.config/systemd/user/soloist-update.service']
       .forEach((p) => assert.ok(!fs.existsSync(path.join(w.home, p)), p));

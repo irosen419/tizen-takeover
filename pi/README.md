@@ -380,9 +380,9 @@ Example preset file (`./hub lights add chill-moving.json`):
 
 ## Spotify on the Pi (Spotify Soloist)
 
-[Spotify Soloist](https://developer.spotify.com/documentation/soloist/tutorials/getting-started) is Spotify's own Spotify Connect player for Linux. With it the Pi is a speaker named **Home Hub** in the Spotify app: the music plays on the Pi, through PipeWire, to the Bluetooth speaker, so the music lights hear it directly. It runs on the Pi itself (not in Docker) as the user unit `soloist`. It replaces Raspotify, which Spotify stopped serving (librespot issue #1649).
+[Spotify Soloist](https://developer.spotify.com/documentation/soloist/tutorials/getting-started) is Spotify's own Spotify Connect player for Linux. With it the Pi is a speaker named **Home Hub** in the Spotify app: the music plays on the Pi, through PipeWire, to the Bluetooth speaker, so the music lights hear it directly. The user unit `soloist` runs it in a small Docker container (`soloist`, image `home-hub-soloist`, built from `soloist/Dockerfile` on Debian trixie), because Soloist needs glibc 2.38 and the Pi's Debian 12 has 2.36. Only the libraries are in the image: the program, sign-in and cache stay in your home folder and are mounted in. The container uses the Pi's network (so phones find it on the Wi-Fi) and its PipeWire and PulseAudio sockets, runs as you, and gets the key as an environment variable (never printed). systemd restarts it on failure (not Docker). It replaces Raspotify, which Spotify stopped serving (librespot issue #1649).
 
-**Set it up once.** No sudo: the program goes in `~/.local/bin`, the units in `~/.config/systemd/user`.
+**Set it up once.** No sudo: the program goes in `~/.local/bin`, the units in `~/.config/systemd/user`, the image in Docker (your user already runs the hub's `docker compose`).
 
 1. Make an API key at [developer.spotify.com/dashboard/soloist](https://developer.spotify.com/dashboard/soloist) (needs Premium). It is a different key from `SPOTIFY_CLIENT_ID`/`SPOTIFY_CLIENT_SECRET`, which stay as they are.
 2. Add it to `.env` as `SOLOIST_API_KEY` without showing it on screen:
@@ -391,14 +391,14 @@ Example preset file (`./hub lights add chill-moving.json`):
 cd ~/code/tizen-takeover && if grep -q '^SOLOIST_API_KEY=' pi/.env; then echo "SOLOIST_API_KEY is already there"; else read -rsp "Paste Soloist key: " K && echo && printf 'SOLOIST_API_KEY=%s\n' "$K" >> pi/.env && unset K && echo "Added"; fi
 ```
 
-3. `cd ~/code/tizen-takeover/pi && ./hub soloist setup`: downloads the build for this Pi, installs it and starts `soloist` and the weekly update timer.
+3. `cd ~/code/tizen-takeover/pi && ./hub soloist setup`: builds the image (a minute or two the first time), downloads the build for this Pi, checks it runs in the image, installs it and starts `soloist` and the weekly update timer. If the build needs a library the image lacks, setup names it.
 4. On your phone, on the home Wi-Fi: Spotify, the speaker icon, **Home Hub**. Soloist keeps the sign-in in `~/.local/share/soloist`.
 
-**Commands.** `./hub soloist status` (version, running, name, port, whether the key is there, next update check; never the key), `./hub soloist update` (newest build now), `./hub soloist remove` (undo all of it: service, timer, program, saved sign-in, cache and the `SOLOIST_API_KEY` line).
+**Commands.** `./hub soloist status` (version, service and container state, name, port, whether the key is there, next update check; never the key), `./hub soloist update` (newest build now), `./hub soloist remove` (undo all of it: service, timer, container, image, program, saved sign-in, cache and the `SOLOIST_API_KEY` line; the shared `debian:trixie-slim` base stays, `docker image rm debian:trixie-slim` drops it). Logs: `journalctl --user -u soloist -n 50`.
 
 **Updates.** Each Soloist build stops working 90 days after it was built (it exits with code 10, and the unit then stays stopped). `soloist-update.timer` checks every Monday at 4:20 AM, swaps in a newer build only when `soloist --version` differs, and restarts the service.
 
-**Optional settings in `.env`.** `SOLOIST_NAME` (speaker name, default `Home Hub`), `SOLOIST_WS_PORT` (default 8099). Soloist's local WebSocket (play, pause, song and queue events) listens on 127.0.0.1 only, because it has no password.
+**Optional settings in `.env`.** `SOLOIST_NAME` (speaker name, default `Home Hub`), `SOLOIST_WS_PORT` (default 8099), `SOLOIST_AUDIO=pulse` (PulseAudio only, in case Soloist's PipeWire output fails in the container; then `systemctl --user restart soloist`). Soloist's local WebSocket (play, pause, song and queue events) listens on 127.0.0.1 only, because it has no password.
 
 ## Moods (the plant wall's moods)
 
