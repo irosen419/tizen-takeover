@@ -26,7 +26,9 @@
  * MutationObserver re-masks whatever a widget draws again; its own wraps are
  * taken back out of the queue (takeRecords), so it never feeds itself. With
  * no MutationObserver the roots are masked again every second instead.
- * Turning Guest mode off unwraps everything. SVG charts carry no figures
+ * Turning Guest mode off unwraps everything. While on, <html> carries the
+ * class hub-guest, so the gold $0 day marks fall back to their plain look.
+ * SVG charts carry no figures
  * (only shapes), so SVG is left alone.
  *
  * Wider rule later: add a pattern to MATCHERS (PERCENT is ready for it).
@@ -250,6 +252,9 @@
 
   function apply() {
     if (!document.body) return;
+    // Shapes that would say more than the old look (the gold $0 marks) key off this.
+    var root = document.documentElement;
+    root.className = (root.className.replace(/(^|\s)hub-guest(?=\s|$)/g, ' ') + (state ? ' hub-guest' : '')).replace(/^\s+|\s+$/g, '');
     if (state) {
       maskAll();
       watch();

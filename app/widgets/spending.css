@@ -21,9 +21,11 @@
   --sp-ok: var(--ok-passive);
   --sp-sky: var(--ok-sky);
   --sp-cap: var(--ok-optional);
+  --sp-gold: #ffd54f;
   --sp-surface: #0b0f16;
 }
 .theme-day.is-glass .tile:not(.is-planned):not(.is-lifted) .spd-tile {
+  --sp-gold: #f2b600;
   --sp-hair: rgba(21, 27, 36, 0.16);
   --sp-bar: rgba(21, 27, 36, 0.30);
   --sp-free: rgba(21, 27, 36, 0.14);
@@ -92,6 +94,10 @@
 .spd-bar { fill: var(--sp-bar); }
 .spd-bar.is-free { fill: var(--sp-free); }
 .spd-zero { fill: var(--sp-bar); }
+/* A $0 day: a gold star in place of the bar (brighter and yellower than
+   the amber cap dots). Guest mode: the plain bar colour. */
+.spd-zero.is-star { fill: var(--sp-gold); stroke: rgba(0, 0, 0, 0.35); stroke-width: 1; stroke-linejoin: round; }
+.hub-guest .spd-zero.is-star { fill: var(--sp-bar); stroke: none; }
 .spd-over { fill: var(--sp-over); }
 .spd-goal { fill: none; stroke: var(--sp-ink); stroke-width: 2; opacity: 0.75; }
 /* Before the first goal: the same line, dashed (shown, not judged). */
@@ -251,6 +257,8 @@
 .spd-chart.is-page .spd-tick { font-size: 1rem; }
 .spd-chart .spd-bar.is-focus,
 .spd-chart .spd-zero.is-focus { fill: var(--sp-ink); }
+.spd-chart .spd-zero.is-star.is-focus { fill: var(--sp-gold); stroke: var(--sp-ink); stroke-width: 2.5; }
+.hub-guest .spd-chart .spd-zero.is-star.is-focus { fill: var(--sp-ink); stroke: none; }
 .spd-cross {
   position: absolute;
   left: 0;
