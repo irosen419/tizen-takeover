@@ -695,7 +695,7 @@ function createController(opts) {
       return;
     }
     try {
-      lights.change({ look: l.id });
+      lights.change({ look: l.id }, 'mood');
       if (cur.govee !== 'set') log('moods: lamp and bars joined the time lapse');
       cur.look = l.id;
       cur.govee = 'set';
@@ -1040,7 +1040,7 @@ function createController(opts) {
     let gWord = govee.word;
     if (gWord === 'set') {
       try {
-        lights.change({ look: govee.id });
+        lights.change({ look: govee.id }, 'mood');
         log('moods: lamp and bars paired');
       } catch (e) {
         gWord = 'failed';
@@ -1485,7 +1485,7 @@ function createController(opts) {
       else if (!lk || !lights) word = 'none';
       else if (lights.settings().on) { word = 'music'; log('moods: lamp and bars left alone, music lights are on'); } else {
         try {
-          lights.change({ look: lk.id });
+          lights.change({ look: lk.id }, 'mood');
           word = 'set';
           cur.look = lk.id;
           log('moods: lamp and bars paired');

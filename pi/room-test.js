@@ -63,6 +63,10 @@ check('wall: Lights follow\'s effect names it; Wall off, Wall sections, none; no
   assert.deepStrictEqual([w.holder, w.match], ['outside', false], 'Wall off but seen on');
   w = room.build(src({ wall: Object.assign({}, WALL, { id: 'off', wall: 'sections' }) }), T).wall;
   assert.deepStrictEqual([w.wanted.what, w.match], ['Wall sections', true]);
+  w = room.build(src({ wall: Object.assign({}, WALL, { id: 'off', wall: 'sections' }), wallSeen: { reachable: true, on: false, bri: 0, at: T } }), T).wall;
+  assert.deepStrictEqual([w.holder, w.match], ['hub', false], 'Wall sections stays the hub\'s, as Lights follow sees it');
+  w = room.build(src({ wall: Object.assign({}, WALL, { id: 'off', name: 'Saved', fx: 'saved-1', bri: null }) }), T).wall;
+  assert.strictEqual(w.wanted.what, 'effect Saved', 'no brightness, no "at null%"');
   w = room.build(src({ wall: Object.assign({}, WALL, { id: 'off', wall: '' }) }), T).wall;
   assert.deepStrictEqual([w.wanted, w.holder, w.match], [null, 'outside', null]);
   w = room.build(src({ wallSeen: { reachable: false, on: true, bri: 9, at: T } }), T).wall;
@@ -75,6 +79,8 @@ check('lamp and bars: music lights on match a running engine; a preset matches w
   const on = Object.assign({}, LAMPS_OFF, { on: true, by: 'Lights follow', at: T - 9000, engine: { running: true, state: 'playing', look: '', at: T - 1000 } });
   let l = room.build(src({ lamps: on }), T).lamps;
   assert.deepStrictEqual([l.wanted.what, l.wanted.by, l.holder, l.match], ['music lights on', 'Lights follow', 'hub', true]);
+  l = room.build(src({ lamps: Object.assign({}, on, { onAt: T - 500, engine: { running: true, state: 'off', look: '', at: T - 900 } }) }), T).lamps;
+  assert.strictEqual(l.match, null, 'the engine has not reported since the switch on');
   l = room.build(src({ lamps: Object.assign({}, on, { engine: { running: false, at: T - 60000 } }) }), T).lamps;
   assert.deepStrictEqual([l.seen.what, l.match], ['engine not reporting', false]);
   const look = Object.assign({}, LAMPS_OFF, { look: 'mood-xmas', lookName: 'Christmas', lookBy: 'mood', by: 'you', at: T - 5000, engine: { running: true, state: 'off', look: 'mood-xmas', at: T } });
@@ -86,11 +92,11 @@ check('lamp and bars: music lights on match a running engine; a preset matches w
   assert.deepStrictEqual([l.wanted, l.holder, l.match, l.note], [null, 'outside', null, 'music lights off: lamp set another way']);
 });
 
-check('room bulbs: the hub\'s scene still holding matches; a change since differs; no scene compares nothing', () => {
+check('room bulbs: the hub\'s scene still holding matches; a change since is Home Assistant\'s (no difference); no scene compares nothing', () => {
   let b = room.build(src(), T).bulbs;
   assert.deepStrictEqual([b.wanted.what, b.wanted.at, b.seen.what, b.holder, b.match], ['scene Chill', T - 120000, '1 of 2 on', 'hub', true]);
   b = room.build(src({ bulbs: Object.assign({}, BULBS, { active: null }) }), T).bulbs;
-  assert.deepStrictEqual([b.holder, b.match], ['outside', false]);
+  assert.deepStrictEqual([b.holder, b.match, b.note], ['outside', null, 'changed outside the hub since the scene'], 'Home Assistant owns the bulbs: not a difference');
   b = room.build(src({ bulbs: Object.assign({}, BULBS, { active: null, last: null }) }), T).bulbs;
   assert.deepStrictEqual([b.wanted, b.match], [null, null]);
   b = room.build(src({ bulbs: Object.assign({}, BULBS, { problem: 'unreachable' }) }), T).bulbs;
@@ -153,6 +159,8 @@ check('lights store roomView: who switched on and when; a Moods look is "mood"; 
   const builtIn = s.status().looks[0].id;
   s.change({ look: builtIn });
   assert.deepStrictEqual([s.roomView().lookBy, s.roomView().by], ['preset', 'you']);
+  s.change({ look: s.status().looks[1].id }, 'mood');
+  assert.deepStrictEqual([s.roomView().lookBy, s.roomView().by], ['mood', 'mood'], 'a library preset Moods paired is the mood\'s');
 });
 
 console.log(passed + ' passed, ' + failed + ' failed');

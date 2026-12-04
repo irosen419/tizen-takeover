@@ -108,7 +108,8 @@ function createStore(opt) {
   }
 
   // A person's change. Throws a 400 with a plain reason.
-  function change(body) {
+  // by: who asked, for the room readout only ('mood' from Moods; else 'you').
+  function change(body, by) {
     const c = settingsLib.checkChange(body);
     const extra = {};
     if (c.look) {
@@ -121,7 +122,7 @@ function createStore(opt) {
       if (c.on === false && s.on) { extra.offReason = 'you'; extra.gaveWay = []; }
     }
     const was = s.on;
-    setAll(Object.assign(c, extra), 'you');
+    setAll(Object.assign(c, extra), by === 'mood' ? 'mood' : 'you');
     if (!was && s.on) onRev = s.rev;
     if (c.follow !== undefined && Object.keys(c).length === 1) { log('music lights: follow Spotify switched ' + (s.follow ? 'on' : 'off')); return status(); }
     if (c.wall !== undefined && Object.keys(c).length === 1) { log('music lights: wall sync switched ' + (s.wall ? 'on' : 'off')); return status(); }
@@ -264,10 +265,10 @@ function createStore(opt) {
   function roomView() {
     const fresh = !!engine && now() - engineAt < ENGINE_STALE_MS;
     const look = s.look ? lookById(s.look) : null;
-    const moodLook = !!s.look && !allLooks().some((l) => l.id === s.look);
+    const moodLook = !!s.look && (held.lookBy === 'mood' || !allLooks().some((l) => l.id === s.look));
     return {
       on: s.on, look: s.look, lookName: look ? look.name : '', lookBy: moodLook ? 'mood' : 'preset',
-      by: s.on ? held.onBy : held.lookBy, at: s.on ? held.onAt : s.look ? held.lookAt : held.offAt,
+      by: s.on ? held.onBy : held.lookBy, onAt: held.onAt, lookAt: held.lookAt, at: s.on ? held.onAt : s.look ? held.lookAt : held.offAt,
       offReason: s.offReason, gaveWay: s.gaveWay.slice(), follow: s.follow,
       engine: fresh ? { running: true, state: engine.state, look: engine.look, lights: engine.lights.slice(), at: engineAt } : { running: false, at: engineAt }
     };

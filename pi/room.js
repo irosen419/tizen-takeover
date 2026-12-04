@@ -18,6 +18,11 @@
  * Each device: { id, name, wanted: { what, by, at } | null, seen: { what, at } | null,
  * holder: 'hub' | 'outside', match: true | false | null, note? }. Times are epoch
  * ms (or null when not known); match null means there is nothing to compare.
+ * match false means the hub's own idea of a device it owns disagrees with what
+ * was seen (a sync problem; until the later sync PRs the owner does not let go):
+ * the plant wall, the lamp and bars, the speaker, Spotify. Room
+ * bulbs never differ: Home Assistant owns them, so a change there since the
+ * hub's scene is normal (holder outside, match null, a note).
  * Nothing here names a song, a speaker, an address or an entity id.
  *
  * build(src, nowMs) is pure; lines(readout, nowMs) is the text ./hub prints.
@@ -49,8 +54,9 @@ function wallOf(w, seen) {
   const by = w.by === 'follow' ? 'Lights follow' : 'hub';
   let wanted = null;
   let kind = 'none';
-  if (w.fx) { kind = 'held'; wanted = want('effect ' + (w.name || w.fx) + ' at ' + w.bri + '%', by, w.since); }
-  else if (w.id && w.id !== 'off') { kind = 'held'; wanted = want('mood ' + (w.name || w.id) + ' at ' + w.bri + '%', 'hub', w.since); }
+  const at = typeof w.bri === 'number' ? ' at ' + w.bri + '%' : '';
+  if (w.fx) { kind = 'held'; wanted = want('effect ' + (w.name || w.fx) + at, by, w.since); }
+  else if (w.id && w.id !== 'off') { kind = 'held'; wanted = want('mood ' + (w.name || w.id) + at, 'hub', w.since); }
   else if (w.wall === 'sections') { kind = 'sections'; wanted = want('Wall sections', 'hub', w.since); }
   else if (w.wall === 'off') { kind = 'off'; wanted = want('Wall off', 'hub', w.since); }
   let s = null;
@@ -62,7 +68,8 @@ function wallOf(w, seen) {
   let holder = 'outside';
   let match = null;
   if (kind === 'held') { holder = w.stale ? 'outside' : 'hub'; if (reach) match = !w.stale; }
-  else if (kind === 'sections') { holder = reach && seen.on === false ? 'outside' : 'hub'; if (reach) match = seen.on === true; }
+  // Wall sections stays the hub's (Lights follow counts the wall taken) even when seen off.
+  else if (kind === 'sections') { holder = 'hub'; if (reach) match = seen.on === true; }
   else if (kind === 'off') { holder = reach && seen.on ? 'outside' : 'hub'; if (reach) match = seen.on === false; }
   const out = { wanted, seen: s, holder, match };
   if (kind === 'none') out.note = 'no mood on: the wall as it was before moods';
@@ -86,9 +93,12 @@ function lampsOf(l) {
   } else {
     s = saw('engine not reporting', e.at);
   }
+  // A report from before the switch on (or the pick) says nothing yet: about a second.
+  const since = l.on ? num(l.onAt) : num(l.lookAt);
+  const early = !!e.running && !!since && num(e.at) !== null && e.at < since;
   let match = null;
-  if (l.on) match = !!e.running && e.state !== 'off';
-  else if (l.look) match = !!e.running && e.look === l.look;
+  if (l.on) match = early ? null : !!e.running && e.state !== 'off';
+  else if (l.look) match = early ? null : !!e.running && e.look === l.look;
   const out = { wanted, seen: s, holder: l.on || l.look ? 'hub' : 'outside', match };
   if (!l.on && !l.look && l.offReason) {
     const who = (l.gaveWay || []).filter((k) => k === 'lamp' || k === 'bars');
@@ -108,7 +118,9 @@ function bulbsOf(b) {
   const seenWhat = b.problem ? 'Home Assistant not answering (' + b.problem + ')' : on.length + ' of ' + ls.length + ' on' + (answering.length < ls.length ? ', ' + (ls.length - answering.length) + ' not answering' : '');
   const last = isObj(b.last) ? b.last : null;
   const wanted = last && last.scene && last.result !== 'failed' ? want('scene ' + (last.name || last.scene), 'hub', last.at) : null;
-  const out = { wanted, seen: saw(seenWhat, b.seenAt), holder: b.active ? 'hub' : 'outside', match: wanted && !b.problem ? !!b.active : null };
+  // Home Assistant owns the bulbs and the hub is only a remote: a change made
+  // there since the scene is normal, not a difference (match null, a note).
+  const out = { wanted, seen: saw(seenWhat, b.seenAt), holder: b.active ? 'hub' : 'outside', match: wanted && !b.problem && b.active ? true : null };
   if (wanted && !b.active) out.note = 'changed outside the hub since the scene';
   return device('bulbs', out);
 }

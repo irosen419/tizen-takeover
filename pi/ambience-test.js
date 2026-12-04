@@ -420,10 +420,10 @@ async function main() {
     m.set('light.example_geeni_1', true, 60);
     await hub.ambience.poll();
     r = await hub.call('GET', '/api/room/now');
-    assert.deepStrictEqual([r.bulbs.holder, r.bulbs.match, r.mismatches], ['outside', false, before + 1]);
+    assert.deepStrictEqual([r.bulbs.holder, r.bulbs.match, r.mismatches, r.bulbs.note], ['outside', null, before, 'changed outside the hub since the scene'], 'Home Assistant owns the bulbs');
     const out = await mail(hub, 'room.status', {});
-    assert.ok(out.message.indexOf('Room: ' + (before + 1) + ' of 5 differ from what the hub wants.\n') === 0, out.message);
-    assert.ok(/\nRoom bulbs: wants scene Chill night, asked by hub \(\d+ s ago\); sees \d of \d on/.test(out.message), out.message);
+    assert.ok(out.message.indexOf(before ? 'Room: ' + before + ' of 5 differ from what the hub wants.\n' : 'Room: nothing differs from what the hub wants.\n') === 0, out.message);
+    assert.ok(/\nRoom bulbs: wants scene Chill night, asked by hub \(\d+ s ago\); sees \d of \d on.*held outside the hub; nothing to compare \(changed outside the hub since the scene\)\./.test(out.message), out.message);
     const text = JSON.stringify(r) + out.message;
     secretish.concat(m.entities).forEach((x) => assert.strictEqual(text.indexOf(x), -1, 'holds ' + x));
     const unauth = await request(P, 'GET', '/api/room/now');
