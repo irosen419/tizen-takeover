@@ -120,18 +120,22 @@ function createLink(opt) {
       case 'auth_state': {
         const was = st.loggedIn;
         st.loggedIn = m.logged_in === true;
+        const wasActive = st.active;
         st.active = m.is_active === true;
         if (st.loggedIn && !was) ask();
         if (!st.loggedIn) { setStatus(''); setSong(null); st.upcoming = []; }
         if (st.loggedIn !== was) emit('login');
+        // Home Hub taking over a song already playing is a start here too.
+        else if (st.loggedIn && st.active !== wasActive) emit('status');
         return;
       }
       case 'playback_state': {
+        const wasActive = st.active;
         if (typeof m.is_active === 'boolean') st.active = m.is_active;
         const song = setSong(m.item);
         const status = setStatus(m.status);
         if (song) { emit('song'); askQueue(); }
-        if (status) emit('status');
+        if (status || st.active !== wasActive) emit('status');
         return;
       }
       case 'track_changed':
