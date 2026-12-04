@@ -118,6 +118,11 @@
 }
 .bl-gpip.is-under { background: var(--bu-ok); border-color: var(--bu-ok); }
 .bl-gpip.is-over { background: var(--bu-neg); border-color: var(--bu-neg); }
+/* A $0 day: gold with a soft halo, never confused with amber or green. */
+.bl-gpip.is-zero { background: var(--bu-gold); border-color: var(--bu-gold); box-shadow: 0 0 0.3rem rgba(255, 213, 79, 0.55); }
+/* Guest mode: the plain look (green when under, hollow before a goal). */
+.hub-guest .bl-gpip.is-zero { background: transparent; border-color: var(--bu-hair); box-shadow: none; }
+.hub-guest .bl-gpip.is-zero.is-under { background: var(--bu-ok); border-color: var(--bu-ok); }
 .bl-grun {
   margin-top: 0.25rem;
   font-size: 0.95rem;
@@ -140,7 +145,11 @@
 }
 .theme-day.is-glass .tile:not(.is-planned):not(.is-lifted) .bl-sbox { background: rgba(255, 255, 255, 0.35); }
 .theme-day.is-glass .tile:not(.is-planned):not(.is-lifted) .bl-sbox.is-on { border-color: rgba(44, 138, 72, 0.4); }
-.theme-day.is-glass .tile:not(.is-planned):not(.is-lifted) .bl-gpip:not(.is-under):not(.is-over) { border-color: rgba(21, 27, 36, 0.3); }
+.theme-day.is-glass .tile:not(.is-planned):not(.is-lifted) .bl-gpip:not(.is-under):not(.is-over):not(.is-zero) { border-color: rgba(21, 27, 36, 0.3); }
+.theme-day.is-glass .tile:not(.is-planned):not(.is-lifted) .bl-gpip.is-zero { background: #f2b600; border-color: #7a5600; box-shadow: none; }
+.theme-day.is-glass .tile:not(.is-planned):not(.is-lifted) .bl-gpip.is-zero.is-under { background: #f2b600; border-color: #7a5600; }
+.hub-guest .theme-day.is-glass .tile:not(.is-planned):not(.is-lifted) .bl-gpip.is-zero.is-under { background: var(--bu-ok); border-color: var(--bu-ok); }
+.hub-guest .theme-day.is-glass .tile:not(.is-planned):not(.is-lifted) .bl-gpip.is-zero:not(.is-under) { background: transparent; border-color: rgba(21, 27, 36, 0.3); }
 
 /* ---------- panel: read from the couch ----------
    The panel opens straight at full screen (openMode: 'full'), so the type
@@ -541,6 +550,9 @@
 }
 .bl-gg-bar.is-under { background: var(--bu-ok); }
 .bl-gg-bar.is-over { background: var(--bu-neg); }
+.bl-gg-star { position: absolute; overflow: visible; }
+.bl-gg-star path { fill: var(--bu-gold); stroke: rgba(0, 0, 0, 0.35); stroke-width: 1; stroke-linejoin: round; }
+.hub-guest .bl-gg-star path { fill: rgba(255, 255, 255, 0.28); stroke: none; }
 .bl-gg-goal { position: absolute; height: 0; border-top: 0.18rem dashed var(--text); opacity: 0.85; }
 .bl-gg-glab {
   position: absolute;

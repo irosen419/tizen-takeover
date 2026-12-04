@@ -202,7 +202,7 @@ async function main() {
       const box = {};
       vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'app', 'config.js'), 'utf8') + '\nthis.c = HUB_CONFIG;', box);
       const lay = box.c.layouts.filter((l) => l.id === 'budget')[0].layout.map((e) => [e.widget, e.x, e.y, e.w, e.h].join(',')).sort().join(' ');
-      assert(lay === ['budget-card,4,3,4,3', 'budget-goals,8,3,4,3', 'budget-lab,0,3,4,3', 'networth,0,0,4,3', 'spending,4,0,8,3'].join(' '), lay);
+      assert(lay === ['budget-card,4,3,4,3', 'budget-goals,8,3,4,3', 'budget-lab,0,3,4,3', 'checking,8,0,4,3', 'networth,0,0,4,3', 'spending,4,0,4,3'].join(' '), lay);
       assert(/'spending'\]/.test(fs.readFileSync(path.join(ROOT, 'app', 'guest.js'), 'utf8')), 'guest.js MONEY');
     });
 

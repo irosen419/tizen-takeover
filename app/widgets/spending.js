@@ -32,7 +32,7 @@
  * streak, Kept against your goal, Typical day with the 30-day average),
  * "Everyday spending, last 31 days · Rent and bills are left out", a readout
  * of the focused day ("Tue, Nov 10 · $73  $13 over the $60 goal"), the chart
- * (bars grey, only the part over the goal red, a $0 day a dot, the goal as a
+ * (bars grey, only the part over the goal red, a $0 day a gold star, the goal as a
  * stepped line that moves on the day it changed with "Nov 9 · $60 goal"
  * under it, the 7-day average in sky blue), then the dated goals ("Your goal
  * $60 from Nov 9 · $75 from Oct 16"). Left and Right move the focus a day
@@ -228,6 +228,17 @@
 
   function remPx() { return parseFloat(window.getComputedStyle(document.documentElement).fontSize) || 16; }
   function px(n) { return (Math.round(n * 10) / 10).toFixed(1); }
+
+  // A five-point star's path around (cx, cy), outer radius R.
+  function starD(cx, cy, R) {
+    var d = '';
+    for (var k = 0; k < 10; k++) {
+      var rr = k % 2 ? R * 0.45 : R;
+      var a = -Math.PI / 2 + k * Math.PI / 5;
+      d += (k ? 'L' : 'M') + px(cx + rr * Math.cos(a)) + ',' + px(cy + rr * Math.sin(a));
+    }
+    return d + 'Z';
+  }
 
   // Whole dollars: "$42", "−$12", "$1,806".
   function cash(n) {
@@ -468,11 +479,13 @@
       if (o.anim) g.style.animationDelay = g.style.webkitAnimationDelay = Math.round(80 + i * step) + 'ms';
       var x = cx(i) - bw / 2;
       if (r.spent <= 0) {
-        var dot = svgEl('circle', 'spd-zero', g);
-        dot.setAttribute('cx', px(cx(i)));
-        dot.setAttribute('cy', px(base - rem * 0.25));
-        dot.setAttribute('r', px(Math.max(1.5, Math.min(bw / 2, rem * 0.16))));
-        bars[i] = dot;
+        // Nothing spent: a gold star where the bar would be, its lower
+        // points just clear of the baseline (rows end yesterday, so today
+        // never shows one).
+        var sr = Math.max(3, Math.min(slot * 0.46, bw * 0.75, rem * 0.5));
+        var star = svgEl('path', 'spd-zero is-star', g);
+        star.setAttribute('d', starD(cx(i), base - sr * 0.81 - Math.max(2, sr * 0.3), sr));
+        bars[i] = star;
         continue;
       }
       var cap = r.goal !== null && r.spent > r.goal ? r.goal : r.spent;
