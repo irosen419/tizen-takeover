@@ -37,7 +37,7 @@ const all = Object.assign({ 'test script': sh, 'effects dashboard': dashFx }, ya
 
 const exposed = catalog.moods.filter((m) => !m.hidden && m.ha && m.ha.expose === true);
 const hidden = catalog.moods.filter((m) => m.hidden || !m.ha || m.ha.expose !== true);
-check(exposed.length === 40, '40 exposed moods (got ' + exposed.length + ')');
+check(exposed.length === 42, '42 exposed moods (got ' + exposed.length + ')');
 ['menorah', 'menorah-glow', 'menorah-lighting', 'menorah-silver'].forEach((id) => check(exposed.some((m) => m.id === id), 'the Menorah family gets buttons: ' + id));
 check(ha.exposed(catalog).length === exposed.length, 'exposed() agrees with the catalog');
 const count = (text, s) => text.split(s).length - 1;
@@ -68,7 +68,7 @@ check(SPLITS === 2, 'two moods with a sound (Thunderstorm, Rainforest storm)');
     check(yamls[k].indexOf('name: "Night ' + n + '"') >= 0 && yamls[k].indexOf('icon: mdi:numeric-' + n + '-circle') >= 0, k + ': Night ' + n + ' name and icon');
   }
   check(/heading: "Hanukkah night"/.test(yamls[k]) && yamls[k].indexOf('heading: "Hanukkah night"') < yamls[k].indexOf('data: {"night":1}'), k + ': the night buttons under their heading');
-  check(count(yamls[k], '- type: button') === 40 + SPLITS + 4 + 5 + 8, k + ': ' + (57 + SPLITS) + ' buttons');
+  check(count(yamls[k], '- type: button') === 42 + SPLITS + 4 + 5 + 8, k + ': ' + (59 + SPLITS) + ' buttons');
   // The Plant wall section starts Wall off, Wall sections, Mood off (the live page, 2026-11-29).
   const at = (t) => yamls[k].indexOf(t);
   check(count(yamls[k], 'data: {"wall":"off"}') === 1 && count(yamls[k], 'data: {"wall":"sections"}') === 1, k + ': Wall off and Wall sections once');
@@ -177,7 +177,7 @@ check(dashA.indexOf('!secret') < 0 && dashA.indexOf('HUB_BASE') < 0, 'dashboard 
 
 // Stage A: only rest_command.hub_command, no sensor or select.
 const actions = (dashA.match(/perform_action: \S+/g) || []).map((s) => s.split(' ')[1]);
-check(actions.length === 57 + SPLITS && actions.every((a) => a === 'rest_command.hub_command'), 'dashboard a: only rest_command.hub_command');
+check(actions.length === 59 + SPLITS && actions.every((a) => a === 'rest_command.hub_command'), 'dashboard a: only rest_command.hub_command');
 check(!/(sensor|select|script)\.wall_mood/.test(dashA), 'dashboard a: needs nothing from stage B');
 check(/sensor\.wall_mood/.test(dashB) && /entity: select\.wall_mood/.test(dashB), 'dashboard b: Now line and select');
 check(dashA.indexOf('type: sections') >= 0 && dashA.indexOf('title: "Wall moods"') >= 0, 'dashboard a: sections view "Wall moods"');

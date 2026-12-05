@@ -1305,6 +1305,82 @@
    }
   },
   {
+   "id": "chill",
+   "name": "Chill",
+   "es": "Relajado",
+   "desc": "Blue violet to magenta on the paintings and vases, to match the lamp and bars.",
+   "descEs": "De azul violeta a magenta en cuadros y jarrones, a juego con la lámpara y las barras.",
+   "group": "wall",
+   "sw": [
+    "#4247fd",
+    "#7344cc",
+    "#a24897",
+    "#c0407a"
+   ],
+   "bri": 45,
+   "tags": [
+    "approx"
+   ],
+   "param": null,
+   "pv": {
+    "z": {
+     "halo.guitar": [
+      "#5543eb"
+     ],
+     "halo.drum": [
+      "#7344cb"
+     ],
+     "halo.mic": [
+      "#a24897"
+     ],
+     "vase1": [
+      "#c0407a"
+     ],
+     "vase2": [
+      "#7a3ccf"
+     ],
+     "vase3": [
+      "#c0407a"
+     ],
+     "vase4": [
+      "#7a3ccf"
+     ]
+    },
+    "pat": {
+     "halo.guitar": "solid",
+     "halo.drum": "solid",
+     "halo.mic": "solid",
+     "vase1": "solid",
+     "vase2": "solid",
+     "vase3": "solid",
+     "vase4": "solid"
+    },
+    "glint": null,
+    "anim": "still",
+    "lvl": {
+     "halo.guitar": 0.82,
+     "halo.drum": 0.82,
+     "halo.mic": 0.82,
+     "vase1": 0.77,
+     "vase2": 0.77,
+     "vase3": 0.77,
+     "vase4": 0.77
+    }
+   },
+   "family": null,
+   "sound": false,
+   "facts": {
+    "motion": "still",
+    "music": false,
+    "sound": 0,
+    "lights": [
+     "wall",
+     "lamp",
+     "bars"
+    ]
+   }
+  },
+  {
    "id": "rainforest",
    "name": "Rainforest",
    "es": "Selva tropical",
@@ -3135,6 +3211,82 @@
    "sound": false,
    "facts": {
     "motion": "breathe",
+    "music": false,
+    "sound": 0,
+    "lights": [
+     "wall",
+     "lamp",
+     "bars"
+    ]
+   }
+  },
+  {
+   "id": "chill-moving",
+   "name": "Chill moving",
+   "es": "Relajado en movimiento",
+   "desc": "Chill, drifting slowly around the frames while the vases breathe.",
+   "descEs": "Relajado, con colores que se mueven despacio y jarrones que respiran.",
+   "group": "wall",
+   "sw": [
+    "#4247fd",
+    "#7344cc",
+    "#a24897",
+    "#c0407a"
+   ],
+   "bri": 45,
+   "tags": [
+    "approx"
+   ],
+   "param": null,
+   "pv": {
+    "z": {
+     "halo.guitar": [
+      "#5543eb"
+     ],
+     "halo.drum": [
+      "#7344cb"
+     ],
+     "halo.mic": [
+      "#a24897"
+     ],
+     "vase1": [
+      "#c0407a"
+     ],
+     "vase2": [
+      "#7a3ccf"
+     ],
+     "vase3": [
+      "#c0407a"
+     ],
+     "vase4": [
+      "#7a3ccf"
+     ]
+    },
+    "pat": {
+     "halo.guitar": "solid",
+     "halo.drum": "solid",
+     "halo.mic": "solid",
+     "vase1": "solid",
+     "vase2": "solid",
+     "vase3": "solid",
+     "vase4": "solid"
+    },
+    "glint": null,
+    "anim": "drift",
+    "lvl": {
+     "halo.guitar": 0.82,
+     "halo.drum": 0.82,
+     "halo.mic": 0.82,
+     "vase1": 0.77,
+     "vase2": 0.77,
+     "vase3": 0.77,
+     "vase4": 0.77
+    }
+   },
+   "family": null,
+   "sound": false,
+   "facts": {
+    "motion": "drift",
     "music": false,
     "sound": 0,
     "lights": [

@@ -55,7 +55,8 @@ const IDS = [
   ['dreidel', 'Dreidel, Dreidel, Dreidel'], ['menorah', 'Menorah'],
   ['menorah-glow', 'Menorah glow'], ['menorah-lighting', 'Menorah lighting'], ['menorah-silver', 'Menorah silver'], ['ocean-drift', 'Ocean drift'],
   ['movie-night', 'Movie night'], ['tv-glow', 'TV glow'], ['dinner-party', 'Dinner party'],
-  ['dance-party', 'Dance party'], ['sunset', 'Sunset'], ['game-day', 'Game day'], ['goodnight', 'Goodnight']
+  ['dance-party', 'Dance party'], ['sunset', 'Sunset'], ['game-day', 'Game day'], ['goodnight', 'Goodnight'],
+  ['chill-moving', 'Chill moving']
 ];
 const FOREST = ['rainforest', 'rainforest-storm'];
 // Halos per mood from plan 2.3 (guitar, drum, mic; null = dark); vase moods follow the vases.
@@ -67,7 +68,8 @@ const HALO_PLAN = {
   menorah: ['h-menorah', 'h-menorah', 'h-menorah'], 'menorah-glow': ['h-menorah-glow', 'h-menorah-glow', 'h-menorah-glow'],
   'menorah-lighting': ['h-menorah', 'h-menorah', 'h-menorah'], 'menorah-silver': ['h-menorah-silver', 'h-menorah-silver', 'h-menorah-silver'], 'dinner-party': ['h-candle', 'h-candle', 'h-candle'],
   'dance-party': ['h-rainbow', 'h-rainbow', 'h-rainbow'],
-  'movie-night': [null, null, null], 'tv-glow': [null, null, null], goodnight: [null, null, null]
+  'movie-night': [null, null, null], 'tv-glow': [null, null, null], goodnight: [null, null, null],
+  'chill-moving': ['h-chill-drift', 'h-chill-drift', 'h-chill-drift']
 };
 const WLED_EFFECTS = ['santa', 'carol-of-the-bells', 'dreidel', 'menorah-glow', 'menorah-lighting', 'menorah-silver'];
 const MENORAHS = ['menorah', 'menorah-glow', 'menorah-lighting', 'menorah-silver'];
@@ -153,23 +155,23 @@ check('load() reads both files and agrees with them', () => {
   assert.strictEqual(r.override, null);
 });
 
-check('25 visible moods with exactly the ids of plan 2.3 plus the Menorah variants, in order, n 1 to 25', () => {
-  assert.strictEqual(visible.length, 25);
+check('26 visible moods: the ids of plan 2.3, the Menorah variants and Chill moving, in order, n 1 to 26', () => {
+  assert.strictEqual(visible.length, 26);
   assert.deepStrictEqual(visible.map((m) => m.id), IDS.map((x) => x[0]));
   assert.deepStrictEqual(visible.map((m) => m.n), IDS.map((x, i) => i + 1));
   // The still moods come after them in numbering, but first in the Whole wall row (before Rainforest).
-  assert.deepStrictEqual(still.map((m) => m.n), still.map((x, i) => 26 + i));
+  assert.deepStrictEqual(still.map((m) => m.n), still.map((x, i) => 27 + i));
   // Then the Time lapse moods.
-  assert.deepStrictEqual(timelapse.map((m) => [m.id, m.n]), [['sunrise', 40]]);
+  assert.deepStrictEqual(timelapse.map((m) => [m.id, m.n]), [['sunrise', 42]]);
   const order = catalog.moods.map((m) => m.id);
   assert.ok(still.every((m) => order.indexOf(m.id) < order.indexOf('rainforest')), 'still moods before Rainforest');
   assert.strictEqual(new Set(catalog.moods.map((m) => m.id)).size, catalog.moods.length);
   assert.strictEqual(new Set(catalog.moods.map((m) => m.n)).size, catalog.moods.length);
 });
 
-check('14 still moods: whole wall, steady vases and halos, a lamp and bars look, in HA, Spanish fits', () => {
+check('15 still moods: whole wall, steady vases and halos, a lamp and bars look, in HA, Spanish fits', () => {
   assert.deepStrictEqual(still.map((m) => m.id), ['warm-glow', 'golden-hour', 'candle-glow', 'gallery-uplight', 'reading-light', 'soft-daylight',
-    'color-splash', 'rose-glow', 'lavender-dusk', 'teal-amber', 'greenhouse', 'moonlight', 'deep-sea', 'night-light']);
+    'color-splash', 'rose-glow', 'lavender-dusk', 'teal-amber', 'greenhouse', 'moonlight', 'deep-sea', 'night-light', 'chill']);
   still.forEach((m) => {
     assert.strictEqual(m.group, 'wall', m.id);
     assert.strictEqual(m.vases.design, 'v-static', m.id);
@@ -208,8 +210,8 @@ check('all 8 vase and 26 halo designs present, plus the two Menorah variant desi
   const halo = Object.keys(catalog.designs).filter((k) => catalog.designs[k].for === 'halo' && !catalog.designs[k].hidden);
   assert.deepStrictEqual(vase, FX.map((f) => 'v-' + f[0]));
   assert.deepStrictEqual(vase, catalogLib.VASE_DESIGNS);
-  assert.deepStrictEqual(halo, Object.keys(HALOS).map((k) => 'h-' + k).concat(['h-menorah-glow', 'h-menorah-silver']));
-  assert.strictEqual(halo.length, 28);
+  assert.deepStrictEqual(halo, Object.keys(HALOS).map((k) => 'h-' + k).concat(['h-menorah-glow', 'h-menorah-silver', 'h-chill', 'h-chill-drift']));
+  assert.strictEqual(halo.length, 30);
   assert.deepStrictEqual(Object.keys(catalog.designs).filter((k) => catalog.designs[k].hidden), ['h-check']);
 });
 
@@ -600,7 +602,7 @@ check('validate() catches bad data', () => {
     assert.ok(p.some((x) => re.test(x)), 'expected ' + re + ', got ' + JSON.stringify(p.slice(0, 3)));
   };
   bad((c) => { c.moods[0].vases.design = 'v-nope'; }, /not a vase design/);
-  bad((c) => { c.moods[19].halos.drum = 'v-static'; }, /not a halo design/);
+  bad((c) => { c.moods[20].halos.drum = 'v-static'; }, /not a halo design/);
   bad((c) => { c.moods[3].still = 'yes'; }, /still may only be true/);
   bad((c) => { c.moods[3].halos.drum = 'h-comet'; }, /still halo on the drum/);
   bad((c) => { c.moods[3].vases.design = 'v-breathe'; }, /still vase design/);
@@ -609,16 +611,16 @@ check('validate() catches bad data', () => {
   bad((c) => { c.moods[1].descEs = 'Una – raya'; }, /dash/);
   bad((c) => { c.moods[2].sw[0] = '#12345'; }, /not #rrggbb/);
   bad((c) => { c.moods[2].vases.bri = 256; }, /0-255/);
-  bad((c) => { c.moods[17].wled = { preset: 2, psave: 2 }; }, /preset: N/);
-  bad((c) => { c.moods[17].wled = { preset: 7 }; }, /live presets/);
-  bad((c) => { c.moods[19].govee = { ref: 'nope' }; }, /not a look/);
-  bad((c) => { c.moods[20].n = 1; }, /n repeats/);
-  bad((c) => { c.moods[21].id = c.moods[22].id; }, /id repeats/);
+  bad((c) => { c.moods[18].wled = { preset: 2, psave: 2 }; }, /preset: N/);
+  bad((c) => { c.moods[18].wled = { preset: 7 }; }, /live presets/);
+  bad((c) => { c.moods[20].govee = { ref: 'nope' }; }, /not a look/);
+  bad((c) => { c.moods[21].n = 1; }, /n repeats/);
+  bad((c) => { c.moods[22].id = c.moods[23].id; }, /id repeats/);
   bad((c) => { c.designs['h-storm'].wled.fx = 'nope'; }, /not in fx/);
   bad((c) => { c.designs['h-storm'].wled.pal = 77; }, /not in pals/);
   bad((c) => { c.designs['h-thunder'].fallback = null; }, /no fallback/);
-  bad((c) => { c.moods[19].needs.mic = false; }, /needs.mic does not match/);
-  bad((c) => { c.moods[20].render.events.thunder.zones.push('halo.nope'); }, /zone halo.nope/);
+  bad((c) => { c.moods[20].needs.mic = false; }, /needs.mic does not match/);
+  bad((c) => { c.moods[21].render.events.thunder.zones.push('halo.nope'); }, /zone halo.nope/);
   bad((c, w) => { w.zones.vase2.r = [[15, 21]]; }, /bulb 15 is in vase1 and vase2/);
   bad((c, w) => { w.zones['halo.mic'].r = [[141, 162]]; }, /outside 0-161/);
   bad((c, w) => { w.sides['halo.drum'].s[3][2] = 110; }, /do not add up/);

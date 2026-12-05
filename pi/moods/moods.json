@@ -11,7 +11,8 @@
     "aurora-curtain": ["19e3a0", "2fa8e0", "7a4fd8"],
     "canopy": ["0e5a2a", "3f9e4d", "a6d23f"],
     "ocean": ["0b4fa8", "22b8cf", "5fd3c6"],
-    "rainbow": ["ff0000", "ffff00", "00ff00", "00ffff", "0000ff", "ff00ff"]
+    "rainbow": ["ff0000", "ffff00", "00ff00", "00ffff", "0000ff", "ff00ff"],
+    "chill": ["4247fd", "6a3fd0", "b4447e", "6a3fd0"]
   },
   "pals": {
     "default": { "id": 0, "name": "Default" },
@@ -707,6 +708,30 @@
       "pv": { "base": "$side", "anim": "still" },
       "needs": ["sides"],
       "fallback": null
+    },
+    "h-chill": {
+      "for": "halo",
+      "name": "Chill",
+      "es": "Relajado",
+      "desc": "Blue violet to magenta across the paintings, bluer at the top.",
+      "descEs": "De azul violeta a magenta por los cuadros, más azul arriba.",
+      "wled": { "fx": "solid", "sides": { "guitar": { "top": "#4247fd", "left": "#5543eb", "right": "#5543eb", "bottom": "#6d3dd4" }, "drum": { "top": "#5d48e0", "left": "#7344cc", "right": "#7344cc", "bottom": "#8b3fb5" }, "mic": { "top": "#8f4caa", "left": "#a24897", "right": "#a24897", "bottom": "#ba4380" } } },
+      "pi": [{ "kind": "solid", "color": "$side" }],
+      "pv": { "base": "$side", "anim": "still", "sw": ["#4247fd", "#7344cc", "#a24897", "#c0407a"] },
+      "needs": ["sides"],
+      "fallback": null
+    },
+    "h-chill-drift": {
+      "for": "halo",
+      "name": "Chill drift",
+      "es": "Relajado a la deriva",
+      "desc": "Blue violet, purple and magenta drifting slowly around each frame.",
+      "descEs": "Azul violeta, morado y magenta que se mueven despacio por cada marco.",
+      "wled": { "fx": "breathe", "sx": 30, "sides": { "guitar": { "top": "#4247fd", "left": "#5543eb", "right": "#5543eb", "bottom": "#6d3dd4" }, "drum": { "top": "#5d48e0", "left": "#7344cc", "right": "#7344cc", "bottom": "#8b3fb5" }, "mic": { "top": "#8f4caa", "left": "#a24897", "right": "#a24897", "bottom": "#ba4380" } } },
+      "pi": [{ "kind": "palette", "palette": "chill", "cycleSeconds": 24, "spread": 1.5, "level": [0.55, 1] }],
+      "pv": { "base": "#6a3fd0", "anim": "drift", "sw": ["#4247fd", "#7344cc", "#a24897", "#c0407a"] },
+      "needs": [],
+      "fallback": null
     }
   },
   "moods": [
@@ -794,7 +819,7 @@
     },
     {
       "id": "warm-glow",
-      "n": 26,
+      "n": 27,
       "still": true,
       "name": "Warm glow",
       "es": "Brillo cálido",
@@ -822,7 +847,7 @@
     },
     {
       "id": "golden-hour",
-      "n": 27,
+      "n": 28,
       "still": true,
       "name": "Golden hour",
       "es": "Hora dorada",
@@ -850,7 +875,7 @@
     },
     {
       "id": "candle-glow",
-      "n": 28,
+      "n": 29,
       "still": true,
       "name": "Candle glow",
       "es": "Luz de vela",
@@ -878,7 +903,7 @@
     },
     {
       "id": "gallery-uplight",
-      "n": 29,
+      "n": 30,
       "still": true,
       "name": "Gallery uplight",
       "es": "Luz de galería",
@@ -906,7 +931,7 @@
     },
     {
       "id": "reading-light",
-      "n": 30,
+      "n": 31,
       "still": true,
       "name": "Reading light",
       "es": "Luz de lectura",
@@ -934,7 +959,7 @@
     },
     {
       "id": "soft-daylight",
-      "n": 31,
+      "n": 32,
       "still": true,
       "name": "Soft daylight",
       "es": "Luz de día suave",
@@ -962,7 +987,7 @@
     },
     {
       "id": "color-splash",
-      "n": 32,
+      "n": 33,
       "still": true,
       "name": "Color splash",
       "es": "Salpicadura fija",
@@ -990,7 +1015,7 @@
     },
     {
       "id": "rose-glow",
-      "n": 33,
+      "n": 34,
       "still": true,
       "name": "Rose glow",
       "es": "Brillo rosado",
@@ -1018,7 +1043,7 @@
     },
     {
       "id": "lavender-dusk",
-      "n": 34,
+      "n": 35,
       "still": true,
       "name": "Lavender dusk",
       "es": "Lavanda al anochecer",
@@ -1046,7 +1071,7 @@
     },
     {
       "id": "teal-amber",
-      "n": 35,
+      "n": 36,
       "still": true,
       "name": "Teal and amber",
       "es": "Turquesa y ámbar",
@@ -1074,7 +1099,7 @@
     },
     {
       "id": "greenhouse",
-      "n": 36,
+      "n": 37,
       "still": true,
       "name": "Greenhouse",
       "es": "Invernadero",
@@ -1102,7 +1127,7 @@
     },
     {
       "id": "moonlight",
-      "n": 37,
+      "n": 38,
       "still": true,
       "name": "Moonlight",
       "es": "Luz de luna",
@@ -1130,7 +1155,7 @@
     },
     {
       "id": "deep-sea",
-      "n": 38,
+      "n": 39,
       "still": true,
       "name": "Deep sea",
       "es": "Mar profundo",
@@ -1158,7 +1183,7 @@
     },
     {
       "id": "night-light",
-      "n": 39,
+      "n": 40,
       "still": true,
       "name": "Night light",
       "es": "Luz nocturna",
@@ -1182,6 +1207,34 @@
       },
       "sound": null,
       "ha": { "expose": true, "icon": "mdi:lightbulb-night" },
+      "facts": { "motion": "still", "music": false, "sound": 0, "lights": ["wall", "lamp", "bars"] }
+    },
+    {
+      "id": "chill",
+      "n": 41,
+      "still": true,
+      "name": "Chill",
+      "es": "Relajado",
+      "desc": "Blue violet to magenta on the paintings and vases, to match the lamp and bars.",
+      "descEs": "De azul violeta a magenta en cuadros y jarrones, a juego con la lámpara y las barras.",
+      "group": "wall",
+      "sw": ["#4247fd", "#7344cc", "#a24897", "#c0407a"],
+      "bri": 45,
+      "wash": null,
+      "vases": { "design": "v-static", "c": ["#c0407a", "#7a3ccf", "#c0407a", "#7a3ccf"], "bri": 150, "sx": 128 },
+      "halos": { "bri": 170, "guitar": "h-chill", "drum": "h-chill", "mic": "h-chill" },
+      "wled": null,
+      "render": { "type": "pi-drawn", "engine": "mood", "fps": 30, "maxMa": 800 },
+      "needs": { "mic": false, "sides": true, "candles": false, "song": null },
+      "param": null,
+      "govee": {
+        "look": {
+          "lamp": { "snapshot": "Chill magenta and blue", "brightness": 48 },
+          "bars": { "snapshot": "Chill purple and blue", "brightness": 48 }
+        }
+      },
+      "sound": null,
+      "ha": { "expose": true, "icon": "mdi:sofa" },
       "facts": { "motion": "still", "music": false, "sound": 0, "lights": ["wall", "lamp", "bars"] }
     },
     {
@@ -1847,8 +1900,35 @@
       "facts": { "motion": "breathe", "music": false, "sound": 0, "lights": ["wall", "lamp", "bars"] }
     },
     {
+      "id": "chill-moving",
+      "n": 26,
+      "name": "Chill moving",
+      "es": "Relajado en movimiento",
+      "desc": "Chill, drifting slowly around the frames while the vases breathe.",
+      "descEs": "Relajado, con colores que se mueven despacio y jarrones que respiran.",
+      "group": "wall",
+      "sw": ["#4247fd", "#7344cc", "#a24897", "#c0407a"],
+      "bri": 45,
+      "wash": null,
+      "vases": { "design": "v-breathe", "c": ["#c0407a", "#7a3ccf", "#c0407a", "#7a3ccf"], "bri": 150, "sx": 30 },
+      "halos": { "bri": 170, "guitar": "h-chill-drift", "drum": "h-chill-drift", "mic": "h-chill-drift" },
+      "wled": null,
+      "render": { "type": "pi-drawn", "engine": "mood", "fps": 30, "maxMa": 800 },
+      "needs": { "mic": false, "sides": false, "candles": false, "song": null },
+      "param": null,
+      "govee": {
+        "look": {
+          "lamp": { "snapshot": "Chill magenta and blue", "brightness": 48 },
+          "bars": { "snapshot": "Chill purple and blue", "brightness": 48 }
+        }
+      },
+      "sound": null,
+      "ha": { "expose": true, "icon": "mdi:sofa-outline" },
+      "facts": { "motion": "drift", "music": false, "sound": 0, "lights": ["wall", "lamp", "bars"] }
+    },
+    {
       "id": "sunrise",
-      "n": 40,
+      "n": 42,
       "name": "Sunrise",
       "es": "Amanecer",
       "desc": "Dim red rises up the wall from the bottom, warming to gold in 15 min. Lamp and bars at 11.",
@@ -1883,7 +1963,7 @@
     },
     {
       "id": "check",
-      "n": 41,
+      "n": 43,
       "hidden": true,
       "name": "Wall check",
       "es": "Prueba de la pared",
