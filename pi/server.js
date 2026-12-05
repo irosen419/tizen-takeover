@@ -1102,6 +1102,17 @@ function start(options) {
         if (!e || e.status !== 502) return null;
         return /refused/.test(e.message || '') ? 'refused' : 'no-answer';
       });
+    },
+    // Every other Vibes wall look (a chip, a scene's wall part, ./hub ambience
+    // mood): the one door too (sync PR B). A body that fails the safety checks
+    // is refused, never sent raw.
+    wallState: (body) => {
+      if (!moods) return null;
+      return moods.raw(body, {}).then((r) => (r && r.dry ? null : 'ok'), (e) => {
+        if (e && e.checks) return 'refused';
+        if (!e || e.status !== 502) return null;
+        return /refused/.test(e.message || '') ? 'refused' : 'no-answer';
+      });
     }
   }));
   lights.start();

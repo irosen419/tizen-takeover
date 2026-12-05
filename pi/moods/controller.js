@@ -32,6 +32,7 @@
  *                      timers, rng, put, current, today, timeoutMs })
  *     -> { start (-> the resource, to hold without a push), close, refresh, status, nowFlat, roomView (room readout), list, set(id, opts), off(opts),
  *          base('off' | 'sections', opts) (Wall off: WLED off; Wall sections: the sections preset),
+ *          raw(body, opts) (a Vibes wall look: one raw WLED body through the one door), watch() (one watcher read, for tests),
  *          bri(pct, id, opts), night(n, opts) (the Menorah mood on now), event(name, n, opts), probe(opts), tune(id, t), wall(override),
  *          looks, screenAllowed, screenSet(body), command(data), http(method, sub, body),
  *          resource, debug }
@@ -48,6 +49,8 @@
  *   timers    { setTimeout, clearTimeout } (fake ones in tests); rng () -> [0, 1)
  *   put(data) publish the live resource "moods"; current() -> the resource held now
  *   today     () -> { y, m, d } for Menorah's automatic night (default: the Pi's date)
+ *   watchMs, watchSettleMs  the watcher: a read every watchMs (5000; 0 off) while the
+ *             hub holds the wall, none within watchSettleMs (3000) of its own write
  *   presetSettleMs, presetPollMs  after a body that selects a preset (ps), wait
  *             presetSettleMs (700), then read /json/state every presetPollMs (200)
  *             until it reports that preset (at most about 2 s), before the next body
@@ -66,6 +69,27 @@
  * brightness change moves the end of the climb. Mood off, Wall off, a wall
  * effect or another mood end it (stopDirector). st.current.sun.k is the frame
  * the wall has; a restart part way says so (problem "sunrise") and sends nothing.
+ *
+ * One door (sync PR B): Vibes' wall chips and scene wall parts come here as a
+ * raw WLED body (raw(body), from pi/ambience.js through the server's wallState
+ * hook): whatever was on stops, the safety checks run, the body is sent, the
+ * mood, effect, snapshot and base are dropped (as Wall off does) and st.raw
+ * says a Vibes look holds the wall.
+ *
+ * The watcher: every POST to /json/state the hub makes updates st.want, what
+ * the board should report (on, bri, ps, the fx of each segment; a field the
+ * hub cannot know, such as what a preset brings, is left out and taken from
+ * the next read). While the hub holds the wall (a mood, an effect, Wall off or
+ * sections, a Vibes look) it reads /json/state every watchMs (5 s) and compares.
+ * No read while a queued change runs or for watchSettleMs after the hub's own
+ * write; a read that a write overtook is dropped. While something draws on the
+ * wall by itself (the Pi-drawn renderer, Crescendo, a board playlist or
+ * nightlight, realtime) only on/off is compared. Seen different: the hub lets
+ * go (letGo): it stops everything it runs, forgets what it held, marks the wall
+ * held outside (st.outside) and sends nothing. At start a held wall is read
+ * once first and forgotten the same way when it no longer matches.
+ * watchMs 0 turns the watcher off; with timers given and no watchMs (the older
+ * tests) it is off too.
  *
  * Passive: nothing is sent to WLED until a person sets a mood or runs a probe.
  * The first mood takes a snapshot of /json/state; Off puts it back
@@ -129,6 +153,10 @@ const TUNE_KEYS = ['cycleSeconds', 'spans', 'gamma'];
 // what it does; no report for this long and it counts as not running.
 const PLAYER_STATES = ['idle', 'loading', 'playing', 'missing', 'nospeaker', 'failed'];
 const PLAYER_STALE_MS = 90 * 1000;
+// The watcher (one door, sync PR B): a read of the board this often while the
+// hub holds the wall, never sooner than the settle after the hub's own write.
+const WATCH_MS = 5000;
+const WATCH_SETTLE_MS = 3000;
 
 const isObj = (o) => !!o && typeof o === 'object' && !Array.isArray(o);
 const isByte = (n) => Number.isInteger(n) && n >= 0 && n <= 255;
@@ -228,7 +256,22 @@ function cleanResource(r) {
 /* ---------- the state file ---------- */
 
 function emptyState() {
-  return { v: 1, current: null, briByMood: {}, pair: true, tune: {}, snapshot: null, probe: null, last: null, offAt: 0, nightPicked: null, base: null, snapBase: null, fx: null, sync: null };
+  return { v: 1, current: null, briByMood: {}, pair: true, tune: {}, snapshot: null, probe: null, last: null, offAt: 0, nightPicked: null, base: null, snapBase: null, fx: null, sync: null, raw: null, want: null, outside: null };
+}
+
+// What the board should report after the hub's own writes: { on?, bri?, ps?, fx? }
+// (fx: segment id -> effect). A missing field is not known (taken from the next read).
+function cleanWant(w) {
+  if (!isObj(w)) return null;
+  const o = {};
+  if (typeof w.on === 'boolean') o.on = w.on;
+  if (isByte(w.bri)) o.bri = w.bri;
+  if (Number.isInteger(w.ps) && w.ps >= -1 && w.ps <= 250) o.ps = w.ps;
+  if (isObj(w.fx)) {
+    o.fx = {};
+    Object.keys(w.fx).forEach((k) => { if (/^\d{1,2}$/.test(k) && Number(k) <= 31 && isByte(w.fx[k])) o.fx[k] = w.fx[k]; });
+  }
+  return o;
 }
 
 function cleanSnapshot(s) {
@@ -283,6 +326,9 @@ function loadState(file) {
   if (isObj(raw.sync) && Number.isInteger(raw.sync.was) && raw.sync.was >= 0 && raw.sync.was <= 255) st.sync = { was: raw.sync.was };
   if (!st.current && BASES.indexOf(raw.base) >= 0) st.base = raw.base;
   if (st.snapshot && BASES.indexOf(raw.snapBase) >= 0) st.snapBase = raw.snapBase;
+  if (!st.current && !st.fx && !st.base && isObj(raw.raw)) st.raw = { at: Number(raw.raw.at) || 0 };
+  st.want = cleanWant(raw.want);
+  if (isObj(raw.outside)) st.outside = { at: Number(raw.outside.at) || 0 };
   return st;
 }
 
@@ -306,6 +352,9 @@ function createController(opts) {
   const pollMs = Number.isFinite(o.presetPollMs) && o.presetPollMs > 0 ? o.presetPollMs : PRESET_POLL_MS;
   const dataDir = o.dataDir || null;
   const stateFile = dataDir ? path.join(dataDir, STATE_FILE) : null;
+  // The watcher: off with 0, and off by default when the caller brings its own timers.
+  const watchMs = Number.isFinite(o.watchMs) && o.watchMs >= 0 ? o.watchMs : (o.timers ? 0 : WATCH_MS);
+  const watchSettle = Number.isFinite(o.watchSettleMs) && o.watchSettleMs >= 0 ? o.watchSettleMs : WATCH_SETTLE_MS;
 
   let catalog = null;
   let wallMap = null;
@@ -341,6 +390,11 @@ function createController(opts) {
   let slowLogged = false;
   const cues = {}; // event name -> how many fired since the hub started (the sound player's thunder follows it)
   let player = null; // { state, at }: the sound player's last report
+  let busy = 0;        // queued calls not finished yet (the watcher does not read meanwhile)
+  let writeSeq = 0;    // the hub's own writes to /json/state, counted
+  let lastWriteAt = -Infinity;
+  let watchH = null;   // the watcher's next read
+  let restartCheck = false; // start() reads a held wall once before believing it
 
   function loadCatalog() {
     try {
@@ -410,7 +464,8 @@ function createController(opts) {
   /* --- small helpers --- */
 
   function queue(fn) {
-    const p = chain.then(() => fn());
+    busy += 1;
+    const p = chain.then(() => fn()).then((v) => { busy -= 1; return v; }, (e) => { busy -= 1; throw e; });
     chain = p.then(() => {}, () => {});
     return p;
   }
@@ -533,11 +588,41 @@ function createController(opts) {
   // One call to the wall. Never rejects: { ok, status, json, why } where why
   // is noanswer, refused or reply.
   function wled(method, p, body) {
+    const own = method === 'POST' && p === '/json/state';
+    if (own) { writeSeq += 1; lastWriteAt = now(); }
     return req(method, cfg.wledUrl + p, body, timeoutMs).then((r) => {
       if (!r || r.status < 200 || r.status >= 300) return { ok: false, why: 'refused' };
       if (method === 'GET' && (r.json === null || typeof r.json !== 'object')) return { ok: false, why: 'reply' };
       return { ok: true, json: r.json };
-    }, () => ({ ok: false, why: 'noanswer' }));
+    }, () => ({ ok: false, why: 'noanswer' })).then((res) => {
+      if (own) { writeSeq += 1; lastWriteAt = now(); noteWrite(body, res); }
+      return res;
+    });
+  }
+
+  // The hub's own write, into st.want (what the board should report). A body
+  // that selects a preset brings the preset's own on, bri and effects: those
+  // are not known until the next read. A write with no answer may or may not
+  // have landed: its fields are not known either. A refused one changed nothing.
+  function noteWrite(body, res) {
+    if (!isObj(body) || (!res.ok && res.why === 'refused')) return;
+    const w = st.want || (st.want = {});
+    if (Number.isInteger(body.ps)) {
+      st.want = res.ok ? { ps: body.ps } : {};
+      st.outside = res.ok ? null : st.outside;
+      return;
+    }
+    delete w.ps; // the board may drop its preset number after any change
+    ['on', 'bri'].forEach((k) => { if (body[k] !== undefined) { if (res.ok) w[k] = body[k]; else delete w[k]; } });
+    if (Array.isArray(body.seg)) {
+      body.seg.forEach((g, i) => {
+        if (!isObj(g)) return;
+        const id = String(Number.isInteger(g.id) ? g.id : i);
+        if (g.stop === 0 || (g.fx !== undefined && !res.ok)) { if (w.fx) delete w.fx[id]; return; }
+        if (isByte(g.fx)) { w.fx = w.fx || {}; w.fx[id] = g.fx; }
+      });
+    }
+    if (res.ok) st.outside = null;
   }
 
   // WLED loads a preset a moment after it answers, and the load brings the
@@ -907,6 +992,126 @@ function createController(opts) {
     return c.master != null && typeof seen.bri === 'number' && Math.abs(seen.bri - c.master) > STALE_BRI;
   }
 
+  /* --- the watcher: is the wall still what the hub sent? --- */
+
+  // The hub holds the wall: a mood, a wall effect, Wall off or sections, a Vibes look.
+  function held() { return !!(st.current || st.fx || st.base || st.raw); }
+  const watchOn = () => watchMs > 0 && !!cfg.wledUrl && !catProblem && !cfg.dry;
+
+  // What to compare when st.want says nothing yet (a state file from before it).
+  function wantNow() {
+    if (st.want) return st.want;
+    if (st.base === 'off') return { on: false };
+    if (st.current || st.fx || st.base) {
+      const m = (st.current || st.fx || {}).master;
+      return isByte(m) && !(st.current && st.current.path === 'pi-drawn') ? { on: true, bri: m } : { on: true };
+    }
+    return {};
+  }
+
+  // Something draws on the wall by itself now: only on/off says anything.
+  function drawing(seen) {
+    return engineBusy() || !!(st.current && st.current.path === 'pi-drawn') || !!(st.fx && st.fx.id === CR.CHOICE.id) ||
+      seen.live === true || (Number.isInteger(seen.pl) && seen.pl >= 0) || (isObj(seen.nl) && seen.nl.on === true);
+  }
+
+  // A read of /json/state against what the hub sent. '' when it matches (a field
+  // not known yet is taken from the read), else what differs: on, bri, preset, effect.
+  // loose: only on/off counts (after a restart part way up a sunrise).
+  function differs(seen, loose) {
+    if (!isObj(seen) || typeof seen.on !== 'boolean') return '';
+    const w = st.want ? st.want : (st.want = Object.assign({}, wantNow()));
+    if (typeof w.on === 'boolean') { if (seen.on !== w.on) return 'on'; } else w.on = seen.on;
+    const segs = Array.isArray(seen.seg) ? seen.seg.filter(isObj) : [];
+    const mid = Number.isInteger(seen.mainseg) ? seen.mainseg : (segs[0] && Number.isInteger(segs[0].id) ? segs[0].id : 0);
+    const main = segs.filter((g) => g.id === mid)[0] || null;
+    const take = () => {
+      if (isByte(seen.bri)) w.bri = seen.bri;
+      if (Number.isInteger(seen.ps)) w.ps = seen.ps;
+      if (main && isByte(main.fx)) { w.fx = w.fx || {}; w.fx[String(mid)] = main.fx; }
+    };
+    // Off: the board reports the last brightness it had, and nothing else shows.
+    if (seen.on === false) return '';
+    if (loose || drawing(seen)) { take(); return ''; }
+    let d = '';
+    if (isByte(seen.bri)) { if (isByte(w.bri)) { if (Math.abs(seen.bri - w.bri) > STALE_BRI) d = d || 'bri'; } else w.bri = seen.bri; }
+    // Only a preset number the hub did not load counts (-1 means none, which any change may bring).
+    if (Number.isInteger(seen.ps)) { if (Number.isInteger(w.ps) && seen.ps > 0 && seen.ps !== w.ps) d = d || 'preset'; else if (!Number.isInteger(w.ps) || seen.ps <= 0) w.ps = seen.ps; }
+    if (main && isByte(main.fx)) {
+      const k = String(mid);
+      if (w.fx && isByte(w.fx[k])) { if (main.fx !== w.fx[k]) d = d || 'effect'; } else { w.fx = w.fx || {}; w.fx[k] = main.fx; }
+    }
+    return d;
+  }
+
+  // The wall was changed outside the hub: let go, never fight. Everything the
+  // hub runs on the wall stops, what it held is forgotten, nothing is sent to
+  // the board, and nothing turns it back on by itself.
+  async function letGo(why, restart) {
+    const cur = st.current || st.fx;
+    const clearLook = !!(cur && cur.look && lights && lights.settings().look === cur.look);
+    await stopActive();
+    if (clearLook) {
+      try { lights.change({ look: '' }); log('moods: lamp and bars preset cleared'); } catch (e) { log('moods: lamp and bars preset could not be cleared'); }
+    }
+    st.current = null;
+    st.fx = null;
+    st.base = null;
+    st.raw = null;
+    st.snapshot = null;
+    st.snapBase = null;
+    st.want = null;
+    st.outside = { at: now() };
+    st.offAt = now();
+    save();
+    push();
+    log(restart ? 'moods: the wall changed while the hub was away (' + why + '); what it held is forgotten'
+      : 'moods: the wall was changed outside the hub (' + why + '); let go');
+    return { ok: true, result: 'let-go', why };
+  }
+
+  // One look at the board. Skipped while a change is queued, just after the
+  // hub's own write, and dropped when a write overtook it; a wall that does not
+  // answer says nothing (it is not an outside change).
+  async function watchOnce() {
+    if (closed || !held() || busy > 0 || now() - lastWriteAt < watchSettle) return 'skip';
+    const seq = writeSeq;
+    const r = await wled('GET', '/json/state');
+    if (closed || !held() || busy > 0 || seq !== writeSeq) return 'skip';
+    if (!r.ok) return 'noanswer';
+    const d = differs(r.json, false);
+    if (!d) return 'same';
+    return queue(() => (closed || !held() || seq !== writeSeq ? 'skip' : letGo(d, false).then(() => 'let-go')));
+  }
+
+  function watchSync() {
+    if (closed || !watchOn() || !held()) {
+      if (watchH) { timers.clearTimeout(watchH); watchH = null; }
+      return;
+    }
+    if (watchH || restartCheck) return;
+    watchH = later(() => {
+      watchH = null;
+      watchOnce().catch(() => 'skip').then(() => watchSync());
+    }, watchMs);
+  }
+
+  // At start: a held wall is read once before it is believed. Nothing is sent.
+  function checkAfterRestart() {
+    restartCheck = true;
+    return queue(async () => {
+      if (closed || !held()) return 'nothing';
+      const r = await wled('GET', '/json/state');
+      if (closed || !held()) return 'nothing';
+      if (!r.ok) { log('moods: the wall did not answer at start; what the hub held is kept for now'); return 'noanswer'; }
+      // Part way up a sunrise the saved frame may be behind: only on/off counts.
+      const d = differs(r.json, !!(st.current && isObj(st.current.sun)));
+      if (!d) { save(); return 'same'; }
+      await letGo(d, true);
+      return 'let-go';
+    }).finally(() => { restartCheck = false; watchSync(); });
+  }
+
   function nowOf() {
     const c = st.current;
     const f = st.fx;
@@ -927,6 +1132,7 @@ function createController(opts) {
 
   function push() {
     if (closed) return false;
+    watchSync();
     const next = build();
     const sig = JSON.stringify(next);
     if (sig === lastSig) return false;
@@ -1109,6 +1315,7 @@ function createController(opts) {
     }
     st.offAt = 0;
     st.base = null;
+    st.raw = null;
     st.fx = null;
     // Menorah lighting cut short at the set: the shamash may be alone, no candles follow.
     st.last = { result, at: now(), why: result === 'partial' && light ? 'candles' : result === 'partial' && sun ? 'sunrise' : '' };
@@ -1161,6 +1368,7 @@ function createController(opts) {
     }
     st.current = null;
     st.fx = null;
+    st.raw = null;
     // Put back as it was: the wall look it held (Wall off, Wall sections) is on again.
     st.base = result === 'ok' ? st.snapBase : null;
     if (result === 'ok') { st.snapshot = null; st.snapBase = null; }
@@ -1205,12 +1413,57 @@ function createController(opts) {
     st.snapshot = null;
     st.snapBase = null;
     st.base = word;
+    st.raw = null;
     st.offAt = now();
     st.last = { result: 'ok', at: now(), why: '' };
     save();
     push();
     log(word === 'off' ? 'moods: wall turned off' : 'moods: wall sections on');
     return { ok: true, result: 'ok', wall: word, now: nowOf() };
+  }
+
+  // A Vibes wall look (a chip, a scene's wall part, ./hub ambience mood): one
+  // raw WLED body through the one door. Like Wall off: whatever is on stops,
+  // the snapshot is dropped (nothing to put back), and the hub holds the wall
+  // as a Vibes look (st.raw) for the watcher. Safety checks first; nothing is
+  // sent when they fail.
+  async function doRaw(body, opt) {
+    needWall();
+    if (!isObj(body)) throw bad('send a WLED state body');
+    const dry = (opt && opt.dry === true) || cfg.dry;
+    const bodies = [copy(body)];
+    const checks = checksOf(bodies);
+    if (checks.length) {
+      log('moods: a Vibes wall look did not pass the safety checks, nothing sent');
+      throw err(422, 'the wall look did not pass the safety checks; nothing was sent', { checks });
+    }
+    const cur = st.current || st.fx;
+    const clearLook = !!(cur && cur.look && lights && lights.settings().look === cur.look);
+    if (dry) {
+      log('moods: dry run, nothing sent');
+      return { ok: true, dry: true, plan: { wled: bodies.map((b) => ({ method: 'POST', path: '/json/state', body: b })), govee: clearLook ? { clear: cur.look } : null, engine: engineBusy() ? { stop: true } : null } };
+    }
+    alive();
+    await stopActive();
+    alive();
+    const sent = await sendAll(bodies);
+    alive();
+    if (sent.n === 0) throw wallFailed(sent.why, cur ? 'It still shows the mood.' : 'Nothing changed.');
+    if (clearLook) {
+      try { lights.change({ look: '' }); log('moods: lamp and bars preset cleared'); } catch (e) { log('moods: lamp and bars preset could not be cleared'); }
+    }
+    st.current = null;
+    st.fx = null;
+    st.snapshot = null;
+    st.snapBase = null;
+    st.base = null;
+    st.raw = { at: now() };
+    st.offAt = now();
+    st.last = { result: 'ok', at: now(), why: '' };
+    save();
+    push();
+    log('moods: a Vibes wall look was sent (1 body)');
+    return { ok: true, result: 'ok', now: nowOf() };
   }
 
 
@@ -1426,6 +1679,7 @@ function createController(opts) {
     };
     st.offAt = 0;
     st.base = null;
+    st.raw = null;
     st.last = { result, at: now(), why: '' };
     const seen = wledSeen();
     seenAtSet = seen ? JSON.stringify(seen) : null;
@@ -1788,7 +2042,7 @@ function createController(opts) {
     const n = nowOf();
     const cur = st.current ? C.moodById(catalog, st.current.id) : null;
     const fxe = !cur && st.fx ? (st.fx.id === CR.CHOICE.id ? CR.CHOICE : FX.byId(fxData, st.fx.id)) : null;
-    const name = cur ? cur.name : fxe ? fxe.name : st.base === 'sections' ? 'Wall sections' : st.base === 'off' ? 'Wall off' : 'Off';
+    const name = cur ? cur.name : fxe ? fxe.name : st.base === 'sections' ? 'Wall sections' : st.base === 'off' ? 'Wall off' : st.raw ? 'Vibes look' : 'Off';
     return Object.assign({ ok: true, id: n.id, name, wall: n.wall || st.base || '', on: !!st.current, bri: n.bri, path: n.path, stale: n.stale, night: n.night, pair: n.pair, since: n.at, sound: !!n.sound }, n.fx ? { fx: n.fx } : {});
   }
 
@@ -1796,7 +2050,11 @@ function createController(opts) {
   // Read only.
   function roomView() {
     const n = nowFlat();
-    return { configured: !!cfg.wledUrl && !catProblem, id: n.id, name: n.name, wall: n.wall, fx: n.fx || '', bri: n.bri, since: n.since, stale: !!n.stale, by: !st.current && st.fx && st.fx.by === 'follow' ? 'follow' : '' };
+    const out = { configured: !!cfg.wledUrl && !catProblem, id: n.id, name: n.name, wall: n.wall, fx: n.fx || '', bri: n.bri, since: n.since, stale: !!n.stale, by: !st.current && st.fx && st.fx.by === 'follow' ? 'follow' : '' };
+    // A Vibes look the hub sent; or the wall let go after a change outside the hub.
+    if (st.raw) { out.raw = true; out.since = st.raw.at || out.since; }
+    if (st.outside && !held()) { out.outside = true; out.since = st.outside.at || out.since; }
+    return out;
   }
 
   function list() {
@@ -2029,6 +2287,7 @@ function createController(opts) {
     st.fx = { id: CR.CHOICE.id, at: own ? own.at : now(), bri: pct, master: masterOf(bodies), colors: '', look, speed: null, strength: null, approx: [], by: x.by === 'follow' ? 'follow' : '' };
     st.offAt = 0;
     st.base = null;
+    st.raw = null;
     st.last = { result, at: now(), why: '' };
     const seen = wledSeen();
     seenAtSet = seen ? JSON.stringify(seen) : null;
@@ -2138,6 +2397,7 @@ function createController(opts) {
   function set(id, x) { return queue(() => doSet(id, x)); }
   function off(x) { return queue(() => doOff(x)); }
   function base(word, x) { return queue(() => doBase(word, x)); }
+  function raw(body, x) { return queue(() => doRaw(body, x)); }
   function bri(pct, id, x) { return queue(() => doBri(pct, id, x)); }
   function night(n, x) { return queue(() => doNight(n, x)); }
   function event(name, n, x) { return queue(() => doEvent(name, n, x)); }
@@ -2153,6 +2413,8 @@ function createController(opts) {
     // push); later changes are pushed through put() as usual.
     const d = build();
     lastSig = JSON.stringify(d);
+    // Something held from before the restart: read the wall once before believing it.
+    if (watchOn() && held()) checkAfterRestart();
     return d;
   }
 
@@ -2162,6 +2424,7 @@ function createController(opts) {
   function close() {
     if (closed) return Promise.resolve();
     closed = true;
+    if (watchH) { timers.clearTimeout(watchH); watchH = null; }
     stopDirector();
     upHandles.forEach((h) => timers.clearTimeout(h));
     upHandles.clear();
@@ -2173,7 +2436,7 @@ function createController(opts) {
   }
 
   return {
-    start, close, refresh, status, nowFlat, roomView, list, effects: effectsList, soundNow, set, fx: fxSet, followWall, followEffects: followChoices, followTaken, followFx, followEnd, followActive, followFxId, meterMap, syncOwed, followSyncOn, followSyncOff, off, base, bri, night, event, probe, tune, wall, looks,
+    start, close, refresh, status, nowFlat, roomView, list, effects: effectsList, soundNow, set, fx: fxSet, followWall, followEffects: followChoices, followTaken, followFx, followEnd, followActive, followFxId, meterMap, syncOwed, followSyncOn, followSyncOff, off, base, raw, watch: () => watchOnce(), bri, night, event, probe, tune, wall, looks,
     screenAllowed, screenSet, command, http: httpCall,
     resource: build, engine: () => engine,
     debug: () => ({ director: dirHandles.size, ups: upHandles.size, pausedUntil, snapshot: copy(st.snapshot), state: copy(st) })
