@@ -3352,7 +3352,7 @@
       "The lamp and bars change through the music lights store (a hidden look per mood), skipped while music lights are on. Thunder for the effects form dims the drum frame and returns; automatic thunder pauses 5 minutes after an outside cue.",
       "Doors: /api/moods* (./hub moods, the mailbox moods.* commands), POST /moods/set for screens (saved ids only, rate limited), POST /api/command type mood for Home Assistant, GET /api/moods/now for its sensor. MOODS_DRY=1 makes every call a dry run.",
       "Sound: a mood with sound.play (Thunderstorm, Rainforest storm) can be set with sound (\"sound\": true); the hub only keeps the choice and the event counts, the mood sound player on the Pi host plays it.",
-      "One door and a watcher (sync PR B): Vibes' wall looks come in through raw() and are checked like a mood. Every POST the hub makes is remembered as what the board should report (on, bri, preset, main effect). While the hub holds the wall, the watcher reads /json/state every 5 s (never while a change is queued, nor within 3 s of its own write) and compares; while the renderer, Crescendo, a board playlist or nightlight draws, only on/off counts. Changed outside the hub: Moods lets go (Sunrise, thunder, candles and the renderer stop, the snapshot is dropped, nothing is sent), and the room readout shows the wall held outside. At start a held wall is read once before it is believed."
+      "One door and a watcher (sync PR B): Vibes' wall looks come in through raw() and are checked like a mood. Every POST the hub makes is remembered as what the board should report (on, bri, preset, main effect). While the hub holds the wall, the watcher reads /json/state every 5 s (never while a change is queued, nor within 3 s of its own write) and compares; while the renderer, Crescendo, a board playlist or nightlight draws, only on/off counts. Changed outside the hub: Moods lets go (Sunrise, thunder, candles and the renderer stop, the snapshot is dropped, no lights command is sent), and the room readout shows the wall held outside. At start a held wall is read once before it is believed."
      ],
      "files": [
       "pi/moods/controller.js",
@@ -6533,7 +6533,7 @@
     },
     {
      "node": "pi.moods",
-     "say": "Moods lets go: Sunrise, thunder and the renderer stop, nothing is sent, nothing turns the wall back on"
+     "say": "Moods lets go: Sunrise, thunder and the renderer stop, no lights command is sent, nothing turns the wall back on"
     },
     {
      "node": "pi.server.screen",

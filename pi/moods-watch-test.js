@@ -91,22 +91,33 @@ const PRESETS = { 2: { on: true, bri: 200, fx: 9 }, 3: { on: true, bri: 77, fx: 
 function fakeBoard() {
   const b = {
     st: { on: true, bri: 128, ps: -1, pl: -1, mainseg: 0, seg: [{ id: 0, fx: 0 }, { id: 1, fx: 0 }, { id: 2, fx: 0 }] },
-    posts: [], gets: 0, down: false
+    posts: [], gets: 0, down: false,
+    presets: PRESETS,
+    gate: null   // a promise: the next read of /json/state waits for it, then answers what the board shows then
   };
   const segOf = (id) => { let g = b.st.seg.filter((s) => s.id === id)[0]; if (!g) { g = { id, fx: 0 }; b.st.seg.push(g); } return g; };
   function apply(body) {
     if (Number.isInteger(body.ps)) {
-      const p = PRESETS[body.ps] || { on: true, bri: 100, fx: 0 };
+      const p = b.presets[body.ps] || { on: true, bri: 100, fx: 0 };
       b.st.ps = body.ps;
       b.st.on = p.on;
       b.st.bri = p.bri;
+      b.st.pl = p.pl ? body.ps : -1;
       b.st.seg.forEach((g) => { g.fx = p.fx; });
       return;
     }
     if (body.on !== undefined) b.st.on = body.on;
-    if (body.bri !== undefined) b.st.bri = body.bri;
-    if (Array.isArray(body.seg)) body.seg.forEach((s, i) => { if (s.fx !== undefined) segOf(Number.isInteger(s.id) ? s.id : i).fx = s.fx; });
+    if (body.bri !== undefined) { b.st.bri = body.bri; if (body.bri === 0) b.st.on = false; }
+    if (Array.isArray(body.seg)) {
+      body.seg.forEach((s, i) => {
+        const g = segOf(Number.isInteger(s.id) ? s.id : i);
+        if (s.fx !== undefined) g.fx = s.fx;
+        if (s.pal !== undefined) g.pal = s.pal;
+        if (Array.isArray(s.col)) g.col = s.col.map((c) => c.slice());
+      });
+    }
     b.st.ps = -1;
+    if (Array.isArray(body.seg)) b.st.pl = -1; // a brightness alone leaves a playlist running
   }
   b.request = (method, url, body) => {
     const p = url.slice(URL0.length);
@@ -116,7 +127,11 @@ function fakeBoard() {
       if (p === '/json/state') apply(body);
       return Promise.resolve({ status: 200, json: { success: true } });
     }
-    if (p === '/json/state') { b.gets += 1; return Promise.resolve({ status: 200, json: copy(b.st) }); }
+    if (p === '/json/state') {
+      b.gets += 1;
+      if (b.gate) { const g = b.gate; b.gate = null; return g.then(() => ({ status: 200, json: copy(b.st) })); }
+      return Promise.resolve({ status: 200, json: copy(b.st) });
+    }
     if (p === '/json/effects') return Promise.resolve({ status: 200, json: ['Solid', 'Ripple Peak', 'Gravimeter'] });
     if (p === '/json/palettes') return Promise.resolve({ status: 200, json: ['Default'] });
     if (p === '/json/cfg') return Promise.resolve({ status: 200, json: { um: {} } });
@@ -365,8 +380,10 @@ async function main() {
     const off = await h.c.off({});
     assert.strictEqual(off.nothing, true, 'Mood off puts back no old snapshot');
     assert.strictEqual(h.board.statePosts(), n);
-    await assert.rejects(h.c.raw({ on: true, seg: [{ fx: 3 }] }, {}), (e) => !!e.checks);
-    await assert.rejects(h.c.raw({ on: true, ps: 99 }, {}), (e) => !!e.checks);
+    // Only what pi/ambience.js would refuse too (item 1 below has what passes).
+    for (const b of [{ on: true, tt: 5 }, { bri: 300 }, { seg: [{ id: 40, fx: 1 }] }, { seg: [{ start: 0, stop: 900 }] }, { ps: 251 }, { ps: 0 }, {}]) {
+      await assert.rejects(h.c.raw(b, {}), (e) => !!e.checks, JSON.stringify(b));
+    }
     assert.strictEqual(h.board.statePosts(), n, 'nothing sent');
     h.board.st.bri = 10;
     assert.ok(await watchNow(h));
@@ -467,6 +484,210 @@ async function main() {
     assert.strictEqual(b.c.nowFlat().id, 'off');
     assert.strictEqual(board.statePosts(), posts);
     await b.c.close();
+  });
+
+  await check('1. Vibes chip bodies pi/ambience.js accepts pass the one door: no segment id, RGBW, presets past 6, ps -1, ps with seg', async () => {
+    const h = make();
+    h.c.start();
+    const cases = [
+      [{ on: true, seg: [{ fx: 3 }, { fx: 4 }] }, { on: true, seg: [{ id: 0, fx: 3 }, { id: 1, fx: 4 }] }],
+      [{ on: true, seg: [{ id: 0, col: [[255, 120, 0, 40]] }] }, null],
+      [{ on: true, ps: 12 }, null],
+      [{ on: true, bri: 90, ps: -1 }, null],
+      [{ ps: 4, seg: [{ id: 0, bri: 200 }] }, null],
+      [{ on: true, bri: 255, transition: 7, seg: [{ col: [[1, 2, 3], [4, 5, 6, 7]], pal: 3, sx: 1, ix: 2, on: true, bri: 9 }] },
+        { on: true, bri: 255, transition: 7, seg: [{ id: 0, col: [[1, 2, 3], [4, 5, 6, 7]], pal: 3, sx: 1, ix: 2, on: true, bri: 9 }] }]
+    ];
+    for (const [body, sent] of cases) {
+      // pi/ambience.js itself accepts it as a Vibes mood.
+      ambience.validateConfig({ moods: [{ id: 'm', name: 'M', state: copy(body) }] });
+      const n = h.board.statePosts();
+      assert.strictEqual(await ctl.doorAnswer(h.c.raw(copy(body), {})), 'ok', JSON.stringify(body));
+      assert.strictEqual(h.board.statePosts(), n + 1, 'sent');
+      assert.deepStrictEqual(h.board.posts.slice(-1)[0].body, sent || body);
+      assert.ok(h.c.debug().state.raw);
+    }
+    // The checks still hold: a refused body is 'refused' at the door, never sent.
+    const n = h.board.statePosts();
+    assert.strictEqual(await ctl.doorAnswer(h.c.raw({ seg: [{ fx: 1 }, { id: 0, fx: 2 }] }, {})), 'refused', 'a position id that repeats');
+    assert.strictEqual(await ctl.doorAnswer(h.c.raw({ seg: [{ col: [[1, 2]] }] }, {})), 'refused');
+    assert.strictEqual(await ctl.doorAnswer(h.c.raw({ seg: new Array(17).fill(0).map(() => ({ fx: 0 })) }, {})), 'refused');
+    assert.strictEqual(h.board.statePosts(), n);
+    await h.c.close();
+  });
+
+  await check('2. a playlist, nightlight or realtime the hub did not start lets go; its own (a preset playlist, the renderer\'s grace) does not', async () => {
+    for (const [what, set] of [['playlist', (st) => { st.pl = 3; st.ps = 5; }], ['nightlight', (st) => { st.nl = { on: true }; }], ['realtime', (st) => { st.live = true; }]]) {
+      const h = make();
+      h.c.start();
+      await h.c.set('christmas', {});
+      assert.ok(await watchNow(h));
+      const posts = h.board.statePosts();
+      set(h.board.st);
+      assert.ok(await watchNow(h));
+      assert.strictEqual(h.c.debug().state.current, null, what);
+      assert.ok(h.logs.some((l) => l === 'moods: the wall was changed outside the hub (' + what + '); let go'), h.logs.join('\n'));
+      assert.strictEqual(h.board.statePosts(), posts);
+      await h.c.close();
+    }
+    // A preset the hub loaded starts a playlist of its own: its steps (other presets, brightness) are the hub's.
+    const board = fakeBoard();
+    board.presets = Object.assign({}, PRESETS, { 2: { on: true, bri: 200, fx: 9, pl: true } });
+    const h = make({ board });
+    h.c.start();
+    await h.c.set('rainforest', {});
+    assert.ok(board.st.pl >= 0, 'the board runs a playlist');
+    assert.ok(await watchNow(h));
+    Object.assign(board.st, { ps: 5, bri: 140 });
+    board.st.seg[0].fx = 30;
+    assert.ok(await watchNow(h));
+    assert.ok(h.c.debug().state.current, 'its own playlist: kept');
+    assert.ok(await watchNow(h));
+    assert.ok(h.c.debug().state.current);
+    await h.c.close();
+    // The renderer stops (another mood): realtime for a few seconds after is still its own; later it is not.
+    let fake = null;
+    const h2 = make({ engine: (hk) => { fake = E.createFakeEngine({ onExit: hk.onExit }); return fake; } });
+    h2.c.start();
+    await h2.c.set('rainforest-storm', {});
+    h2.board.st.live = true;
+    assert.ok(await watchNow(h2));
+    await h2.c.set('christmas', {});
+    assert.ok(fake.calls.some((x) => x.fn === 'stop'));
+    h2.clock.t += 3000;
+    assert.ok(h2.timers.runWatch());
+    await settle();
+    assert.strictEqual(h2.c.nowFlat().id, 'christmas', 'realtime within the grace: kept');
+    h2.clock.t += 10000;
+    assert.ok(h2.timers.runWatch());
+    await settle();
+    assert.strictEqual(h2.c.debug().state.current, null, 'still realtime long after: something else streams');
+    assert.ok(h2.logs.some((l) => /outside the hub \(realtime\)/.test(l)));
+    await h2.c.close();
+  });
+
+  await check('3. an outside palette or colour change lets go; a colour read back a little off does not', async () => {
+    const look = { on: true, bri: 90, seg: [{ id: 0, fx: 0, pal: 5, col: [[200, 40, 10]] }] };
+    for (const [what, change, gone] of [
+      ['palette', (g) => { g.pal = 6; }, true],
+      ['colour', (g) => { g.col = [[20, 40, 200]]; }, true],
+      ['colour', (g) => { g.col = [[203, 38, 10, 0]]; }, false]
+    ]) {
+      const h = make();
+      h.c.start();
+      await h.c.raw(copy(look), {});
+      assert.ok(await watchNow(h));
+      assert.ok(h.c.debug().state.raw, 'its own look matches');
+      change(h.board.st.seg[0]);
+      assert.ok(await watchNow(h));
+      assert.strictEqual(!h.c.debug().state.raw, gone, what + ' ' + JSON.stringify(h.board.st.seg[0]));
+      if (gone) assert.ok(h.logs.some((l) => l === 'moods: the wall was changed outside the hub (' + what + '); let go'), h.logs.join('\n'));
+      await h.c.close();
+    }
+    // A mood's own colours and palettes match as sent.
+    const h = make();
+    h.c.start();
+    await h.c.set('christmas', {});
+    for (let i = 0; i < 2; i++) assert.ok(await watchNow(h));
+    assert.ok(h.c.debug().state.current, h.logs.join('\n'));
+    await h.c.close();
+  });
+
+  await check('4. restart part way up a sunrise: loose until the first read that answers, then strict', async () => {
+    const dir = tmpDir();
+    const board = fakeBoard();
+    const clock = { t: 1000000 };
+    const a = make({ dataDir: dir, board, clock });
+    a.c.start();
+    await a.c.set('sunrise', {});
+    for (let k = 0; k < 3; k++) { assert.ok(a.timers.runOther()); await settle(); clock.t += 10000; }
+    await a.c.close();
+    const saved = JSON.parse(fs.readFileSync(path.join(dir, ctl.STATE_FILE), 'utf8')).want || {};
+    board.down = true;
+    const b = make({ dataDir: dir, board, clock });
+    b.c.start();
+    await settle();
+    assert.ok(b.logs.some((l) => /did not answer at start/.test(l)));
+    board.down = false;
+    // The frame the board shows is well past the one saved.
+    board.st.bri = (Number.isInteger(saved.bri) ? saved.bri : 128) + 60;
+    assert.ok(await watchNow(b));
+    assert.strictEqual(b.c.nowFlat().id, 'sunrise', 'first read that answers: only on/off counts');
+    board.st.bri -= 40;
+    assert.ok(await watchNow(b));
+    assert.strictEqual(b.c.nowFlat().id, 'off', 'after it: strict again');
+    assert.ok(b.logs.some((l) => /outside the hub \(bri\)/.test(l)));
+    await b.c.close();
+  });
+
+  await check('5. a read never lets go of what the hub took up meanwhile without a write (followFx after an outside off)', async () => {
+    let seen = null;
+    const h = make({ lights: fakeLights(), opt: { wledSeen: () => seen } });
+    h.c.start();
+    await h.c.set('christmas', {});
+    seen = { reachable: true, on: false, bri: 0 };   // Ambience's own read: switched off outside
+    h.clock.t += 10000;
+    let open = null;
+    h.board.gate = new Promise((r) => { open = r; });
+    const w = h.c.watch();                         // the watcher's read waits on the board
+    await settle();
+    h.board.down = true;                           // Crescendo's own read fails: nothing is written
+    await assert.rejects(h.c.followFx('crescendo'));
+    assert.strictEqual(h.c.debug().state.base, 'off', 'forgotten as Wall off, no write');
+    h.board.down = false;
+    Object.assign(h.board.st, { on: true, bri: 20 });
+    open();
+    assert.strictEqual(await w, 'skip', 'what it held moved during the read');
+    assert.strictEqual(h.c.debug().state.base, 'off', 'the Wall off is kept');
+    assert.ok(!h.logs.some((l) => /let go/.test(l)), h.logs.join('\n'));
+    await h.c.close();
+  });
+
+  await check('6. the door\'s answers: null only when Moods has no wall or a dry run; closing is no-answer, never sent raw', async () => {
+    const h = make();
+    h.c.start();
+    const n = h.board.statePosts();
+    const p = h.c.raw({ on: true, bri: 50 }, {});
+    h.c.close();
+    assert.strictEqual(await ctl.doorAnswer(p), 'no-answer');
+    assert.strictEqual(h.board.statePosts(), n, 'nothing sent while closing');
+    const none = make({ opt: { env: { WLED_URL: '' } } });
+    none.c.start();
+    assert.strictEqual(await ctl.doorAnswer(none.c.raw({ on: true }, {})), null, 'not set up: sent the old way');
+    assert.strictEqual(await ctl.doorAnswer(none.c.base('off', {})), null);
+    await none.c.close();
+    const d = make();
+    d.c.start();
+    assert.strictEqual(await ctl.doorAnswer(d.c.raw({ on: true }, { dry: true })), null, 'a dry run');
+    assert.strictEqual(await ctl.doorAnswer(d.c.raw({ on: 'yes' }, {})), 'refused');
+    d.board.down = true;
+    assert.strictEqual(await ctl.doorAnswer(d.c.raw({ on: true }, {})), 'no-answer');
+    await d.c.close();
+    // Through ambience: closing answers no-answer, so the chip is not sent raw.
+    const e = make();
+    e.c.start();
+    e.c.close();
+    const am = ambience.createController({
+      env: { configured: false, wledUrl: 'http://127.0.0.1:1' }, dataDir: tmpDir(), manual: true, now: () => e.clock.t, log: () => {},
+      publish: () => {}, current: () => null, timeoutMs: 200,
+      wallState: (body) => ctl.doorAnswer(e.c.raw(body, {}))
+    });
+    assert.strictEqual((await am.applyMood('dim')).result, 'no-answer');
+    am.close && am.close();
+  });
+
+  await check('7. a chip with on true and bri 0 (WLED turns off) is the hub\'s own off, not an outside change', async () => {
+    const h = make();
+    h.c.start();
+    await h.c.raw({ on: true, bri: 0 }, {});
+    assert.strictEqual(h.board.st.on, false, 'the board reports off');
+    assert.strictEqual(h.c.debug().state.want.on, false);
+    for (let i = 0; i < 2; i++) assert.ok(await watchNow(h));
+    assert.ok(h.c.debug().state.raw, 'kept');
+    h.board.st.on = true;                            // turned on outside
+    assert.ok(await watchNow(h));
+    assert.strictEqual(h.c.debug().state.raw, null);
+    await h.c.close();
   });
 
   await check('older tests: with their own timers and no watchMs the watcher is off', async () => {
