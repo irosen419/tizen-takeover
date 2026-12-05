@@ -46,6 +46,7 @@ const grocery = require('./grocery');
 const lightSettings = require('./lights/settings');
 const screenreport = require('./screenreport');
 const room = require('./room');
+const vibesLib = require('./vibes');
 
 const DEFAULT_BUCKET = 'home-hub-mailbox';
 const DEFAULT_POLL_SECONDS = 10;
@@ -1067,6 +1068,15 @@ const COMMANDS = {
     run: async (a, ctx) => {
       const r = await ctx.call('GET', '/api/room/now');
       return { message: lines(room.lines(r)), data: { room: r } };
+    }
+  },
+  // Vibes' Now (vibes.js): the lines ./hub vibes prints. Read only (Everything off is
+  // the owner's, on a screen, ./hub vibes off or Home Assistant).
+  'vibes.status': {
+    args: {},
+    run: async (a, ctx) => {
+      const r = await ctx.call('GET', '/api/vibes/now');
+      return { message: lines(vibesLib.lines(r)), data: { vibes: r } };
     }
   },
   // Plant wall moods (moods/controller.js). The replies are the lines ./hub moods prints;

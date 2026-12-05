@@ -307,6 +307,15 @@ From the cloud, the Claude mailbox has the same: `ambience.status`, `ambience.sc
 
 The server asks Home Assistant how the lights are every 10 seconds while a TV is on, and every minute when none is, waiting longer (up to 5 minutes) while Home Assistant doesn't answer. The log only ever says counts and results, such as `ambience: scene applied (1 of 2 lights answered)`: never the token, an address, an entity id or a light's name.
 
+### Now and Everything off (Vibes)
+
+The top of the Vibes panel is **Now**: a small picture of the room and four cells, Wall, Floor lamp and bars, Room lights and Sound, from the live resource `vibes` (`pi/vibes.js`, rebuilt 150 ms after Moods, Ambience, the lamp and bars or Now Playing change). **Everything off** turns off, in this order: music lights (they give way), Follow music, the wall (Wall off through Moods), the floor lamp and bars (sent twice, 1.5 s apart), and every room light that is on (Grow Lights included). The button then reads "Everything is off · Undo" for 10 s on that screen; the Pi keeps the Undo for 15 s and puts back only what was on.
+
+- `./hub vibes`: the Now lines. `./hub vibes off`, `./hub vibes undo`: the same as the button.
+- `GET /api/vibes/now`, `POST /api/vibes/off`, `POST /api/vibes/undo` (token); `/api/command` type `vibes` with `{ "off": true }` or `{ "undo": true }`; screens post `/vibes/off` and `/vibes/undo`. Mailbox: `vibes.status` (read only).
+- Home Assistant: `node dev/vibes-ha.js --out <dir>` writes a package (`sensor.vibes_now`, scripts "Vibes everything off" and "Vibes undo", which call the hub through `rest_command.hub_command`) and a card. Installing it needs the owner's OK.
+- Log lines: `vibes: everything off (ok; music ok, wall ok, lamp and bars ok, room lights ok, 2 switched off) from a screen` and `vibes: undo (ok; room lights ok, wall ok, lamp and bars ok) from a screen` (`partial`, `skipped` or `failed` when a part did not answer). Never a light's name or an entity id.
+
 ### If it says something else
 
 | What you see | What it means | What to do |
