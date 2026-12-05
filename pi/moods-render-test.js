@@ -185,6 +185,108 @@ check('chase: the head moves at `speed` bulbs a second and fades over `width`', 
   assert.deepStrictEqual(rgbAt(f1, 61), [0, 0, 0]);
 });
 
+check('sweep: bands `gap` apart glide at `speed`, full within `core`, cosine fade, gain past full', () => {
+  // ten bulbs at positions 0..9, one band (gap 20), core 1, fade 2, first centre at -3
+  const pos = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+  const plan = { v: 1, layers: [
+    { kind: 'solid', ranges: [[0, 9]], color: '#0000ff' },
+    { kind: 'sweep', ranges: [[0, 9]], color: '#ff0000', pos, speed: 2, gap: 20, core: 1, fade: 2 },
+  ] };
+  assert.strictEqual(M.checkPlan(plan), '');
+  const at = (t) => M.renderLinearPlan(plan, t, O());
+  // t 2: centre 4 - 3 = 1 -> bulbs 0..2 full, 3 half way (d 2), 4 blue (d 3)
+  let f = at(2);
+  assert.deepStrictEqual(rgbAt(f, 0), [255, 0, 0]);
+  assert.deepStrictEqual(rgbAt(f, 2), [255, 0, 0]);
+  assert.deepStrictEqual(rgbAt(f, 3).map(Math.round), [128, 0, 128]);
+  assert.deepStrictEqual(rgbAt(f, 4), [0, 0, 255]);
+  // one second later the band is 2 positions further on
+  f = at(3);
+  assert.deepStrictEqual(rgbAt(f, 4), [255, 0, 0]);
+  assert.deepStrictEqual(rgbAt(f, 0), [0, 0, 255]);
+  // a band every `gap`: t 12 = t 2 (gap 20 at speed 2 is 10 s)
+  assert.deepStrictEqual(Array.from(at(12)), Array.from(at(2)));
+  // start moves the first centre; gain lifts the colour past 255 (linear above full)
+  plan.layers[1].start = 0;
+  plan.layers[1].gain = 1.5;
+  const p2 = JSON.parse(JSON.stringify(plan));
+  f = M.renderLinearPlan(p2, 0, O());
+  assert.deepStrictEqual(rgbAt(f, 1), [382.5, 0, 0]);
+  const out = M.renderPlanFrame(p2, 0, O({ gamma: 2.8, scale: 1 }), null);
+  assert.deepStrictEqual(rgbAt(out, 1), [255, 0, 0], 'never above 255 on the wire');
+  const out2 = M.renderPlanFrame(p2, 0, O({ gamma: 2.8, scale: 0.5 }), null);
+  assert.deepStrictEqual(rgbAt(out2, 1), [191, 0, 0], 'gain above full is linear: 382.5 x 0.5');
+  assert.strictEqual(rgbAt(out2, 9)[2], 128, 'blue base: gamma of 255 x 0.5');
+});
+
+check('Chill moving: 28 columns from the bulb map, matching the tuned demo (top half a column ahead, drum wider)', () => {
+  const C = require('./moods/catalog.js');
+  const R = require('./moods/render.js');
+  const { catalog, wall } = C.load();
+  const cols = C.sweepColumns(wall);
+  assert.strictEqual(cols.columns.length, 28);
+  assert.deepStrictEqual(cols.first, { guitar: 0, drum: 7, mic: 21 });
+  // the guitar's left wall is column 0, its right wall column 6; the mic's right wall is the last
+  assert.ok(C.zoneBulbs(wall, 'halo.guitar').every((led) => cols.at[led] && cols.at[led].painting === 'guitar'));
+  assert.strictEqual(cols.columns[0].wall, true);
+  assert.strictEqual(cols.columns[6].wall, true);
+  assert.strictEqual(cols.columns[27].wall, true);
+  // the bulb map decides, not bulb numbers: the guitar wired the other way round
+  // (its path reversed) still sweeps left to right; bulb 29 is now its bottom right
+  const moved = JSON.parse(JSON.stringify(wall));
+  moved.geometry.paths['halo.guitar'] = moved.geometry.paths['halo.guitar'].slice().reverse();
+  const mc = C.sweepColumns(moved);
+  const mxy = C.bulbXY(moved);
+  assert.strictEqual(mc.first.drum, 7);
+  assert.deepStrictEqual(mc.columns[5].leds, [29]);
+  assert.deepStrictEqual(mc.columns[6].leds, [45, 46, 47, 48, 49]);
+  for (let j = 1; j < 7; j++) {
+    const x = (c) => Math.min.apply(null, c.leds.concat(c.top).map((led) => mxy[led][0]));
+    assert.ok(x(mc.columns[j]) > x(mc.columns[j - 1]) - 1e-9, 'column ' + j + ' right of ' + (j - 1));
+  }
+  const mood = catalog.moods.find((m) => m.id === 'chill-moving');
+  const plan = R.compileRender(mood, { catalog, wall, have: {} });
+  assert.strictEqual(M.checkPlan(plan), '');
+  assert.strictEqual(plan.fps, 40);
+  const sw = plan.layers.filter((l) => l.kind === 'sweep');
+  assert.strictEqual(sw.length, 6, 'rows and walls of three paintings');
+  sw.forEach((l) => { assert.strictEqual(l.speed, 4); assert.strictEqual(l.gap, 21); assert.strictEqual(l.start, -2.5); });
+  const posOf = (led) => { for (const l of sw) { let n = 0; for (const r of l.ranges) for (let i = r[0]; i <= r[1]; i++, n++) if (i === led) return { pos: l.pos[n], l }; } return null; };
+  const top = C.zoneBulbs(wall, 'halo.drum').filter((led) => cols.at[led].top);
+  top.forEach((led) => assert.strictEqual(posOf(led).pos, cols.at[led].col - 0.5));
+  const drumWall = posOf(C.zoneBulbs(wall, 'halo.drum').find((led) => cols.at[led].wall)).l;
+  assert.strictEqual(drumWall.gain, 1);
+  assert.strictEqual(drumWall.core, 2);
+  assert.strictEqual(posOf(top[0]).l.gain, 1.6);
+  assert.strictEqual(posOf(cols.columns[0].leds[0]).l.core, 1.5);
+  // vases steady in their own colours, runs and drops dark
+  const f = M.renderLinearPlan(plan, 1.3, O());
+  C.zoneBulbs(wall, 'vase1').forEach((led) => assert.deepStrictEqual(rgbAt(f, led), [192, 64, 122]));
+  C.zoneBulbs(wall, 'vase2').forEach((led) => assert.deepStrictEqual(rgbAt(f, led), [122, 60, 207]));
+  ['run.left', 'drops.right'].forEach((z) => C.zoneBulbs(wall, z).forEach((led) => assert.deepStrictEqual(rgbAt(f, led), [0, 0, 0])));
+});
+
+check('power: a sweep plan is planned on its real frames, and every frame stays under max-ma', () => {
+  const C = require('./moods/catalog.js');
+  const R = require('./moods/render.js');
+  const { catalog, wall } = C.load();
+  const plan = R.compileRender(catalog.moods.find((m) => m.id === 'chill-moving'), { catalog, wall, have: {} });
+  const o = { spans: 1, gamma: 2.2, maxMa: 800, bri: 255, ledMa: F.defaultLedMa() };
+  const s = M.planScale(plan, o);
+  // brighter than if every bulb could be purple at once
+  const naive = (o.maxMa - F.BASE_MA) / F.ledPartMa(M.peakLinear(plan).map((v) => (v > 255 ? v : F.gammaValue(v, 2.2))), 255, o.ledMa);
+  assert.ok(s > naive * 1.2, s + ' vs ' + naive);
+  let worst = 0;
+  for (let t = 0; t < 5.25; t += 0.0037) {
+    const fr = M.renderPlanFrame(plan, t, O({ gamma: 2.2, scale: s }), null);
+    worst = Math.max(worst, F.estimateMa(fr, 255, o.ledMa));
+  }
+  assert.ok(worst <= 800, String(worst));
+  assert.ok(M.peakMa(plan, o, s) <= 800);
+  // a lower board brightness lets it be brighter, never past a scale of 1
+  assert.ok(M.planScale(plan, Object.assign({}, o, { bri: 90 })) > s);
+});
+
 check('power: a non-forest plan\'s scale keeps every sampled frame under max-ma', () => {
   const white = { v: 1, layers: [{ kind: 'solid', ranges: [[0, 161]], color: '#ffffff' }] };
   const o = { spans: 1, gamma: 2.8, maxMa: 800, bri: 255, ledMa: F.defaultLedMa() };
@@ -220,6 +322,9 @@ check('checkPlan: refuses what it cannot draw', () => {
     [{ v: 1, layers: [{ kind: 'sparkle', ranges: [[0, 4]], color: '#ffffff', density: 0 }] }, /density/],
     [{ v: 1, layers: [{ kind: 'sparkle', ranges: [[0, 4]], color: '#ffffff', density: 0.1, hold: [2, 1] }] }, /hold/],
     [{ v: 1, layers: [{ kind: 'pixels', ranges: [[0, 4]], colors: [] }] }, /colours/],
+    [{ v: 1, layers: [{ kind: 'sweep', ranges: [[0, 4]], color: '#ffffff', pos: [0, 1], speed: 1, gap: 5, core: 1, fade: 1 }] }, /one position per bulb/],
+    [{ v: 1, layers: [{ kind: 'sweep', ranges: [[0, 1]], color: '#ffffff', pos: [0, 1], speed: 0, gap: 5, core: 1, fade: 1 }] }, /speed, gap/],
+    [{ v: 1, layers: [{ kind: 'sweep', ranges: [[0, 1]], color: '#ffffff', pos: [0, 1], speed: 1, gap: 5, core: 1, fade: 1, gain: 5 }] }, /gain/],
     [Object.assign(nightPlan(), { events: { lightning: {} } }), /other than thunder/],
     [(() => { const p = stormPlan(); p.events.thunder.hold = [3, 5]; return p; })(), /hold/],
     [Object.assign(nightPlan(), { leds: 100 }), /LED count/],

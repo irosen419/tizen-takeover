@@ -224,7 +224,7 @@ if (pr.status === 0) {
   const secs = d['moods-dashboard.yaml'].views[0].sections;
   check(secs.length === 5, 'yaml: stage a has 5 sections (controls, Still light, Time lapse, Whole wall, Vases)');
   const btns = [].concat.apply([], secs.map((s) => s.cards)).filter((c) => c.type === 'button');
-  check(btns.length === 57 + SPLITS, 'yaml: ' + (57 + SPLITS) + ' buttons');
+  check(btns.length === 59 + SPLITS, 'yaml: ' + (59 + SPLITS) + ' buttons');
   const split = btns.filter((b) => b.tap_action.data.data && b.tap_action.data.data.sound !== undefined);
   check(split.length === SPLITS * 2 && split.every((b, i) => b.tap_action.data.data.sound === (i % 2 === 1) && b.grid_options.columns === (i % 2 ? 3 : 5)), 'yaml: split halves send sound false then true, 5 and 3 columns');
   check(btns.filter((b) => b.tap_action.data.data && b.tap_action.data.data.night).map((b) => b.tap_action.data.data.night).join() === '1,2,3,4,5,6,7,8', 'yaml: Night 1 to 8 send { night }');

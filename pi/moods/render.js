@@ -27,6 +27,11 @@
  *   candle    -> solid in colour 1 + a quick sparkle toward a dimmer colour (the flicker)
  *   strike    -> a sparse, very short sparkle (random strikes; the general
  *                renderer has no whole-frame flash)
+ *   sweep     -> a solid base + one sweep layer for the painting's top and bottom
+ *                and one for its side walls (their own gain), every bulb at its
+ *                column from catalog.sweepColumns (the top row `lead` columns ahead);
+ *                gap "mic" = the index of the mic's first column; every painting's
+ *                bands start together, at -(core + fade) of the recipe's own core
  *   pixels    -> menorah: a solid base at baseLevel, solid flames on the lit
  *                candles and the shamash (at shamashLevel when given), and a flicker
  *                sparkle on them
@@ -187,6 +192,40 @@ function menorahLayers(L, zoneRanges, lvl, ctx, night) {
   return out;
 }
 
+// Bulbs (ascending) -> inclusive ranges of neighbours.
+function toRanges(leds) {
+  const out = [];
+  leds.forEach((led) => {
+    const last = out[out.length - 1];
+    if (last && led === last[1] + 1) last[1] = led; else out.push([led, led]);
+  });
+  return out;
+}
+
+// A sweep recipe on one painting: the base, then its rows and its walls.
+function sweepLayers(L, p, zr, lvl, cols) {
+  const by = (L.by && L.by[p]) || {};
+  const pick = (k, dflt) => (by[k] != null ? by[k] : (L[k] != null ? L[k] : dflt));
+  const gain = pick('gain', 1);
+  const gap = typeof L.gap === 'number' ? L.gap : (cols.first[L.gap] || cols.columns.length);
+  const lead = L.lead || 0;
+  const lv = round(clamp(levelOf(L) * lvl, 0, 1));
+  const out = [];
+  if (L.base) out.push({ kind: 'solid', ranges: zr, color: hexL(L.base), level: lv });
+  const mine = [];
+  zr.forEach((r) => { for (let led = r[0]; led <= r[1]; led++) { const a = cols.at[led]; if (a && a.painting === p) mine.push(led); } });
+  [false, true].forEach((isWall) => {
+    const leds = mine.filter((led) => cols.at[led].wall === isWall);
+    if (!leds.length) return;
+    out.push({
+      kind: 'sweep', ranges: toRanges(leds), color: hexL(L.color), level: lv,
+      gain: round(isWall ? pick('wallGain', gain) : gain), pos: leds.map((led) => round(cols.at[led].col - (cols.at[led].top ? lead : 0))),
+      speed: L.speed, gap, core: pick('core', 0), fade: L.fade, start: round(-(L.core + L.fade)),
+    });
+  });
+  return out;
+}
+
 // The recipe of a design (its fallback's when it has none).
 function recipeOf(pick, ctx) {
   if (pick.d.pi) return pick.d.pi;
@@ -240,6 +279,7 @@ function generalPlan(mood, ctx) {
   }
   if (mood.halos) {
     const lvl = mood.halos.bri / 255;
+    let cols = null;
     PAINTINGS.forEach((p) => {
       const pick = W.pickDesign(mood.halos[p], ctx, []);
       if (!pick) return;
@@ -248,6 +288,11 @@ function generalPlan(mood, ctx) {
       const t = { col1: W.designCol1(pick.d, p, mood, wall), col2: W.designCol2(pick.d, p) };
       recipeOf(pick, ctx).forEach((L) => {
         if (L.kind === 'pixels' && L.from === 'menorah') { layers = layers.concat(menorahLayers(L, zr, lvl, ctx, night)); return; }
+        if (L.kind === 'sweep') {
+          cols = cols || C.sweepColumns(wall);
+          layers = layers.concat(sweepLayers(L, p, zr, lvl, cols));
+          return;
+        }
         const usesSide = L.color === '$side' || L.base === '$side';
         if (usesSide && W.isPerSide(pick.d) && W.sidesOk(zone, mood, ctx)) {
           W.sideColours(pick.d, p, mood, wall).forEach((s) => {

@@ -27,7 +27,8 @@
  *                         from wall.menorah)
  *   pi        Pi-drawn layers, or null (mic designs: use the fallback's).
  *             kinds: solid, breathe, sparkle, chase, palette, candle, strike,
- *             pixels. Colour tokens: $vase (the vase colour), $side (the side's
+ *             pixels, sweep (a band gliding left to right over the paintings'
+ *             columns, see sweepColumns; halos only). Colour tokens: $vase (the vase colour), $side (the side's
  *             colour), $col1/$col2 (the design's resolved colours); "$sx" for a
  *             period or cycle means "from the mood's speed".
  *   pv        preview hints { base, glint?, anim, sw? } for the TV drawing
@@ -57,7 +58,9 @@ const LIMITS = { name: 32, es: 40, desc: 90, descEs: 115 };
 const VASE_DESIGNS = ['v-static', 'v-breathe', 'v-cycle', 'v-candle', 'v-fireflies', 'v-rain', 'v-twinkle', 'v-meter'];
 const PAINTINGS = ['guitar', 'drum', 'mic'];
 const SIDE_NAMES = ['top', 'left', 'right', 'bottom'];
-const LAYER_KINDS = ['solid', 'breathe', 'sparkle', 'chase', 'palette', 'candle', 'strike', 'pixels'];
+const LAYER_KINDS = ['solid', 'breathe', 'sparkle', 'chase', 'palette', 'candle', 'strike', 'pixels', 'sweep'];
+// Halo bulbs this close (inches) to a painting's leftmost or rightmost x are its side wall.
+const WALL_SNAP_IN = 0.6;
 const ANIMS = ['still', 'breathe', 'twinkle', 'flicker', 'cycle', 'drift', 'chase', 'flash', 'beat'];
 const NEEDS = ['mic', 'sides', 'candles'];
 const TOKENS = ['$vase', '$side', '$col1', '$col2'];
@@ -186,6 +189,46 @@ function bulbXY(wall) {
     });
   });
   return out;
+}
+
+// The paintings as columns, left to right (the Chill sweep). For each painting
+// in PAINTINGS order: its whole left wall (halo bulbs within WALL_SNAP_IN of
+// its smallest x), then its top and bottom bulbs paired by rank from the left
+// (the k-th of each; when the counts differ the shorter row is stretched, so a
+// bulb can fall in two columns and the later one holds it), then its whole
+// right wall. Positions come from bulbXY, so a remapped wall remaps the sweep.
+// -> { columns: [{ painting, wall, leds, top }], at: { "<led>": { col, painting, wall, top } },
+//      first: { painting: index of its first column } }
+function sweepColumns(wall) {
+  const xy = bulbXY(wall);
+  const columns = [];
+  const first = {};
+  PAINTINGS.forEach((p) => {
+    const leds = zoneBulbs(wall, 'halo.' + p).filter((i) => xy[i]);
+    if (!leds.length) return;
+    const xs = leds.map((i) => xy[i][0]);
+    const ys = leds.map((i) => xy[i][1]);
+    const x0 = Math.min.apply(null, xs), x1 = Math.max.apply(null, xs);
+    const ymid = (Math.min.apply(null, ys) + Math.max.apply(null, ys)) / 2;
+    const left = leds.filter((i) => xy[i][0] - x0 < WALL_SNAP_IN);
+    const right = leds.filter((i) => x1 - xy[i][0] < WALL_SNAP_IN && left.indexOf(i) < 0);
+    const mid = leds.filter((i) => left.indexOf(i) < 0 && right.indexOf(i) < 0);
+    const byX = (a, b) => xy[a][0] - xy[b][0] || a - b;
+    const top = mid.filter((i) => xy[i][1] >= ymid).sort(byX);
+    const bot = mid.filter((i) => xy[i][1] < ymid).sort(byX);
+    const m = Math.max(top.length, bot.length);
+    const pick = (row, j) => (row.length ? [row[Math.min(row.length - 1, Math.floor(j * row.length / m))]] : []);
+    first[p] = columns.length;
+    columns.push({ painting: p, wall: true, leds: left, top: [] });
+    for (let j = 0; j < m; j++) columns.push({ painting: p, wall: false, leds: pick(bot, j), top: pick(top, j) });
+    if (right.length) columns.push({ painting: p, wall: true, leds: right, top: [] });
+  });
+  const at = {};
+  columns.forEach((c, col) => {
+    c.leds.forEach((i) => { at[i] = { col, painting: c.painting, wall: c.wall, top: false }; });
+    c.top.forEach((i) => { at[i] = { col, painting: c.painting, wall: c.wall, top: true }; });
+  });
+  return { columns, at, first };
 }
 
 // Keys that could reach an object's prototype: never taken from an override.
@@ -436,6 +479,27 @@ function checkWledDesign(d, id, catalog, p) {
   }
 }
 
+// A sweep layer: numbers in range, per-painting tweaks only for real paintings.
+function checkSweep(L, d, what, p) {
+  const num = (v, lo, hi) => typeof v === 'number' && isFinite(v) && v >= lo && v <= hi;
+  if (d.for !== 'halo') p(what + ' a sweep is for halos only');
+  if (!num(L.speed, 0.1, 50)) p(what + ' sweep speed must be 0.1 to 50 columns a second');
+  if (!num(L.core, 0, 20)) p(what + ' sweep core must be 0 to 20 columns');
+  if (!num(L.fade, 0.1, 20)) p(what + ' sweep fade must be 0.1 to 20 columns');
+  if (L.lead !== undefined && !num(L.lead, -5, 5)) p(what + ' sweep lead must be -5 to 5 columns');
+  if (L.gain !== undefined && !num(L.gain, 1, 4)) p(what + ' sweep gain must be 1 to 4');
+  if (!(num(L.gap, 1, 200) || PAINTINGS.indexOf(L.gap) >= 0)) p(what + ' sweep gap must be 1 to 200 columns or a painting');
+  const by = L.by === undefined ? {} : L.by;
+  if (!isObj(by)) { p(what + ' sweep by must be an object'); return; }
+  Object.keys(by).forEach((k) => {
+    const o = by[k];
+    if (PAINTINGS.indexOf(k) < 0 || !isObj(o)) { p(what + ' sweep by ' + k + ' is not a painting'); return; }
+    if (o.core !== undefined && !num(o.core, 0, 20)) p(what + ' sweep by ' + k + ' core must be 0 to 20');
+    ['gain', 'wallGain'].forEach((g) => { if (o[g] !== undefined && !num(o[g], 1, 4)) p(what + ' sweep by ' + k + ' ' + g + ' must be 1 to 4'); });
+  });
+  if (L.wallGain !== undefined && !num(L.wallGain, 1, 4)) p(what + ' sweep wallGain must be 1 to 4');
+}
+
 function checkLayers(d, id, catalog, p) {
   if (d.pi === null) {
     if (!d.fallback) p('design ' + id + ' has no pi layers and no fallback');
@@ -449,6 +513,7 @@ function checkLayers(d, id, catalog, p) {
     ['colors', 'flame', 'shamash'].forEach((k) => { if (L[k] !== undefined) (Array.isArray(L[k]) ? L[k] : [null]).forEach((c) => checkColour(c, what, p, true)); });
     if (L.palette !== undefined && !(catalog.palettes || {})[L.palette]) p(what + ' palette ' + L.palette + ' is not in palettes');
     if (L.shamashLevel !== undefined && !(typeof L.shamashLevel === 'number' && L.shamashLevel >= 0 && L.shamashLevel <= 1)) p(what + ' shamashLevel must be 0 to 1');
+    if (L.kind === 'sweep') checkSweep(L, d, what, p);
   });
 }
 
@@ -657,6 +722,6 @@ module.exports = {
   MOODS_FILE, WALL_FILE, OVERRIDE_FILE, OVERRIDE_KEYS, LIMITS, VASE_DESIGNS, PAINTINGS, LAYER_KINDS,
   load, validate, nightFor, checkOverride, mergeWall, withoutBadPower,
   moodById, designById, visibleMoods, designsOf, fxByKey, palByNumber, paletteRgb, goveeLook,
-  zoneBulbs, sideBulbs, physicalSide, whereIs, menorahBulbs, pathFor, pointsAlong, bulbXY,
+  zoneBulbs, sideBulbs, physicalSide, whereIs, menorahBulbs, pathFor, pointsAlong, bulbXY, sweepColumns, WALL_SNAP_IN,
   isHex, hexToRgb
 };
