@@ -510,7 +510,7 @@
     'guest.on': 'Sí',
     'guest.allOn': 'Modo invitados activado en todas las pantallas',
     'guest.allOff': 'Modo invitados desactivado en todas las pantallas',
-    /* The PIN pop-up before Guest mode turns on or off (app/pin.js). "PIN" stays as is. */
+    /* The PIN pop-up before Guest mode turns off (app/pin.js). "PIN" stays as is. */
     'pin.titleOn': 'Activar el modo invitados',
     'pin.titleOff': 'Desactivar el modo invitados',
     'pin.enter': 'Escribe tu PIN de 4 dígitos',

@@ -494,14 +494,18 @@ function sheetUp(page) {
       assert(s.look === 'night' && s.night, JSON.stringify(s));
       await p.click('.tsheet-opt[data-set="look-auto"]');
       await p.click('.tsheet-opt[data-set="guest-on"]');
-      await H.until(() => p.evaluate(() => window.HUB_PIN.isOpen()), 3000, 'no PIN pop-up');
+      await H.sleep(300);
+      s = await p.evaluate(() => ({ guest: window.HUB_GUEST.on(), pin: window.HUB_PIN.isOpen(), up: window.HUB_TEST.tablet().sheet }));
+      assert(s.guest && !s.pin && s.up, 'On needs no PIN: ' + JSON.stringify(s));
+      await p.click('.tsheet-opt[data-set="guest-off"]');
+      await H.until(() => p.evaluate(() => window.HUB_PIN.isOpen()), 3000, 'no PIN pop-up for Off');
       // A tap on the PIN pad does not close the sheet or About behind it.
       await p.click('.pin-key >> nth=0').catch(() => {});
       s = await p.evaluate(() => ({ guest: window.HUB_GUEST.on(), pin: window.HUB_PIN.isOpen(), up: window.HUB_TEST.tablet().sheet }));
-      assert(!s.guest && s.pin && s.up, JSON.stringify(s));
+      assert(s.guest && s.pin && s.up, JSON.stringify(s));
       await p.evaluate(() => window.HUB_PIN.cancel());
       await H.sleep(300);
-      assert(!(await p.evaluate(() => window.HUB_GUEST.on())), 'Guest mode turned on without the PIN');
+      assert(await p.evaluate(() => window.HUB_GUEST.on()), 'Guest mode turned off without the PIN');
       await p.ctx.close();
     });
 

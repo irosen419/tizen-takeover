@@ -708,14 +708,14 @@ async function awwsCommand(args) {
 
 // The line for ./hub guest-pin status, from GET /api/guest-pin.
 function guestPinStatusText(r) {
-  if (!r || !r.set) return 'No Guest mode PIN is set. The TV asks for a new one the next time Guest mode is turned on or off.';
+  if (!r || !r.set) return 'No Guest mode PIN is set. The TV asks for a new one the next time Guest mode is turned off.';
   return 'A Guest mode PIN is set.' + (r.locked_for > 0 ? ' Locked for ' + r.locked_for + ' s after wrong tries.' : '');
 }
 
 function guestPinResetText(r) {
   return r && r.removed
-    ? 'Guest mode PIN forgotten. The TV asks you to create a new one the next time Guest mode is turned on or off.'
-    : 'No Guest mode PIN was set. The TV asks you to create one the next time Guest mode is turned on or off.';
+    ? 'Guest mode PIN forgotten. The TV asks you to create a new one the next time Guest mode is turned off.'
+    : 'No Guest mode PIN was set. The TV asks you to create one the next time Guest mode is turned off.';
 }
 
 async function guestPinCommand(args) {
@@ -2059,7 +2059,7 @@ const HELP = [
   '  ./hub lights save "Pink"   save what the lamp and bars show now as a preset (./hub lights forget my-pink)',
   '  ./hub lights wall on       the plant wall\'s sound moods follow the Pi\'s music, not the board\'s mic (off: wall off)',
   '  ./hub lights follow on     music lights switch on when Spotify starts playing on Home Hub (off: they don\'t)',
-  '  ./hub guest-pin status     is a Guest mode PIN set (the TV asks for it to turn Guest mode on or off)',
+  '  ./hub guest-pin status     is a Guest mode PIN set (the TV asks for it to turn Guest mode off; on needs none)',
   '  ./hub guest-pin reset      forget the PIN; the TV asks you to create a new one next time',
   '  ./hub photos status        the photo album: how many photos, and the last sync from the wall calendar',
   '  ./hub status                is the server running, which screens are on',
