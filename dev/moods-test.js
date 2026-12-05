@@ -763,7 +763,7 @@ async function startRealPi(o) {
       await H.openPanel(rp, 'moods');
       const ids = await rp.evaluate(() => [].map.call(document.querySelectorAll('#panel .md-card'), (c) => c.getAttribute('data-mood')));
       const real = realResource().moods.map((m) => m.id);
-      assert(same(ids.slice(0, 4), ['off', 'wall:off', 'wall:sections', 'sunrise']) && ids.length === 43, ids.join());
+      assert(same(ids.slice(0, 4), ['off', 'wall:off', 'wall:sections', 'sunrise']) && ids.length === 45, ids.join());
       assert(same(ids.slice(3).sort(), real.slice().sort()), 'rail ' + ids.join());
       const hero = await rp.evaluate(() => document.querySelectorAll('#panel .md-hero [data-led]').length);
       assert(hero === 162, hero + ' bulbs in the hero');
