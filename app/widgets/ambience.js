@@ -1142,14 +1142,20 @@
     return typeof follow === 'boolean' && !!C && !!C.live && typeof C.live.post === 'function';
   }
 
+  // Paused: follow is on, but the lamp or bars were set another way since, so
+  // the next song leaves them alone until the switch is turned on again.
+  // A paused switch shows off: OK turns it on (the Pi clears the pause).
+  function followPaused() { return follow === true && !!looks && looks.followPaused === true; }
+  function followLive() { return follow === true && !followPaused(); }
+
   // What the switch shows: a tap on its way, else the Pi's word.
   function followSending() { return !!followAsk && now() - followAsk.at < FOLLOW_WAIT_MS; }
-  function followShown() { return followSending() ? followAsk.on : follow === true; }
+  function followShown() { return followSending() ? followAsk.on : followLive(); }
 
   function takeFollow(d) {
     follow = d && typeof d === 'object' && typeof d.follow === 'boolean' ? d.follow : null;
-    if (followAsk && follow === followAsk.on) followAsk = null;
-    if (follow !== true && !followAsk) followMsg = '';
+    if (followAsk && followLive() === followAsk.on) followAsk = null;
+    if (!followLive() && !followAsk) followMsg = '';
     // Switched off elsewhere (another screen, ./hub): no question left to answer.
     if (pick && follow !== true && !followAsk) pick = null;
   }
@@ -1180,10 +1186,11 @@
     return null;
   }
 
-  // The one line under the switch: Off, Following music, waiting, or sending.
+  // The one line under the switch: Off, Paused, Following music, waiting, or sending.
   function followState() {
     if (followSending()) return { word: T('sending', 'Sending…'), line: '', kind: 'wait' };
     if (follow !== true) return { word: T('followOff', 'Off'), line: T('followOffLine', 'Lights stay as you set them.'), kind: 'off' };
+    if (followPaused()) return { word: T('followPaused', 'Paused'), line: T('followPausedLine', 'You set the lights another way. Turn it on to follow the music again.'), kind: 'paused' };
     if (looks && looks.music === true) return { word: T('followOn', 'Following music'), line: T('followOnLine', 'The floor lamp and bars move with the music the Pi plays.'), kind: 'on' };
     return { word: T('followWait', 'Waiting for music'), line: T('followWaitLine', 'The lights move when music plays on the Pi.'), kind: 'wait' };
   }
@@ -1210,7 +1217,7 @@
     el('span', 'am-fsw-word', words, st.word);
     if (st.line) el('span', 'am-fsw-line', words, st.line);
     page.fl = { sw: sw, change: null, cards: [], skip: null };
-    if (on && follow === true && !pick) {
+    if (on && followLive() && !pick) {
       var ch = el('div', 'f am-fbtn', row);
       ch.setAttribute('data-key', 'follow:change');
       ch.setAttribute('data-follow', 'change');
@@ -1219,7 +1226,7 @@
       page.fl.change = ch;
     }
     el('div', 'am-lclear', row);
-    if (followMsg && follow === true && !pick) el('div', 'am-fmsg', sec, followMsg);
+    if (followMsg && followLive() && !pick) el('div', 'am-fmsg', sec, followMsg);
     if (pick) drawPick(sec);
     return true;
   }

@@ -317,6 +317,8 @@
     'ambience.followOnLine': 'La lámpara de pie y las barras se mueven con la música que suena en la Pi.',
     'ambience.followWait': 'Esperando música',
     'ambience.followWaitLine': 'Las luces se mueven cuando suena música en la Pi.',
+    'ambience.followPaused': 'En pausa',
+    'ambience.followPausedLine': 'Cambiaste las luces de otra forma. Actívalo para que vuelvan a seguir la música.',
     'ambience.followChange': 'Cambiar el efecto de la pared',
     'ambience.followPickTitle': '¿Iluminamos también la pared de plantas?',
     'ambience.followStarting': 'Empezando…',

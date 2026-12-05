@@ -84,7 +84,7 @@ function wallOf(w, seen) {
 }
 
 /* --- the lamp and bars: music lights (store and engine) hold them --- */
-// l: { on, look, lookName, lookBy, by, at, offReason, gaveWay, engine: { running, state, look, at } }
+// l: { on, look, lookName, lookBy, by, at, offReason, gaveWay, follow, followPaused, engine: { running, state, look, at } }
 const OFF_WORDS = { you: 'switched off', quiet: 'off after the quiet minutes', 'gave-way': 'set another way', look: 'a preset was picked', speaker: 'the speaker went away' };
 function lampsOf(l) {
   if (!isObj(l)) return device('lamps', { holder: 'outside', note: 'not known' });
@@ -110,6 +110,8 @@ function lampsOf(l) {
     const who = (l.gaveWay || []).filter((k) => k === 'lamp' || k === 'bars');
     out.note = 'music lights off: ' + (l.offReason === 'gave-way' && who.length ? who.join(' and ') + ' set another way' : OFF_WORDS[l.offReason] || l.offReason);
   }
+  // Lights follow: paused after the lights were set another way (until switched on again).
+  if (l.follow === true && l.followPaused === true) out.note = (out.note ? out.note + '; ' : '') + 'Lights follow paused';
   return device('lamps', out);
 }
 

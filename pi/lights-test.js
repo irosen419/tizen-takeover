@@ -157,6 +157,8 @@ function fakeHa(initial, slowMs) {
     restore: async (k, s) => { calls.push({ k: k, s: s }); states[k] = JSON.parse(JSON.stringify(s)); return true; },
     refreshes: [],
     refresh: async function (list) { this.refreshes.push(list.slice()); return true; },
+    notes: [],
+    notify: async function (id, title, message) { this.notes.push({ id: id, title: title, message: message }); return true; },
     fingerprint: (s) => haLib.fingerprint(s, 'full')
   };
 }
@@ -727,6 +729,72 @@ async function main() {
     assert.deepStrictEqual([st.settings().offReason, st.settings().gaveWay], ['', []]);
   });
 
+  await check('store: a give-way pauses Lights follow; Spotify starts leave the lights alone until follow or music lights are switched on again', async () => {
+    const dir = tmpDir();
+    const notes = [];
+    const logs = [];
+    const st = storeLib.createStore({ dataDir: dir, onFollowPause: (p) => notes.push(p), log: (l) => logs.push(l) });
+    st.followSwitch(true);
+    assert.deepStrictEqual([st.settings().follow, st.settings().on, st.settings().followPaused], [true, true, false]);
+    // The engine noticed the bars set another way (Govee app, voice, HA).
+    st.engineReport({ events: [{ type: 'gave-way', lights: ['bars'] }] });
+    assert.deepStrictEqual([st.settings().on, st.settings().follow, st.settings().followPaused], [false, true, true]);
+    assert.deepStrictEqual(notes, [true]);
+    assert.ok(logs.indexOf('music lights: Lights follow paused, the lights were set another way') >= 0);
+    assert.strictEqual(st.screenData().followPaused, true);
+    assert.strictEqual(st.roomView().followPaused, true);
+    assert.strictEqual(storeLib.createStore({ dataDir: dir }).settings().followPaused, true, 'kept across a restart');
+    // Pause and resume Spotify: nothing switches on over the change.
+    assert.strictEqual(st.followStart(), false);
+    assert.strictEqual(st.settings().on, false);
+    assert.ok(logs.some((l) => /Spotify started, Lights follow is paused/.test(l)));
+    // Flipping the switch again (TV or HA) clears it and starts now.
+    st.followSwitch(true);
+    assert.deepStrictEqual([st.settings().on, st.settings().followPaused], [true, false]);
+    assert.deepStrictEqual(notes, [true, false]);
+    // The hub's own give-way (an Ambience scene with the lamp) pauses too, and
+    // so does one while music lights wait between songs (follow armed, off).
+    await st.giveWay('hub');
+    assert.strictEqual(st.settings().followPaused, true);
+    st.change({ follow: true });
+    assert.strictEqual(st.settings().followPaused, false, './hub lights follow on clears it');
+    st.engineReport({ events: [{ type: 'quiet' }] });
+    assert.deepStrictEqual([st.settings().on, st.settings().followPaused], [false, false], 'a quiet stop is not a pause');
+    assert.strictEqual(await st.giveWay('hub'), false);
+    assert.strictEqual(st.settings().followPaused, true, 'armed between songs: paused');
+    st.change({ on: true });
+    assert.strictEqual(st.settings().followPaused, false, 'music lights on clears it');
+    // Speaker gone is not a pause; follow off clears it for good.
+    st.speakerGone();
+    assert.strictEqual(st.settings().followPaused, false);
+    st.engineReport({ events: [] });
+    await st.giveWay('hub');
+    st.followSwitch(false);
+    assert.deepStrictEqual([st.settings().follow, st.settings().followPaused], [false, false]);
+    assert.strictEqual(st.followStart(), false);
+    await st.giveWay('hub');
+    assert.strictEqual(st.settings().followPaused, false, 'follow off: never paused');
+    assert.strictEqual(settingsLib.clean({ follow: false, followPaused: true }).followPaused, false);
+    assert.throws(() => st.change({ followPaused: false }), /not a music lights setting/);
+  });
+
+  await check('store: a preset picked by a person pauses Lights follow; a mood\'s own look (Sunrise) does not; a preset ended another way does', () => {
+    const extra = [{ id: 'mood-test', name: 'Test', lamp: { brightness: 20, color: [255, 0, 0] }, bars: { brightness: 20, color: [0, 0, 255] } }];
+    const st = storeLib.createStore({ dataDir: tmpDir(), extraLooks: () => extra });
+    st.change({ follow: true });
+    st.change({ look: 'mood-test' }, 'mood');
+    assert.strictEqual(st.settings().followPaused, false, 'Sunrise\'s look');
+    // That look changed another way (the engine saw it): the lights are someone else's now.
+    st.engineReport({ events: [{ type: 'look-changed', lookAt: st.settings().lookAt }] });
+    assert.deepStrictEqual([st.settings().look, st.settings().followPaused], ['', true]);
+    st.change({ follow: true });
+    const id = st.screenData().looks[0].id;
+    st.change({ look: id });
+    assert.strictEqual(st.settings().followPaused, true, 'his own preset');
+    assert.strictEqual(st.followStart(), false);
+    assert.strictEqual(st.settings().look, id, 'the preset stays');
+  });
+
   /* ---------- paired presets (looks.js) ---------- */
 
   const DUSK_LAMP = [[255, 19, 200], [230, 20, 240], [180, 30, 255], [140, 40, 255], [100, 50, 255], [60, 60, 255], [40, 70, 255]];
@@ -1260,7 +1328,7 @@ async function main() {
     assert.strictEqual(st.settings().look, 'rainforest', 'news about an older pick is ignored');
     st.engineReport({ events: [{ type: 'look-changed', lookAt: st.settings().lookAt }] });
     assert.strictEqual(st.settings().look, '');
-    assert.deepStrictEqual(Object.keys(st.screenData()), ['looks', 'on', 'music', 'follow']);
+    assert.deepStrictEqual(Object.keys(st.screenData()), ['looks', 'on', 'music', 'follow', 'followPaused']);
   });
 
   await check('store: saved presets kept in data/lights-looks.json; built-in names protected; forget', () => {
@@ -1279,13 +1347,14 @@ async function main() {
 
   const logs = [];
   const m = await mockLights.start({});
+  const HA = fakeHa({ lamp: { on: true, available: true, brightness: 122, colorMode: 'rgb', rgb: [255, 19, 247], kelvin: null, effect: null }, bars: { on: true, available: true, brightness: 122, colorMode: 'rgb', rgb: [255, 19, 247], kelvin: null, effect: null } });
   const EXAMPLE = JSON.parse(fs.readFileSync(path.join(__dirname, 'ambience.example.json'), 'utf8'));
   const h = hubServer.start({
     token: TOKEN, port: 0, host: '127.0.0.1', dataDir: tmpDir(), origins: ['http://127.0.0.1:8081'],
     log: (s) => logs.push(String(s)), ambience: { manual: true, timeoutMs: 300 },
     // Pretend the "geeni" light in the example is the Govee lamp.
     ambienceEnv: { HA_URL: m.url, HA_TOKEN: m.token, WLED_URL: m.wledUrl, LIGHTS_HA_LAMP: 'light.example_geeni_1' },
-    lightsHa: fakeHa({ lamp: { on: true, available: true, brightness: 122, colorMode: 'rgb', rgb: [255, 19, 247], kelvin: null, effect: null }, bars: { on: true, available: true, brightness: 122, colorMode: 'rgb', rgb: [255, 19, 247], kelvin: null, effect: null } })
+    lightsHa: HA
   });
   await h.ready;
   await h.api('POST', '/api/ambience/config', { config: EXAMPLE });
@@ -1412,6 +1481,32 @@ async function main() {
     st = await api('GET', '/api/lights');
     assert.strictEqual(st.settings.on, false);
     assert.strictEqual(st.settings.offReason, 'you');
+  });
+
+  await check('server: a give-way pauses Lights follow: the screens and ./hub say Paused, Home Assistant gets a note; the switch on again clears both', async () => {
+    await api('POST', '/api/lights', { on: false, follow: false });
+    await new Promise((r) => setTimeout(r, 1300));   // the screens' rate limit
+    await scr('POST', '/lights/follow', { on: true });
+    await api('POST', '/api/lights/engine', { state: 'playing', events: [] });
+    await api('POST', '/api/lights/engine', { state: 'off', events: [{ type: 'gave-way', lights: ['lamp'] }] });
+    const looks = (await scr('GET', '/live/state')).body.resources.lightlooks.data;
+    assert.deepStrictEqual([looks.follow, looks.followPaused, looks.music], [true, true, false]);
+    const st = await api('GET', '/api/lights');
+    assert.match(hubctl.lightsStatusLines(st).join('\n'), /Follow Spotify: paused/);
+    const n = HA.notes[HA.notes.length - 1];
+    assert.deepStrictEqual([n.id, n.title], ['home_hub_lights_follow', 'Lights follow is paused']);
+    assert.ok(!/light\.|192\.168/.test(n.message), 'no entity ids or addresses');
+    // An Ambience scene with the lamp while follow waits between songs keeps it paused (and pauses an armed one).
+    await scr('POST', '/lights/follow', { on: true });
+    await api('POST', '/api/lights', { on: false });
+    assert.strictEqual((await api('GET', '/api/lights')).settings.followPaused, false);
+    await h.api('POST', '/api/ambience/scene', { id: 'chill' });
+    assert.strictEqual((await api('GET', '/api/lights')).settings.followPaused, true, 'armed, music off: a scene with the lamp pauses it');
+    // The switch on again: going, the note gone.
+    const on = await scr('POST', '/lights/follow', { on: true });
+    assert.deepStrictEqual([on.body.lightlooks.followPaused, on.body.lightlooks.music], [false, true]);
+    assert.strictEqual(HA.notes[HA.notes.length - 1].message, null, 'note dismissed');
+    await api('POST', '/api/lights', { on: false, follow: false });
   });
 
   /* ---------- Govee app snapshots (govee-cloud.js) ---------- */

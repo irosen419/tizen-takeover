@@ -46,6 +46,10 @@
  *             where hooks = { log, now, timers, onExit }. Default: createEngine from env.
  *   lights    the music lights store (pi/lights/store.js): settings(), change(), lookById()
  *   wledSeen  () -> { reachable, on, bri } | null: what Ambience's own 10 s read saw
+ *   lampsOn   () -> Promise<{ lamp, bars } | null>: whether each is on now (true/false,
+ *             null not known), read from Home Assistant. Sunrise reads it when it
+ *             starts and again before the lamp and bars join: one switched on or
+ *             off in between is left alone (sync audit fix D). Default: none (no check).
  *   timers    { setTimeout, clearTimeout } (fake ones in tests); rng () -> [0, 1)
  *   put(data) publish the live resource "moods"; current() -> the resource held now
  *   today     () -> { y, m, d } for Menorah's automatic night (default: the Pi's date)
@@ -65,7 +69,8 @@
  * the set sends frame 0 (very dim, deep red), then the director sends one
  * frame every stepSeconds, timed from the set (server side, so closing a
  * screen changes nothing), up to warm gold at full; from goveeAt minutes the
- * lamp and bars follow (unless pairing is off or music lights are on). A
+ * lamp and bars follow (unless pairing is off, music lights are on, or either
+ * was switched on or off another way since the sunrise started). A
  * brightness change moves the end of the climb. Mood off, Wall off, a wall
  * effect or another mood end it (stopDirector). st.current.sun.k is the frame
  * the wall has; a restart part way says so (problem "sunrise") and sends nothing.
@@ -873,8 +878,25 @@ function createController(opts) {
     return null;
   }
 
+  // Sunrise: whether the lamp and bars were on when it started (opt.lampsOn),
+  // to check before they join. In memory only: after a restart no check.
+  let sunLamps = null;   // { at, start: { lamp, bars } | null, checking }
+  function sunLampsRead(at) {
+    sunLamps = null;
+    if (typeof o.lampsOn !== 'function') return;
+    const mine = { at: at, start: null, checking: false };
+    sunLamps = mine;
+    Promise.resolve().then(() => o.lampsOn()).then((r) => { if (sunLamps === mine) mine.start = r || null; }, () => {});
+  }
+  // Was the lamp or the bars switched on or off between a and b? (Not known counts as no.)
+  function lampsMoved(a, b) {
+    return ['lamp', 'bars'].some((key) => a && b && typeof a[key] === 'boolean' && typeof b[key] === 'boolean' && a[key] !== b[key]);
+  }
+
   // The lamp and bars for frame k, when they change there: given the look,
-  // unless pairing is off for this mood or music lights are on.
+  // unless pairing is off for this mood, music lights are on, or (before
+  // they first join) either was switched on or off another way since the
+  // sunrise started.
   function sunGovee(mood, k) {
     const cur = st.current;
     const l = SUN.goveeLook(mood, k);
@@ -889,6 +911,27 @@ function createController(opts) {
     if (lights.settings().on) {
       if (cur.govee !== 'music') log('moods: lamp and bars left alone, music lights are on');
       cur.govee = 'music';
+      return;
+    }
+    // Before they first join: switched on or off another way since the start? Left alone.
+    const sl = sunLamps;
+    if (cur.govee !== 'set' && sl && sl.at === cur.at && sl.start) {
+      if (sl.checking) return;
+      sl.checking = true;
+      Promise.resolve().then(() => o.lampsOn()).then((r) => r, () => null).then((r) => {
+        sl.checking = false;
+        if (sunLamps !== sl || st.current !== cur || !sunRunning()) return;
+        const was = sl.start;
+        sl.start = null;   // checked once; from here on as before
+        if (lampsMoved(was, r)) {
+          cur.govee = 'off';
+          log('moods: lamp or bars switched on or off since the time lapse started, it leaves them alone');
+          save();
+          push();
+          return;
+        }
+        sunGovee(mood, k);
+      });
       return;
     }
     try {
@@ -911,6 +954,7 @@ function createController(opts) {
     const q = mood.sequence;
     const last = SUN.steps(q);
     const t0 = st.current.at;
+    sunLampsRead(t0);
     const live = () => !closed && gen === dirGen && !!st.current && st.current.id === mood.id && sunRunning();
     let misses = 0;
     const run = (k, retryMs) => {
