@@ -918,9 +918,10 @@ function createController(opts) {
     if (cur.govee !== 'set' && sl && sl.at === cur.at && sl.start) {
       if (sl.checking) return;
       sl.checking = true;
+      const gen = dirGen;
       Promise.resolve().then(() => o.lampsOn()).then((r) => r, () => null).then((r) => {
         sl.checking = false;
-        if (sunLamps !== sl || st.current !== cur || !sunRunning()) return;
+        if (closed || gen !== dirGen || sunLamps !== sl || st.current !== cur || !sunRunning()) return;
         const was = sl.start;
         sl.start = null;   // checked once; from here on as before
         if (lampsMoved(was, r)) {

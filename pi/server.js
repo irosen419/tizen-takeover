@@ -1132,9 +1132,9 @@ function start(options) {
     // a note in Home Assistant's sidebar says so, and goes when it goes again.
     onFollowPause: (paused) => {
       if (paused) {
-        lightsHa.notify('home_hub_lights_follow', 'Lights follow is paused',
+        lightsHa.notify('home_hub_lights_follow_paused', 'Lights follow is paused',
           'The floor lamp or bars were set another way, so the next song leaves them as they are. Press Lights follow: on (or the switch on the TV) to follow the music again.').catch(() => {});
-      } else lightsHa.notify('home_hub_lights_follow', '', null).catch(() => {});
+      } else lightsHa.notify('home_hub_lights_follow_paused', '', null).catch(() => {});
     },
     // Moods' own lamp and bars looks: found by id, never listed (the Ambience row stays as it is).
     extraLooks: () => (moods ? moods.looks() : []),
@@ -1296,7 +1296,8 @@ function start(options) {
     lampsOn: () => {
       if (!lightsHa.configured) return Promise.resolve(null);
       const on = (x) => (x && x.available ? x.on : null);
-      return Promise.all([lightsHa.snapshot('lamp'), lightsHa.snapshot('bars')]).then((r) => ({ lamp: on(r[0]), bars: on(r[1]) }));
+      // Ask Home Assistant to poll them first: its Govee read can be 30 s old.
+      return lightsHa.refresh(['lamp', 'bars']).catch(() => false).then(() => new Promise((r) => setTimeout(r, 1500))).then(() => Promise.all([lightsHa.snapshot('lamp'), lightsHa.snapshot('bars')])).then((r) => ({ lamp: on(r[0]), bars: on(r[1]) }));
     },
     wledSeen: () => {
       const w = state.resources.ambience.data && state.resources.ambience.data.wled;

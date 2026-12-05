@@ -1494,7 +1494,7 @@ async function main() {
     const st = await api('GET', '/api/lights');
     assert.match(hubctl.lightsStatusLines(st).join('\n'), /Follow Spotify: paused/);
     const n = HA.notes[HA.notes.length - 1];
-    assert.deepStrictEqual([n.id, n.title], ['home_hub_lights_follow', 'Lights follow is paused']);
+    assert.deepStrictEqual([n.id, n.title], ['home_hub_lights_follow_paused', 'Lights follow is paused']);
     assert.ok(!/light\.|192\.168/.test(n.message), 'no entity ids or addresses');
     // An Ambience scene with the lamp while follow waits between songs keeps it paused (and pauses an armed one).
     await scr('POST', '/lights/follow', { on: true });
@@ -1505,7 +1505,8 @@ async function main() {
     // The switch on again: going, the note gone.
     const on = await scr('POST', '/lights/follow', { on: true });
     assert.deepStrictEqual([on.body.lightlooks.followPaused, on.body.lightlooks.music], [false, true]);
-    assert.strictEqual(HA.notes[HA.notes.length - 1].message, null, 'note dismissed');
+    const gone = HA.notes.filter((x) => x.id === 'home_hub_lights_follow_paused');
+    assert.strictEqual(gone[gone.length - 1].message, null, 'note dismissed');
     await api('POST', '/api/lights', { on: false, follow: false });
   });
 
