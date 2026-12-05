@@ -177,7 +177,7 @@ check(dashA.indexOf('!secret') < 0 && dashA.indexOf('HUB_BASE') < 0, 'dashboard 
 
 // Stage A: only rest_command.hub_command, no sensor or select.
 const actions = (dashA.match(/perform_action: \S+/g) || []).map((s) => s.split(' ')[1]);
-check(actions.length === 57 + SPLITS && actions.every((a) => a === 'rest_command.hub_command'), 'dashboard a: only rest_command.hub_command');
+check(actions.length === 59 + SPLITS && actions.every((a) => a === 'rest_command.hub_command'), 'dashboard a: only rest_command.hub_command');
 check(!/(sensor|select|script)\.wall_mood/.test(dashA), 'dashboard a: needs nothing from stage B');
 check(/sensor\.wall_mood/.test(dashB) && /entity: select\.wall_mood/.test(dashB), 'dashboard b: Now line and select');
 check(dashA.indexOf('type: sections') >= 0 && dashA.indexOf('title: "Wall moods"') >= 0, 'dashboard a: sections view "Wall moods"');
