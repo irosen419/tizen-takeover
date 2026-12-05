@@ -1109,7 +1109,7 @@ function createController(opts) {
       if (!d) { save(); return 'same'; }
       await letGo(d, true);
       return 'let-go';
-    }).finally(() => { restartCheck = false; watchSync(); });
+    }).catch(() => 'skip').finally(() => { restartCheck = false; watchSync(); });
   }
 
   function nowOf() {
