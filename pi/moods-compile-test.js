@@ -64,12 +64,12 @@ function goldenCases() {
   return out;
 }
 
-check('golden WLED bodies: 40 moods (14 still, 1 time lapse), nights 1 and 8 of the four Menorah moods, and the check mood', () => {
+check('golden WLED bodies: 42 moods (15 still, 1 time lapse), nights 1 and 8 of the four Menorah moods, and the check mood', () => {
   const cases = goldenCases();
-  assert.strictEqual(VISIBLE.length, 40);
-  assert.strictEqual(VISIBLE.filter((m) => m.still).length, 14);
+  assert.strictEqual(VISIBLE.length, 42);
+  assert.strictEqual(VISIBLE.filter((m) => m.still).length, 15);
   assert.ok(cases.some((c) => c.file === 'check.json'));
-  assert.strictEqual(cases.length, 41 + 2 + 6);
+  assert.strictEqual(cases.length, 43 + 2 + 6);
   if (UPDATE && !fs.existsSync(FIX)) fs.mkdirSync(FIX, { recursive: true });
   cases.forEach((c) => {
     const got = W.compileWled(c.mood, c.ctx);
