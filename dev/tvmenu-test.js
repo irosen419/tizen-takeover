@@ -12,7 +12,7 @@
  *     and to Close; Up and Down stay in their column, which scrolls when
  *     nothing more is below; OK on a choice uses it (Language), and the focus stays
  *   - Rotate layouts (below Guest mode) turns on and off with OK
- *   - Guest mode still asks for the PIN, and the sheet stays behind it
+ *   - Guest mode On needs no PIN; Off asks for it, and the sheet stays behind it
  *   - OK on a layout uses it and closes the sheet; Back closes it and the
  *     tile it came from has its focus back
  *   - Spanish: the tab and the sheet, accents not clipped, room to spare
@@ -152,12 +152,23 @@ async function keys(page, list) {
       assert(/^set:look-/.test(s.focus), 'Down from Close: ' + JSON.stringify(s));
     });
 
-    await check('Guest mode asks for the PIN; the sheet stays behind it', async () => {
+    await check('Guest mode: On needs no PIN; Off asks for the PIN; the sheet stays behind it', async () => {
       await keys(page, ['ArrowDown', 'ArrowDown']);
       let s = await st(page);
       if (s.focus !== 'set:guest-on') await keys(page, ['ArrowRight']);
       s = await st(page);
       assert(s.focus === 'set:guest-on', JSON.stringify(s));
+      // OK on On: Guest mode on at once, no pop-up.
+      await page.keyboard.press('Enter');
+      await H.sleep(400);
+      let g = await page.evaluate(() => ({ guest: window.HUB_GUEST.on(), pin: window.HUB_PIN.isOpen() }));
+      s = await st(page);
+      assert(g.guest === true && !g.pin && s.sheet && s.focus === 'set:guest-on', 'On: ' + JSON.stringify([g, s]));
+      // OK on Off: the PIN pop-up.
+      await page.evaluate(() => window.HUB_GUEST.set(true));
+      await keys(page, ['ArrowLeft']);
+      s = await st(page);
+      assert(s.focus === 'set:guest-off', JSON.stringify(s));
       await page.keyboard.press('Enter');
       await H.until(() => page.evaluate(() => window.HUB_PIN.isOpen()), 3000, 'no PIN pop-up');
       await shot(page, 'after-guest-pin.png');
@@ -165,8 +176,13 @@ async function keys(page, list) {
       await page.keyboard.press('Escape');
       await H.sleep(400);
       s = await st(page);
-      const g = await page.evaluate(() => ({ guest: window.HUB_GUEST.on(), pin: window.HUB_PIN.isOpen() }));
-      assert(!g.guest && !g.pin && s.sheet && s.focus === 'set:guest-on' && s.rings === 1, JSON.stringify([g, s]));
+      g = await page.evaluate(() => ({ guest: window.HUB_GUEST.on(), pin: window.HUB_PIN.isOpen() }));
+      assert(g.guest === true && !g.pin && s.sheet && s.focus === 'set:guest-off' && s.rings === 1, JSON.stringify([g, s]));
+      // Off again for the checks after this one.
+      await page.evaluate(() => window.HUB_GUEST.set(false));
+      await keys(page, ['ArrowRight']);
+      s = await st(page);
+      assert(s.focus === 'set:guest-on', JSON.stringify(s));
     });
 
     await check('OK on Español switches the language; the focus stays on it', async () => {

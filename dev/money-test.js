@@ -539,16 +539,10 @@ async function main() {
         });
         assert(inside, 'the Guest mode row runs out of the panel');
         await page.click('#panel [data-key="guest-on"]');
-        // The PIN pop-up (app/pin.js) against the real Pi server: no PIN yet,
-        // so it asks to create one, then to enter it again.
-        await H.until(() => page.evaluate(() => !!window.HUB_PIN.state() && window.HUB_PIN.state().stage === 'create' && !window.HUB_PIN.state().busy), 4000, 'no PIN pop-up asking to create a PIN');
-        assert(!(await has(page, '#panel [data-key="guest-on"].is-selected')), 'On before the PIN');
-        await page.keyboard.type('2468');
-        await H.until(() => page.evaluate(() => window.HUB_PIN.state() && window.HUB_PIN.state().stage === 'confirm'), 3000, 'no confirm step');
-        await page.keyboard.type('2468');
-        await H.until(() => page.evaluate(() => !window.HUB_PIN.isOpen()), 4000, 'the PIN pop-up stayed open');
+        // On needs no PIN: it turns on at once and no pop-up opens.
         await H.sleep(300);
-        assert(await has(page, '#panel [data-key="guest-on"].is-selected'), 'On is not selected after the PIN');
+        assert(!(await page.evaluate(() => window.HUB_PIN.isOpen())), 'On opened the PIN pop-up');
+        assert(await has(page, '#panel [data-key="guest-on"].is-selected'), 'On is not selected');
         assert((await page.evaluate(() => localStorage.getItem('homeHub.guest.v1'))) === 'on', 'not remembered');
         assert(!(await has(page, '#panel .guest-blur')), 'the Clock page has a blur');
         for (const id of IDS) {
@@ -556,7 +550,12 @@ async function main() {
           assert(await text(page, tileOf(id)) === before[id], 'after On, ' + id + ' changed its text');
         }
         await page.click('#panel [data-key="guest-off"]');
-        await H.until(() => page.evaluate(() => !!window.HUB_PIN.state() && window.HUB_PIN.state().stage === 'enter' && !window.HUB_PIN.state().busy), 4000, 'no PIN pop-up for Off');
+        // Off asks for the PIN against the real Pi server: none yet, so it asks
+        // to create one and enter it again; Guest mode stays on until then.
+        await H.until(() => page.evaluate(() => !!window.HUB_PIN.state() && window.HUB_PIN.state().stage === 'create' && !window.HUB_PIN.state().busy), 4000, 'no PIN pop-up for Off');
+        assert(await page.evaluate(() => window.HUB_GUEST.on()), 'Off before the PIN');
+        await page.keyboard.type('2468');
+        await H.until(() => page.evaluate(() => window.HUB_PIN.state() && window.HUB_PIN.state().stage === 'confirm'), 3000, 'no confirm step');
         await page.keyboard.type('2468');
         await H.until(() => page.evaluate(() => !window.HUB_PIN.isOpen()), 4000, 'the PIN pop-up stayed open after Off');
         await H.sleep(300);

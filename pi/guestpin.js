@@ -1,7 +1,7 @@
 /*
  * The Guest mode PIN (POST /guest/pin from the TV; ./hub guest-pin on the Pi).
  *
- * Turning Guest mode on or off on the TV's Clock page asks for a 4-digit
+ * Turning Guest mode off (on needs none) on the TV's Clock page asks for a 4-digit
  * PIN. The PIN is checked here, never in a file the TV loads: only a salted
  * scrypt hash is kept, in <dataDir>/guest-pin.json (mode 0600, written to a
  * temporary file and renamed into place).
