@@ -887,11 +887,56 @@ async function main() {
     assert.strictEqual(g.sent.length, 0, 'nothing sent');
     const w = rig();
     w.started = true;
+    w.ha.states.bars = Object.assign({}, LAMP_BEFORE);        // both lights read on (showing the preset)
     Object.assign(w.settings, { look: 'magenta-wave', lookAt: 7, rev: 8 });
     w.e.applyHub({ settings: Object.assign({}, w.settings), look: lookById('magenta-wave'), song: { bpm: 0 } }, 0);
+    await w.e.settled();                     // the lights are read first
     await tick(w, 2000);
     assert.ok(!w.sent.some((x) => x.msg.cmd === 'turn' || x.msg.cmd === 'brightness'), 'no setup sent');
     assert.ok(ptReals(w, 'lamp').length >= 5, 'the wave carries on');
+  });
+
+  // The engine's first hub answer after a restart, with a moving preset on.
+  const restartWith = (g, id) => {
+    g.started = true;
+    Object.assign(g.settings, { look: id, lookAt: 7, rev: 8 });
+    g.e.applyHub({ settings: Object.assign({}, g.settings), look: lookById(id), song: { bpm: 0 } }, 0);
+    return g.e.settled();                    // the lights are read first
+  };
+
+  await check('engine: after a restart a moving preset whose light was switched off meanwhile is not carried on; the hub is told, nothing sent', async () => {
+    const g = rig();
+    g.ha.states.bars = Object.assign({}, LAMP_BEFORE);
+    g.ha.states.lamp = Object.assign({}, LAMP_BEFORE, { on: false });
+    await restartWith(g, 'magenta-wave');
+    await tick(g, 3000);
+    assert.strictEqual(g.sent.length, 0, 'nothing sent');
+    assert.strictEqual(g.e.looking(), null);
+    assert.ok(g.ha.refreshes.length >= 1, 'Home Assistant asked to poll first');
+    const ev = g.e.report().events.find((x) => x.type === 'look-changed');
+    assert.deepStrictEqual([ev.lookAt, ev.lights, ev.off], [7, ['lamp'], ['lamp']]);
+    assert.ok(g.logs.indexOf('music lights: preset not carried on after a restart (floor lamp off); left off') >= 0, g.logs.join(' | '));
+    assert.ok(g.logs.indexOf('music lights: preset carried on after a restart') < 0);
+    // The hub's next answer still names the preset (it has not taken the event yet): still nothing.
+    g.e.applyHub({ settings: Object.assign({}, g.settings), look: lookById('magenta-wave'), song: { bpm: 0 } }, 0);
+    await tick(g, 2000);
+    assert.strictEqual(g.sent.length, 0);
+  });
+
+  await check('engine: after a restart a moving preset carries on when the lights cannot be read (Home Assistant unavailable or not set up)', async () => {
+    const off = { on: false, available: false, brightness: null, colorMode: null, rgb: null, kelvin: null, effect: null };
+    const g = rig();
+    g.ha.states.lamp = Object.assign({}, off);
+    g.ha.states.bars = Object.assign({}, off);
+    await restartWith(g, 'magenta-wave');
+    await tick(g, 2000);
+    assert.ok(ptReals(g, 'lamp').length >= 5, 'unavailable counts as on: the wave carries on');
+    assert.ok(g.logs.indexOf('music lights: preset carried on after a restart') >= 0, g.logs.join(' | '));
+    const n = rig({ ha: null });
+    await restartWith(n, 'magenta-wave');
+    await tick(n, 2000);
+    assert.ok(ptReals(n, 'lamp').length >= 5, 'no Home Assistant: carries on as before');
+    assert.ok(!n.sent.some((x) => x.msg.cmd === 'turn' || x.msg.cmd === 'brightness'), 'no setup sent');
   });
 
   await check('engine: a slow Home Assistant read of the old state right after a preset is not taken for a change', async () => {
@@ -1061,6 +1106,71 @@ async function main() {
     assert.ok(asked.length === 2 && asked.every((f) => typeof f === 'function' && f() === true));
     hubLook(g, { look: '' });
     assert.ok(asked.every((f) => f() === false));
+  });
+
+  await check('engine: after a restart Govee\'s cloud answers for a light Home Assistant cannot read; off there keeps the preset stopped', async () => {
+    const g = cloudRig({ lamp: true, bars: false });
+    g.ha.states.lamp = Object.assign({}, LAMP_BEFORE);
+    delete g.ha.states.bars;                 // Home Assistant has no entity for the bars
+    await restartWith(g, 'magenta-wave');
+    await tick(g, 2000);
+    assert.deepStrictEqual(g.cloudCalls.map((c) => c.k), ['bars']);
+    assert.strictEqual(g.sent.length, 0);
+    assert.deepStrictEqual(g.e.report().events.find((x) => x.type === 'look-changed').off, ['bars']);
+  });
+
+  // Music lights on and settled (Home Assistant has seen the start), for the rig's own engine (g.e).
+  const musicOn = async (g) => {
+    hubLook(g, { on: true });
+    const feedE = async (blocks) => { for (const b of blocks) { g.t.now += 1000 / PER_S; g.e.block(b); } await new Promise((r) => setImmediate(r)); await g.e.settled(); };
+    await feedE(clickTrack(120, 2));
+    g.t.now += engineLib.WATCH_SETTLE_MS;
+    await feedE(clickTrack(120, 1));
+    return feedE;
+  };
+  const sinceOff = (g, k) => { const i = g.sent.findIndex((x) => x.k === k && x.msg.cmd === 'turn' && x.msg.data.value === 0); return i < 0 ? [] : g.sent.slice(i).filter((x) => x.k === k); };
+
+  await check('engine: music lights on and a light switched off another way (Home Assistant): gives way, keeps it off after the last frame, the other light put back', async () => {
+    const g = rig();
+    const feedE = await musicOn(g);
+    assert.deepStrictEqual(await g.e.watch(), []);       // notes how they are
+    assert.ok(g.ha.refreshes.length >= 1, 'Home Assistant asked to poll the lights while music lights are on');
+    assert.ok(g.sent.some((x) => x.k === 'lamp' && x.msg.cmd === 'ptReal'), 'frames were going to the lamp');
+    g.ha.states.lamp = Object.assign({}, g.ha.states.lamp, { on: false });   // Alexa: lamp off
+    assert.deepStrictEqual(await g.e.watch(), ['lamp']);
+    assert.strictEqual(g.e.session.state(), 'off');
+    const after = sinceOff(g, 'lamp');
+    assert.deepStrictEqual(after.map((x) => x.msg.cmd), ['turn', 'turn'], 'off twice, after the last frame');
+    await feedE(clickTrack(120, 2));                     // sound goes on: no frame relights it
+    await tick(g, 1000);
+    const lamp = sinceOff(g, 'lamp');
+    assert.deepStrictEqual(lamp.map((x) => x.msg.cmd + ':' + x.msg.data.value), ['turn:0', 'turn:0', 'turn:0'], 'only offs, the third half a second later');
+    assert.ok(lamp[2].t - lamp[0].t >= engineLib.OFF_AGAIN_MS);
+    assert.deepStrictEqual(g.ha.calls.map((c) => c.k), ['bars'], 'only the bars are put back');
+    const ev = g.e.report().events.find((x) => x.type === 'gave-way');
+    assert.deepStrictEqual([ev.lights, ev.off], [['lamp'], ['lamp']]);
+    assert.ok(g.logs.indexOf('music lights: gave way (floor lamp: power or effect)') >= 0, g.logs.join(' | '));
+    assert.ok(g.logs.indexOf('music lights: floor lamp left off') >= 0, g.logs.join(' | '));
+  });
+
+  await check('engine: music lights on and Govee\'s cloud reading a light off twice (Home Assistant noticing off): gives way and keeps it off', async () => {
+    const power = { lamp: true, bars: true };
+    const g = cloudRig(power, 'off');
+    await musicOn(g);
+    await watchFor(g, 30000);
+    assert.notStrictEqual(g.e.session.state(), 'off', 'both read on: still on');
+    assert.ok(g.cloudCalls.length >= 2);
+    power.lamp = false;
+    await watchFor(g, 45000);
+    assert.strictEqual(g.e.session.state(), 'off');
+    const lamp = sinceOff(g, 'lamp');
+    assert.ok(lamp.length >= 3 && lamp.every((x) => x.msg.cmd === 'turn' && x.msg.data.value === 0), 'only offs after the first');
+    assert.strictEqual(turnsOff(g, 'bars'), 0);
+    assert.deepStrictEqual(g.ha.calls.map((c) => c.k), ['bars']);
+    const ev = g.e.report().events.find((x) => x.type === 'gave-way');
+    assert.deepStrictEqual([ev.lights, ev.off], [['lamp'], ['lamp']]);
+    assert.ok(g.logs.indexOf('music lights: gave way (floor lamp: power)') >= 0, g.logs.join(' | '));
+    assert.deepStrictEqual(g.ha.refreshes, [], 'Home Assistant noticing is off: no polls asked for');
   });
 
   await check('cloud: a failed device list is not read again for a minute; power reads stop at the daily cap', async () => {
