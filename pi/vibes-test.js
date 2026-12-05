@@ -255,6 +255,17 @@ check('Now after Everything off: the floor lamp and bars read Off, not Not in us
   assert.strictEqual(n.lamps.state, 'off');
 });
 
+check('A paused Follow music is turned off but not put back, and Now does not count it', async () => {
+  const f = fakes({ room: [], sound: false, lights: { on: false, look: '', follow: true, followPaused: true }, wall: { configured: true, id: 'off', wall: '', fx: '' } });
+  const v = vibes.createVibes(f.d);
+  await v.allOff();
+  assert.ok(f.calls.indexOf('follow {"on":false}') >= 0);
+  f.calls.length = 0;
+  await v.undo();
+  assert.deepStrictEqual(f.calls.filter((c) => /^follow/.test(c)), []);
+  assert.strictEqual(vibes.now({ lamps: { on: false, follow: true, followPaused: true, engine: {} } }).follow, false);
+});
+
 check('Undo after its time: nothing put back', async () => {
   const f = fakes();
   const v = vibes.createVibes(f.d);

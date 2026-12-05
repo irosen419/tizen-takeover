@@ -130,7 +130,8 @@ function now(src) {
   const lamps = lampsOf(s, wall);
   const room = roomOf(s);
   const sound = soundOf(s, wall);
-  const follow = !!(isObj(s.lamps) && s.lamps.follow);
+  // A paused Follow music (the lights were set another way) counts as off, as the switch shows it.
+  const follow = !!(isObj(s.lamps) && s.lamps.follow && s.lamps.followPaused !== true);
   const any = wall.state === 'on' || wall.state === 'outside' || ['on', 'music', 'follow', 'waiting', 'outside'].indexOf(lamps.state) >= 0 ||
     room.on > 0 || sound.state === 'mood' || follow;
   const until = Number.isFinite(s.undoUntil) && s.undoUntil > 0 ? s.undoUntil : 0;
@@ -170,8 +171,9 @@ function createVibes(deps) {
       else if (w.raw) { const chip = d.wallChip ? d.wallChip() : ''; if (chip) wall = { kind: 'chip', id: chip }; }
     }
     const lamps = {
-      follow: ls.follow === true,
-      fx: ls.follow === true && w.fx && w.by === 'follow' ? w.fx : '',
+      // A paused Follow music is not put back (turning it on would end the pause).
+      follow: ls.follow === true && ls.followPaused !== true,
+      fx: ls.follow === true && ls.followPaused !== true && w.fx && w.by === 'follow' ? w.fx : '',
       music: ls.on === true && ls.follow !== true,
       look: !ls.on && ls.look && rv.lookBy !== 'mood' ? ls.look : ''
     };
