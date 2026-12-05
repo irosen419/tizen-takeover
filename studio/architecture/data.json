@@ -3251,9 +3251,10 @@
      "title": "Ambience control",
      "kind": "component",
      "status": "unverified",
-     "summary": "Turns scenes and dimmer taps from the TV into Home Assistant light calls and WLED moods.",
+     "summary": "Turns scenes and dimmer taps from the TV into Home Assistant light calls; every plant wall look goes through Moods (the one door).",
      "details": [
-      "Reads settings from data/ambience.json; talks to Home Assistant over its REST API and to the plant wall over WLED JSON. A light that does not answer never fails a scene. Also reachable by ./hub ambience and the mailbox."
+      "Reads settings from data/ambience.json; talks to Home Assistant over its REST API and to the plant wall over WLED JSON. A light that does not answer never fails a scene. Also reachable by ./hub ambience and the mailbox.",
+      "The plant wall: a chip, a scene's wall part or ./hub ambience mood is handed to Moods (wallState; an off is Wall off, wallOff), in the order asked, so Moods always knows what is on the wall. Only with no Moods controller (or a dry run) does Ambience post to WLED itself."
      ],
      "files": [
       "pi/ambience.js",
@@ -3268,6 +3269,11 @@
       {
        "to": "pi.server.screen",
        "label": "pushes the lights state",
+       "dir": "out"
+      },
+      {
+       "to": "pi.moods",
+       "label": "every plant wall look through the one door (wallState, wallOff)",
        "dir": "out"
       }
      ],
@@ -3345,7 +3351,8 @@
       "Power: every body is fitted under an 800 mA budget with one fixed scale, flashes capped again. The bulb current is assumed (55 mA) until moods probe reads it, so palette moods may look dim.",
       "The lamp and bars change through the music lights store (a hidden look per mood), skipped while music lights are on. Thunder for the effects form dims the drum frame and returns; automatic thunder pauses 5 minutes after an outside cue.",
       "Doors: /api/moods* (./hub moods, the mailbox moods.* commands), POST /moods/set for screens (saved ids only, rate limited), POST /api/command type mood for Home Assistant, GET /api/moods/now for its sensor. MOODS_DRY=1 makes every call a dry run.",
-      "Sound: a mood with sound.play (Thunderstorm, Rainforest storm) can be set with sound (\"sound\": true); the hub only keeps the choice and the event counts, the mood sound player on the Pi host plays it."
+      "Sound: a mood with sound.play (Thunderstorm, Rainforest storm) can be set with sound (\"sound\": true); the hub only keeps the choice and the event counts, the mood sound player on the Pi host plays it.",
+      "One door and a watcher (sync PR B): Vibes' wall looks come in through raw() and are checked like a mood. Every POST the hub makes is remembered as what the board should report (on, bri, preset, main effect). While the hub holds the wall, the watcher reads /json/state every 5 s (never while a change is queued, nor within 3 s of its own write) and compares; while the renderer, Crescendo, a board playlist or nightlight draws, only on/off counts. Changed outside the hub: Moods lets go (Sunrise, thunder, candles and the renderer stop, the snapshot is dropped, no lights command is sent), and the room readout shows the wall held outside. At start a held wall is read once before it is believed."
      ],
      "files": [
       "pi/moods/controller.js",
@@ -3359,13 +3366,14 @@
       "pi/moods-data-test.js",
       "pi/moods-compile-test.js",
       "dev/mock-wall.js",
-      "pi/moods/sounds.json"
+      "pi/moods/sounds.json",
+      "pi/moods-watch-test.js"
      ],
      "talksTo": [
       {
        "to": "ext.smart-home.plant-wall",
-       "label": "transient JSON state; snapshot first, put back on Off",
-       "dir": "out"
+       "label": "transient JSON state; reads it every 5 s while held (the watcher)",
+       "dir": "both"
       },
       {
        "to": "pi.lights",
@@ -3380,6 +3388,11 @@
       {
        "to": "pi.server.control-api",
        "label": "/api/moods* from ./hub, the mailbox and Home Assistant",
+       "dir": "in"
+      },
+      {
+       "to": "pi.ambience",
+       "label": "Vibes' wall looks come in (raw)",
        "dir": "in"
       }
      ],
@@ -4556,7 +4569,8 @@
        "summary": "A MagWLED-2 controller driving the plant wall's 164 bulbs (162 lit) through WLED's JSON API; Moods and Ambience talk to it from the Pi.",
        "details": [
         "Ian's live look is preset 2 (Slow forest on three segments); presets 1 and 2 are never written by the hub. Moods sends transient states and puts the snapshot back on Off; the Pi-drawn renderer streams every bulb over UDP when switched on.",
-        "Its mic gives only sound levels (the sound-reactive moods), so a future voice button needs extra hardware. Effect numbers, bulb current and frame sides are checked by ./hub moods probe and the check mood at first light."
+        "Its mic gives only sound levels (the sound-reactive moods), so a future voice button needs extra hardware. Effect numbers, bulb current and frame sides are checked by ./hub moods probe and the check mood at first light.",
+        "One door: Vibes and Moods reach it only through the Moods controller, which reads it every 5 s while it holds the wall and lets go when it was changed outside the hub (the board's page, its button, Home Assistant)."
        ],
        "files": [],
        "talksTo": []
@@ -6485,6 +6499,45 @@
     {
      "node": "pi.moods",
      "say": "Off: the renderer stops, the snapshot goes back to the wall and the mood's look is cleared"
+    }
+   ]
+  },
+  {
+   "id": "flow.wall-door",
+   "title": "One door to the plant wall, and the watcher",
+   "summary": "Vibes' wall chips go through Moods, Moods reads the wall while it holds it, and a change made outside the hub makes it let go.",
+   "steps": [
+    {
+     "node": "tv.widgets.ambience",
+     "say": "Ian taps a plant wall chip (or a scene with a wall part) in Vibes"
+    },
+    {
+     "node": "pi.ambience",
+     "say": "Ambience hands the WLED body to Moods (wallState; an off is Wall off), in the order asked"
+    },
+    {
+     "node": "pi.moods",
+     "say": "Moods stops what it ran, checks the body, drops the old mood and snapshot, and remembers what it sent"
+    },
+    {
+     "node": "ext.smart-home.plant-wall",
+     "say": "One POST /json/state from Moods: the only door"
+    },
+    {
+     "node": "pi.moods",
+     "say": "Every 5 s while it holds the wall, Moods reads /json/state and compares (its own writes and the renderer's frames never count)"
+    },
+    {
+     "node": "ext.smart-home.plant-wall",
+     "say": "Someone changes the wall outside the hub: its page, its button, Home Assistant"
+    },
+    {
+     "node": "pi.moods",
+     "say": "Moods lets go: Sunrise, thunder and the renderer stop, no lights command is sent, nothing turns the wall back on"
+    },
+    {
+     "node": "pi.server.screen",
+     "say": "The moods resource is pushed; ./hub room shows the wall held outside"
     }
    ]
   },

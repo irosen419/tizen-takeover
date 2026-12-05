@@ -19,7 +19,8 @@
  * holder: 'hub' | 'outside', match: true | false | null, note? }. Times are epoch
  * ms (or null when not known); match null means there is nothing to compare.
  * match false means the hub's own idea of a device it owns disagrees with what
- * was seen (a sync problem; until the later sync PRs the owner does not let go):
+ * was seen (a sync problem; the plant wall's watcher lets go of it within
+ * seconds, then shows holder outside, "changed outside the hub"):
  * the plant wall, the lamp and bars, the speaker, Spotify. Room
  * bulbs never differ: Home Assistant owns them, so a change there since the
  * hub's scene is normal (holder outside, match null, a note).
@@ -48,7 +49,7 @@ function device(id, d) {
 }
 
 /* --- the plant wall: the Moods controller holds it --- */
-// w: { configured, id, name, wall, fx, bri, since, stale, by }; seen: { reachable, on, bri, at } | null
+// w: { configured, id, name, wall, fx, bri, since, stale, by, raw?, outside? }; seen: { reachable, on, bri, at } | null
 function wallOf(w, seen) {
   if (!isObj(w) || !w.configured) return device('wall', { holder: 'outside', note: 'not set up' });
   const by = w.by === 'follow' ? 'Lights follow' : 'hub';
@@ -59,6 +60,8 @@ function wallOf(w, seen) {
   else if (w.id && w.id !== 'off') { kind = 'held'; wanted = want('mood ' + (w.name || w.id) + at, 'hub', w.since); }
   else if (w.wall === 'sections') { kind = 'sections'; wanted = want('Wall sections', 'hub', w.since); }
   else if (w.wall === 'off') { kind = 'off'; wanted = want('Wall off', 'hub', w.since); }
+  else if (w.raw) { kind = 'raw'; wanted = want('a Vibes wall look', 'hub', w.since); }
+  else if (w.outside) kind = 'outside';
   let s = null;
   let reach = false;
   if (isObj(seen)) {
@@ -71,8 +74,11 @@ function wallOf(w, seen) {
   // Wall sections stays the hub's (Lights follow counts the wall taken) even when seen off.
   else if (kind === 'sections') { holder = 'hub'; if (reach) match = seen.on === true; }
   else if (kind === 'off') { holder = reach && seen.on ? 'outside' : 'hub'; if (reach) match = seen.on === false; }
+  // A Vibes look: the watcher (moods) compares it and lets go when it differs; nothing to compare here.
+  else if (kind === 'raw') holder = 'hub';
   const out = { wanted, seen: s, holder, match };
-  if (kind === 'none') out.note = 'no mood on: the wall as it was before moods';
+  if (kind === 'outside') out.note = 'changed outside the hub; the hub let go';
+  else if (kind === 'none') out.note = 'no mood on: the wall as it was before moods';
   else if (w.stale) out.note = 'changed outside the hub since';
   return device('wall', out);
 }

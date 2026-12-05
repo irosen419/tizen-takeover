@@ -233,7 +233,7 @@ const prefs = require('./prefs');
 const screenreport = require('./screenreport');
 const moodsLib = require('./moods/controller');
 
-const SERVER_VERSION = '0.74.0';
+const SERVER_VERSION = '0.75.0';
 const PROTOCOL = 1;
 
 const DEFAULT_PORT = 8097;
@@ -1095,13 +1095,17 @@ function start(options) {
     },
     // Vibes' plant wall Off (and a scene's) is Wall off, so a mood or wall
     // effect on it ends in the moods controller too. null: send it as before
-    // (no wall set up there, or a dry run).
+    // (no wall set up there, or a dry run); never raw while the hub shuts down.
     wallOff: () => {
       if (!moods) return null;
-      return moods.base('off', {}).then((r) => (r && r.dry ? null : 'ok'), (e) => {
-        if (!e || e.status !== 502) return null;
-        return /refused/.test(e.message || '') ? 'refused' : 'no-answer';
-      });
+      return moodsLib.doorAnswer(moods.base('off', {}), { off: true });
+    },
+    // Every other Vibes wall look (a chip, a scene's wall part, ./hub ambience
+    // mood): the one door too (sync PR B). A body that fails the checks is
+    // refused, never sent raw.
+    wallState: (body) => {
+      if (!moods) return null;
+      return moodsLib.doorAnswer(moods.raw(body, {}));
     }
   }));
   lights.start();

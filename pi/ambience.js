@@ -493,6 +493,10 @@ function request(method, url, token, body, timeoutMs) {
  *                controller (Wall off), so a mood or wall effect on it ends
  *                there too. Resolves 'ok' | 'refused' | 'no-answer', or null
  *                to send the off here as before.
+ * o.wallState(body)  optional: every other wall look (a chip, a scene's wall
+ *                part) goes through the moods controller too (the one door:
+ *                its mood, effect and snapshot end, its watcher knows what was
+ *                sent). Same answers as wallOff; null sends the body here.
  */
 function createController(o) {
   const env = o.env || { configured: false, problem: '' };
@@ -821,11 +825,15 @@ function createController(o) {
     return p;
   }
   function sendOne(mood) {
-    // An off goes through the moods controller when there is one: a raw off
-    // here would leave its mood or effect "on" there (Lights follow then
-    // thinks the wall is in use).
+    // Every wall look goes through the moods controller when there is one: a
+    // raw body here would leave its mood or effect "on" there (Lights follow
+    // then thinks the wall is in use, Mood off puts back an old snapshot).
     if (typeof o.wallOff === 'function' && mood.state.on === false) {
       return Promise.resolve().then(() => o.wallOff()).then((r) => r || sendRaw(mood), () => 'no-answer');
+    }
+    // Any other look: the same door, so Moods never believes an old mood is on.
+    if (typeof o.wallState === 'function') {
+      return Promise.resolve().then(() => o.wallState(mood.state)).then((r) => r || sendRaw(mood), () => 'no-answer');
     }
     return sendRaw(mood);
   }
