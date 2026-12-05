@@ -68,6 +68,7 @@
  *   ./hub ambience set <file.json|->   new lights, scenes and moods (see ambience.example.json)
  *   ./hub ambience reset             back to the defaults (no lights)
  *   ./hub room                       the room readout (room.js): wanted, seen, holder, match per device
+ *   ./hub vibes [off|undo]           Vibes' Now (vibes.js); off: Everything off; undo: put it back (15 s)
  *   ./hub moods                      plant wall moods: what is on, in one line (./hub ambiance too)
  *   ./hub moods list | set <id> [--bri 60] [--night 3] [--no-pair] [--sound] [--dry-run] | off |
  *          sound on|off (the mood on now: its sound on the Pi's speaker) |
@@ -111,6 +112,7 @@ const path = require('path');
 const crypto = require('crypto');
 const awws = require('./awws');
 const room = require('./room');
+const vibesLib = require('./vibes');
 const budget = require('./budget');
 const budgetgoal = require('./budgetgoal');
 const shows = require('./shows');
@@ -1041,6 +1043,21 @@ async function echoCommand(args) {
   const r = await call('POST', '/api/echo', body);
   say(echoText(r));
   if (!r.ok) process.exitCode = 1;
+}
+
+// ./hub vibes: Vibes' Now (GET /api/vibes/now); off: Everything off; undo: put it back.
+async function vibesCmd(args) {
+  const what = args[0] || 'now';
+  if (args.length > 1 || ['now', 'status', 'off', 'undo'].indexOf(what) < 0) stop('Use: ./hub vibes, ./hub vibes off or ./hub vibes undo. Run ./hub help for examples.');
+  if (what === 'off' || what === 'undo') {
+    const r = await call('POST', '/api/vibes/' + what, {});
+    say(what === 'off' ? (r.result === 'ok' ? 'Everything is off. ./hub vibes undo puts it back within 15 seconds.' : 'Everything off: ' + r.result + '.')
+      : r.result === 'expired' ? 'Nothing to undo (it is kept 15 seconds).' : 'Put back: ' + r.result + '.');
+    if (r.vibes) vibesLib.lines(r.vibes).forEach(say);
+    return;
+  }
+  const r = await call('GET', '/api/vibes/now');
+  vibesLib.lines(r).forEach(say);
 }
 
 // ./hub room: the room readout (GET /api/room/now), one line per device.
@@ -2039,6 +2056,8 @@ const HELP = [
   '  ./hub ambience reset        back to the defaults (no lights)',
   '  ./hub room                 the room readout: per device (plant wall, lamp and bars, room bulbs,',
   '                              Pi speaker, Spotify) what the hub wants, what it saw, who holds it, match',
+  '  ./hub vibes                Vibes\' Now: the wall, floor lamp and bars, room lights, sound, Follow music',
+  '  ./hub vibes off            Everything off (wall, lamp, bars, room lights, mood sound, Follow music); ./hub vibes undo',
   '  ./hub moods                the plant wall\'s mood now, in one line (./hub ambiance works too)',
   '  ./hub moods list           the moods, with ids; ./hub moods set christmas --bri 60 (--no-pair, --night 3, --dry-run)',
   '  ./hub moods off            the wall back to how it was before the first mood',
@@ -2390,6 +2409,7 @@ async function main(argv) {
   if (cmd === 'echo') return echoCommand(rest);
   if (cmd === 'ambience') return ambienceCommand(rest);
   if (cmd === 'room') return roomCmd(rest);
+  if (cmd === 'vibes') return vibesCmd(rest);
   if (cmd === 'moods' || cmd === 'ambiance') return moodsCommand(rest);
   if (cmd === 'lights') return lightsCommand(rest);
   if (cmd === 'token') return token();

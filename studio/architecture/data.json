@@ -1277,8 +1277,9 @@
        "title": "Vibes (Ambience)",
        "kind": "component",
        "status": "unverified",
-       "summary": "The Vibes tile (Vibras; widget id ambience): room-light scenes, a row per room light (Grow Lights, Geeni Lamp, Desk Lamp), the floor lamp and bars presets, plant wall moods, Follow music.",
+       "summary": "The Vibes tile (Vibras; widget id ambience): a Now pane with Everything off on top, room-light scenes, a row per room light (Grow Lights, Geeni Lamp, Desk Lamp), the floor lamp and bars presets, plant wall moods, Follow music.",
        "details": [
+        "Now (top of the panel): a small picture of the room and four cells (Wall, Floor lamp and bars, Room lights, Sound) from the Pi's vibes resource. Everything off posts POST /vibes/off; the button then reads Everything is off, Undo for 10 s (POST /vibes/undo). Up from the scenes, Down from Full screen reach it.",
         "Big scene cards (first: Chill night), a bar per light with Left/Right in 10% steps, optional plant wall mood chips. The TV never talks to Home Assistant or WLED; it asks the Pi.",
         "Follow music (was Now Playing's Lights follow bulb): a switch, off by default, posting POST /lights/follow; switched on with the plant wall free, the wall effect choices show inline (Crescendo first), and Change wall effect asks again while on. Hidden on a Pi whose lightlooks resource has no follow. On Main and the Vibes test layout (beside Now Playing)."
        ],
@@ -1294,6 +1295,11 @@
         {
          "to": "pi.lights",
          "label": "Follow music: POST /lights/follow, lightlooks in",
+         "dir": "both"
+        },
+        {
+         "to": "pi.vibes",
+         "label": "Now in (vibes resource); Everything off and Undo",
          "dir": "both"
         }
        ],
@@ -3279,6 +3285,43 @@
      ],
      "notes": [
       "Untested on real hardware. Pi server 0.7.0 or later."
+     ],
+     "children": []
+    },
+    {
+     "id": "pi.vibes",
+     "title": "Now and Everything off",
+     "kind": "component",
+     "status": "unverified",
+     "summary": "pi/vibes.js: one readout of the whole room (wall, lamp and bars, room lights, sound) and Everything off with a 15 s Undo, each part through its one owner.",
+     "details": [
+      "Now is built from the moods, ambience, lightlooks and nowplaying resources (150 ms after any of them changes) and pushed as the live resource vibes; GET /api/vibes/now, ./hub vibes, mailbox vibes.status.",
+      "Everything off: music lights give way, Follow music off, Moods Wall off, lamp and bars off (sent twice), every lit room light off through Home Assistant. Undo within 15 s puts back what was on. From a screen (POST /vibes/off, /vibes/undo), the control API, /api/command type vibes (Home Assistant's scripts) or ./hub vibes off|undo."
+     ],
+     "files": [
+      "pi/vibes.js",
+      "pi/vibes-test.js",
+      "dev/vibes-ha.js"
+     ],
+     "talksTo": [
+      {
+       "to": "pi.moods",
+       "label": "Wall off and put back",
+       "dir": "out"
+      },
+      {
+       "to": "pi.ambience",
+       "label": "room lights off and back",
+       "dir": "out"
+      },
+      {
+       "to": "pi.server.screen",
+       "label": "pushes the vibes resource",
+       "dir": "out"
+      }
+     ],
+     "notes": [
+      "Not yet run against the real room. Home Assistant's sensor.vibes_now and two scripts are generated (dev/vibes-ha.js) but not installed."
      ],
      "children": []
     },

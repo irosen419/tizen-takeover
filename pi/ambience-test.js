@@ -430,6 +430,45 @@ async function main() {
     assert.strictEqual(unauth.status, 401);
   });
 
+  await check('Vibes: Now (GET /api/vibes/now, vibes.status, the live resource), Everything off from a screen, then Undo', async () => {
+    m.reset();
+    m.set('light.example_geeni_1', true, 40);
+    await hub.ambience.poll();
+    let n = await hub.call('GET', '/api/vibes/now');
+    assert.ok(n.ok && n.room.on >= 1 && n.any === true, JSON.stringify(n));
+    const out = await mail(hub, 'vibes.status', {});
+    assert.ok(/^Vibes now: something is on\.\nWall: /.test(out.message), out.message);
+    const lightsOn = (await hub.data()).data.lights.filter((l) => l.on).map((l) => l.id);
+    assert.ok(lightsOn.length >= 1);
+    const r = await request(P, 'POST', '/vibes/off', { body: {}, origin: ORIGIN });
+    assert.strictEqual(r.status, 200, r.text);
+    assert.ok(['ok', 'partial'].indexOf(r.json.result) >= 0, r.text);
+    assert.ok(r.json.vibes && r.json.vibes.undo && r.json.vibes.undo.until > Date.now(), 'Undo is offered');
+    await hub.ambience.poll();
+    assert.deepStrictEqual((await hub.data()).data.lights.filter((l) => l.on).map((l) => l.id), [], 'every room light off');
+    assert.strictEqual(m.wledState().on, false, 'the wall off');
+    // The live resource follows a moment later.
+    await new Promise((res) => setTimeout(res, 300));
+    const live = (await request(P, 'GET', '/live/state')).json.resources.vibes;
+    assert.ok(live && live.data && live.data.room.on === 0 && live.data.undo, JSON.stringify(live));
+    const u = await request(P, 'POST', '/vibes/undo', { body: {}, origin: ORIGIN });
+    assert.strictEqual(u.status, 200, u.text);
+    await hub.ambience.poll();
+    const back = (await hub.data()).data.lights.filter((l) => l.on).map((l) => l.id);
+    assert.deepStrictEqual(back.sort(), lightsOn.sort(), 'the same lights back on');
+    assert.strictEqual((await request(P, 'POST', '/vibes/undo', { body: {}, origin: ORIGIN })).json.result, 'expired');
+    // Home Assistant's command and the control API
+    const c = await hub.call('POST', '/api/command', { type: 'vibes', data: { off: true } });
+    assert.ok(c.ok && c.vibes, JSON.stringify(c));
+    assert.strictEqual((await hub.api('POST', '/api/command', { type: 'vibes', data: { off: false } })).status, 400);
+    assert.ok((await hub.call('POST', '/api/vibes/undo', {})).ok);
+    n = await hub.call('GET', '/api/vibes/now');
+    const text = JSON.stringify(n) + out.message + r.text;
+    secretish.concat(m.entities).forEach((x) => assert.strictEqual(text.indexOf(x), -1, 'holds ' + x));
+    assert.ok(hub.logs.some((l) => /^vibes: everything off \((ok|partial); /.test(l)), hub.logs.join('\n'));
+    assert.strictEqual((await request(P, 'GET', '/api/vibes/now')).status, 401);
+  });
+
   await check('polling: pushes only on a real change; 10 s with a screen, 60 s without; backs off on errors', async () => {
     m.reset();
     await hub.ambience.poll();

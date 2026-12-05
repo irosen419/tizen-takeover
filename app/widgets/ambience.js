@@ -19,7 +19,10 @@
  * column is the bulb and a count; a strip is one line; two rows add the
  * dots; wide and tall tiles add a row per light with its level.
  *
- * The panel: Scenes (cards on a rail; Left/Right, OK applies), Floor lamp
+ * The panel opens on Now (see "Now and Everything off" below): a small
+ * picture of the room, one cell each for the wall, the floor lamp and bars,
+ * the room lights and the sound, and Everything off (then Undo for 10 s).
+ * Then: Scenes (cards on a rail; Left/Right, OK applies), Floor lamp
  * and bars (paired presets for the Govee floor lamp and light bars, from the
  * Pi's resource "lightlooks", pi/lights/store.js; OK sets both lights and
  * stops music lights; a small picture shows the lamp and both bars), Room lights
@@ -583,6 +586,8 @@
     var root = el('div', 'am-page am-k-' + v.kind + (full ? ' is-full' : '') + (v.stale ? ' is-stale' : ''), body);
     page = { root: root, v: v, full: full, cards: [], rows: [], chips: [] };
     page.looks = [];
+    page.off = null;
+    if (v.kind === 'ready' || v.kind === 'notset') nowSection(root, v);
     if (v.kind !== 'ready') {
       var box = el('div', 'am-empty', root);
       glyph('bulb', 'am-empty-glyph', box);
@@ -800,7 +805,9 @@
     if (!page) return;
     var text = '';
     if (target && target.getAttribute) {
-      if (target.getAttribute('data-scene')) text = T('hintScene', 'OK sets the scene');
+      if (target.getAttribute('data-vibes') === 'off') text = T('hintAllOff', 'OK turns off the wall, floor lamp, bars, room lights, mood sound and Follow music');
+      else if (target.getAttribute('data-vibes') === 'undo') text = T('hintUndo', 'OK puts everything back as it was');
+      else if (target.getAttribute('data-scene')) text = T('hintScene', 'OK sets the scene');
       else if (target.getAttribute('data-light')) {
         var l = find(lightsOf(data), target.getAttribute('data-light'));
         text = l && !l.reachable ? T('hintGone', 'It isn’t answering, so nothing can be sent to it')
@@ -1105,6 +1112,180 @@
   function lookBack(lk) {
     for (var i = 0; i < lk.length; i++) if (hasClass(lk[i], 'is-active')) return lk[i];
     return lk[0] || null;
+  }
+
+  /* ---------- Now and Everything off ---------- */
+
+  // The Pi's resource "vibes" (pi/vibes.js): one cell per owner (the wall,
+  // the floor lamp and bars, the room lights, the Pi's speaker), with names
+  // in both languages. The panel opens on it: a small picture of the room,
+  // the four cells, and Everything off. OK on Everything off posts
+  // /vibes/off (the wall, lamp, bars, every room light, a mood's sound and
+  // Follow music; never Spotify); for UNDO_MS the button reads "Everything
+  // is off. Undo" and OK posts /vibes/undo. An older Pi sends no "vibes":
+  // the block stays away.
+  var vibes = null;          // the last "vibes" data, or null
+  var offAsk = null;         // { what: 'off'|'undo', at } while a press is on its way
+  var undoAt = 0;            // local time Undo was first offered (this screen's clock)
+  var undoMine = false;      // this screen pressed Everything off (Undo shows even if a light didn't answer)
+  var undoTimer = null;
+  var UNDO_MS = 10000;
+  var MOTION_EN = { still: 'Still', breathe: 'Breathes', twinkle: 'Twinkles', flicker: 'Flickers', drift: 'Drifts', chase: 'Chases',
+    flash: 'Flashes', cycle: 'Cycles colors', beat: 'On the beat', timelapse: 'Changes over minutes', moving: 'Moves' };
+  var BY_EN = { mood: 'Mood', fx: 'Wall effect', follow: 'Follow music', hub: 'Hub', vibes: 'Vibes', preset: 'Preset', music: 'Music lights' };
+
+  function takeVibes(d) {
+    vibes = d && typeof d === 'object' && d.wall && typeof d.wall === 'object' ? d : null;
+    // Offered by the Pi: shown when this screen pressed it, or when everything
+    // really is off (a screen opened later, or another screen's press); not
+    // once something is on again.
+    var offered = !!(vibes && vibes.undo) && (undoMine || !vibes.any);
+    if (offered && !undoAt) undoAt = now();
+    if (!offered && !(offAsk && offAsk.what === 'off')) { undoAt = 0; undoMine = false; }
+    armUndo();
+  }
+
+  // Undo shows for UNDO_MS after it was first offered here, while the Pi still keeps it.
+  function undoShown() { return !!undoAt && now() - undoAt < UNDO_MS && !!(vibes && vibes.undo) && (undoMine || !vibes.any); }
+  function armUndo() {
+    if (undoTimer) { clearTimeout(undoTimer); undoTimer = null; }
+    if (!undoShown()) return;
+    undoTimer = setTimeout(safe(function () { undoTimer = null; undoAt = 0; undoMine = false; refresh(false); }), Math.max(50, UNDO_MS - (now() - undoAt)));
+  }
+
+  function nameIn(x) { return x ? (spanish() && x.es ? str(x.es, 60) : str(x.name, 60)) : ''; }
+  function motionWord(m) { return T('mo.' + m, MOTION_EN[m] || MOTION_EN.moving); }
+  function byWord(b) { return BY_EN[b] ? T('by.' + b, BY_EN[b]) : ''; }
+  function hexOr(c) { return typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c) ? c : ''; }
+
+  // { lab, val, dot, note, kind } for each cell.
+  function nowCells(n) {
+    var w = n.wall || {}, l = n.lamps || {}, r = n.room || {}, so = n.sound || {};
+    var cells = [];
+    var wc = { lab: T('nowWall', 'Wall'), dot: '', note: '', kind: '' };
+    if (w.state === 'on') { wc.val = nameIn(w); wc.dot = hexOr(w.color) || '#ffd6aa'; wc.note = motionWord(w.motion) + (byWord(w.by) ? ' · ' + byWord(w.by) : ''); }
+    else if (w.state === 'gone') { wc.val = T('nowGone', 'Not answering'); wc.kind = 'bad'; }
+    else if (w.state === 'outside') { wc.val = T('nowOutside', 'Changed outside'); wc.note = T('nowLetGo', 'The hub let go'); wc.kind = 'warn'; }
+    else if (w.state === 'none') { wc.val = T('nowNotSet', 'Not set up'); wc.kind = 'quiet'; }
+    else { wc.val = T('nowOff', 'Off'); wc.kind = 'quiet'; }
+    cells.push(wc);
+    var lc = { lab: T('looks', 'Floor lamp and bars'), dot: '', note: '', kind: '' };
+    if (l.state === 'on') { lc.val = nameIn(l); lc.dot = hexOr(l.color) || '#ffd6aa'; lc.note = motionWord(l.motion) + (byWord(l.by) ? ' · ' + byWord(l.by) : ''); }
+    else if (l.state === 'follow' || l.state === 'music') { lc.val = l.state === 'follow' ? T('followOn', 'Following music') : T('nowMusic', 'Music lights'); lc.dot = '#f0b45a'; }
+    else if (l.state === 'waiting') { lc.val = T('followWait', 'Waiting for music'); lc.kind = 'quiet'; }
+    else if (l.state === 'outside') { lc.val = T('nowOutside', 'Changed outside'); lc.note = T('nowLetGo', 'The hub let go'); lc.kind = 'warn'; }
+    else if (l.state === 'off') { lc.val = T('nowOff', 'Off'); lc.kind = 'quiet'; }
+    else { lc.val = T('nowIdle', 'Not in use'); lc.kind = 'quiet'; }
+    cells.push(lc);
+    var on = r.on | 0, of = r.of | 0;
+    var rc = { lab: T('lights', 'Room lights'), val: !of ? T('noLightsShort', 'No lights yet') : T('someOn', '{n} of {m} on', { n: on, m: of }),
+      dot: on ? '#ffd9a0' : '', note: '', kind: on ? '' : 'quiet' };
+    if (r.away) { rc.note = T('haAway', 'Home Assistant isn’t answering'); rc.kind = 'warn'; }
+    else if (r.gone) rc.note = T('manyNotAnswering', '{n} lights aren’t answering', { n: r.gone });
+    cells.push(rc);
+    var sc = { lab: T('nowSound', 'Sound'), dot: '', note: '', kind: '' };
+    if (so.state === 'mood') { sc.val = nameIn(so); sc.note = T('nowOwnSound', 'The mood’s own sound'); }
+    else if (so.state === 'spotify') sc.val = T('nowSpotify', 'Spotify · Home Hub');
+    else { sc.val = T('nowQuiet', 'Quiet'); sc.kind = 'quiet'; }
+    cells.push(sc);
+    return cells;
+  }
+
+  // A small picture of the room: the wall's three panels (guitar, drums,
+  // mic) in the wall's colour, the floor lamp, both bars, and one dot per
+  // room light (lit or not). Plain boxes: no SVG, no grid.
+  function miniRoom(parent, n, lights) {
+    var box = el('div', 'am-mini', parent);
+    box.setAttribute('aria-hidden', 'true');
+    var w = n.wall || {};
+    var wallCol = w.state === 'on' ? (hexOr(w.color) || '#ffd6aa') : '';
+    var wall = el('div', 'am-mini-wall' + (w.state === 'gone' ? ' is-gone' : w.state === 'outside' ? ' is-out' : ''), box);
+    for (var i = 0; i < 3; i++) {
+      var p = el('i', 'am-mini-panel' + (wallCol ? ' is-lit' : ''), wall);
+      if (wallCol) { p.style.backgroundColor = rgba(wallCol, 0.85); p.style.boxShadow = '0 0 0.5rem ' + rgba(wallCol, 0.55); }
+    }
+    var l = n.lamps || {};
+    var lampCol = l.state === 'on' ? (hexOr(l.color) || '#ffd6aa') : (l.state === 'follow' || l.state === 'music') ? '#f0b45a' : '';
+    var floor = el('div', 'am-mini-floor', box);
+    var parts = ['bar', 'lamp', 'bulbs', 'bar'];
+    for (var k = 0; k < parts.length; k++) {
+      if (parts[k] === 'bulbs') {
+        var bs = el('span', 'am-mini-bulbs', floor);
+        for (var j = 0; j < lights.length && j < 4; j++) el('i', 'am-mini-bulb' + (lights[j].on ? ' is-on' : ''), bs);
+        continue;
+      }
+      var s = el('i', 'am-mini-' + parts[k] + (lampCol ? ' is-lit' : ''), floor);
+      if (lampCol) s.style.backgroundColor = rgba(lampCol, 0.9);
+    }
+    return box;
+  }
+
+  // The block. Returns true when it drew one.
+  function nowSection(root, v) {
+    if (!vibes) return false;
+    var sec = el('div', 'am-now', root);
+    sec.setAttribute('role', 'group');
+    sec.setAttribute('aria-label', T('now', 'Now'));
+    miniRoom(sec, vibes, v.lights || []);
+    var cellsBox = el('div', 'am-now-cells', sec);
+    var cells = nowCells(vibes);
+    for (var i = 0; i < cells.length; i++) {
+      var c = cells[i];
+      var cell = el('div', 'am-now-cell' + (c.kind ? ' is-' + c.kind : ''), cellsBox);
+      el('div', 'am-now-lab', cell, c.lab);
+      var val = el('div', 'am-now-val', cell);
+      if (c.dot) el('i', 'am-now-dot', val).style.backgroundColor = c.dot;
+      el('span', 'am-now-tx', val, c.val);
+      if (c.note) el('div', 'am-now-note', cell, c.note);
+    }
+    el('div', 'am-lclear', cellsBox);
+    var undo = undoShown();
+    var sending = !!offAsk && now() - offAsk.at < PENDING_MS;
+    var btn = el('div', 'f am-off' + (undo ? ' is-undo' : '') + (sending ? ' is-pending' : '') + (!vibes.any && !undo ? ' is-quiet' : ''), sec);
+    btn.setAttribute('role', 'button');
+    btn.setAttribute('data-key', 'vibes:off');
+    btn.setAttribute('data-vibes', undo ? 'undo' : 'off');
+    glyph('power', 'am-off-icon', btn);
+    var words = el('span', 'am-off-words', btn);
+    if (undo) {
+      el('span', 'am-off-tx', words, T('nowAllOffDone', 'Everything is off'));
+      el('span', 'am-off-undo', words, T('nowUndo', 'Undo'));
+    } else {
+      el('span', 'am-off-tx', words, sending ? T('sending', 'Sending…') : T('nowAllOff', 'Everything off'));
+    }
+    el('div', 'am-lclear', sec);
+    page.off = btn;
+    return true;
+  }
+
+  function pressVibes(what) {
+    if (offAsk && now() - offAsk.at < PENDING_MS) return;
+    var mine = { what: what, at: now() };
+    offAsk = mine;
+    redraw();
+    post('/vibes/' + what, {}, safe(function (err, r, code) {
+      if (offAsk !== mine) return;
+      offAsk = null;
+      if (err || !r) setNote(failText(err, code), 'bad');
+      else if (r.result === 'busy') setNote(T('nowBusy', 'Still working on it. Try again in a moment.'), 'warn');
+      else {
+        if (what === 'undo') { undoAt = 0; undoMine = false; }
+        if (what === 'off' && r.vibes && r.vibes.undo) { undoMine = true; undoAt = now(); }
+        if (r.vibes) takeVibes(r.vibes);
+        if (what === 'off') {
+          setNote(r.result === 'ok' ? T('nowOffOk', 'Everything is off. Undo for 10 seconds.') : T('nowOffPart', 'Some lights didn’t answer. The rest are off.'), r.result === 'ok' ? 'ok' : 'warn');
+        } else {
+          setNote(r.result === 'expired' ? T('nowUndoLate', 'Too late to undo. Nothing changed.') : r.result === 'ok' ? T('nowUndoOk', 'Put back as it was') : T('nowUndoPart', 'Put back, but some lights didn’t answer'), r.result === 'ok' ? 'ok' : 'warn');
+        }
+      }
+      // Focus comes back to the button only if it was there (or nowhere) when the answer came.
+      var was = page && page.off;
+      while (was && was.getAttribute && !hasClass(was, 'am-page')) was = was.parentNode;
+      var fx = was && was.querySelector ? was.querySelector('.is-focused') : null;
+      var here = !fx || fx.getAttribute('data-key') === 'vibes:off';
+      redraw();
+      if (here && page && page.off && C && C.focus) C.focus(page.off);
+    }));
   }
 
   /* ---------- Follow music (was Now Playing's "Lights follow") ---------- */
@@ -1413,7 +1594,8 @@
     try { lang = L && L.lang ? L.lang() : ''; } catch (e) { lang = ''; }
     return JSON.stringify([lang, v.kind, v.stale, v.big, v.meta, v.note, v.tone, v.active, v.lights, v.scenes, v.moods, data && data.wled,
       pendingScene && pendingScene.id, pendingMood && pendingMood.id, looks, pendingLook && pendingLook.id,
-      follow, followSending() ? followAsk.on : null, followMsg, pick && [pick.sending, pick.effects.length]]);
+      follow, followSending() ? followAsk.on : null, followMsg, pick && [pick.sending, pick.effects.length],
+      vibes, undoShown(), offAsk && offAsk.what]);
   }
 
   function redraw() {
@@ -1472,6 +1654,11 @@
           takeFollow(looks);
           refresh(false);
         }));
+        takeVibes(ctx.live.get('vibes'));
+        ctx.live.on('vibes', safe(function (d) {
+          takeVibes(d);
+          refresh(false);
+        }));
         ctx.live.onStatus(safe(function () { refresh(false); }));
       }
       try {
@@ -1520,7 +1707,9 @@
       var k = target.getAttribute('data-look');
       var fo = target.getAttribute('data-follow');
       var fx = target.getAttribute('data-fx');
-      if (fo === 'switch') pressFollow();
+      var vb = target.getAttribute('data-vibes');
+      if (vb === 'off' || vb === 'undo') pressVibes(vb);
+      else if (fo === 'switch') pressFollow();
       else if (fo === 'change') pressChange();
       else if (fo === 'skip') { if (pick && !pick.sending) closePick(); }   // a pick on its way finishes first
       else if (fx) pressPick(fx);
@@ -1543,18 +1732,24 @@
         for (var j = 0; j < cards.length; j++) if (hasClass(cards[j], 'is-active')) return cards[j];
         return cards[0] || null;
       };
+      var off = page.off;
+      if (from.getAttribute('data-vibes')) {
+        if (dir === 'left' || dir === 'right') return true;
+        if (dir === 'down') return cardBack() || lookBack(lk) || rows[0] || chips[0] || fs || true;
+        return undefined;   // Up: the hub's Full screen button
+      }
       if (from.getAttribute('data-scene')) {
         at = cards.indexOf(from);
         if (dir === 'left') return at > 0 ? cards[at - 1] : true;
         if (dir === 'right') return at < cards.length - 1 ? cards[at + 1] : true;
         if (dir === 'down') return lk[0] || rows[0] || chips[0] || fs || true;
-        return undefined;   // Up: the hub's Full screen button
+        return off || undefined;   // Up: Everything off, else the hub's Full screen button
       }
       if (from.getAttribute('data-look')) {
         at = lk.indexOf(from);
         if (dir === 'left') return at > 0 ? lk[at - 1] : true;
         if (dir === 'right') return at < lk.length - 1 ? lk[at + 1] : true;
-        if (dir === 'up') return cardBack() || undefined;
+        if (dir === 'up') return cardBack() || off || undefined;
         if (dir === 'down') return rows[0] || chips[0] || fs || true;
       }
       if (from.getAttribute('data-light')) {
@@ -1570,7 +1765,7 @@
           changeLight(from.getAttribute('data-light'), dir === 'left' ? -1 : 1);
           return true;
         }
-        if (dir === 'up') return at > 0 ? rows[at - 1] : (lookBack(lk) || cardBack() || undefined);
+        if (dir === 'up') return at > 0 ? rows[at - 1] : (lookBack(lk) || cardBack() || off || undefined);
         if (dir === 'down') return at < rows.length - 1 ? rows[at + 1] : (chips[0] || fs || true);
       }
       if (from.getAttribute('data-mood')) {
@@ -1581,8 +1776,8 @@
         if (dir === 'down') return fs || true;
       }
       if (page.fl && inFollow(from)) return followMove(dir, from, chips[0] || rows[rows.length - 1] || lookBack(lk) || cardBack());
-      // From the Full screen button: Down goes to the scenes.
-      if (dir === 'down') return cardBack() || lk[0] || rows[0] || chips[0] || fs || undefined;
+      // From the Full screen button: Down goes to Now's Everything off, else the scenes.
+      if (dir === 'down') return off || cardBack() || lk[0] || rows[0] || chips[0] || fs || undefined;
       return undefined;
     }),
 
@@ -1613,7 +1808,7 @@
   });
   // For tests: what the widget holds (never sent anywhere).
   window.HUB_AMBIENCE_DEBUG = function () {
-    return { pendingScene: pendingScene, pendingLight: Object.keys(pendingLight), note: note && note.text, follow: follow, pick: pick && pick.effects.length };
+    return { pendingScene: pendingScene, pendingLight: Object.keys(pendingLight), note: note && note.text, follow: follow, pick: pick && pick.effects.length, vibes: !!vibes, undo: undoShown() };
   };
   return w;
 })());

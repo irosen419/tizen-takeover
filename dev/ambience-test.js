@@ -521,11 +521,14 @@ async function main() {
       full: !!document.querySelector('#panel .am-page.is-full'),
       secs: document.querySelectorAll('#panel .am-sec').length,
       card: document.querySelector('#panel .am-card').getBoundingClientRect().width,
-      chips: document.querySelector('#panel .am-chips').getBoundingClientRect().bottom <= window.innerHeight
+      chips: document.querySelector('#panel .am-chips').getBoundingClientRect().bottom <= window.innerHeight,
+      over: document.querySelector('#panel .am-chips').getBoundingClientRect().bottom - window.innerHeight
     }));
     assert(r.full && r.secs === 5 && r.card > 180 && r.chips, 'the sections, the moods on one screen: ' + JSON.stringify(r));
     await key(page, 'ArrowDown');
-    assert(/^scene:/.test(await focused(page)), 'Down from the button: ' + await focused(page));
+    assert(await focused(page) === 'vibes:off', 'Down from the button: Everything off: ' + await focused(page));
+    await key(page, 'ArrowDown');
+    assert(/^scene:/.test(await focused(page)), 'Down from Everything off: ' + await focused(page));
     await key(page, 'Escape');
     await key(page, 'Escape');
   });
@@ -589,6 +592,87 @@ async function main() {
     assert(!p.ctx.errors.length, 'console: ' + p.ctx.errors.join(' | '));
     await p.ctx.close();
     await bare.server.close();
+  });
+
+  await check('Now: four cells and a picture on top; Everything off (Up from the scenes), then Undo for 10 s, then back', async () => {
+    await request(env.pi.port, 'POST', '/api/ambience/scene', { id: 'chill' });
+    await settle();
+    await openPanel(page);
+    await until(() => page.evaluate(() => !!document.querySelector('#panel .am-now .am-off')), 4000, 'no Now block');
+    const r = await page.evaluate(() => {
+      const now = document.querySelector('#panel .am-now');
+      const first = document.querySelector('#panel .am-page').firstElementChild;
+      return {
+        first: first === now,
+        labs: [].map.call(now.querySelectorAll('.am-now-lab'), (x) => x.textContent),
+        vals: [].map.call(now.querySelectorAll('.am-now-tx'), (x) => x.textContent),
+        panels: now.querySelectorAll('.am-mini-panel').length,
+        bulbs: now.querySelectorAll('.am-mini-bulb').length,
+        lit: now.querySelectorAll('.am-mini-bulb.is-on').length,
+        btn: now.querySelector('.am-off').textContent
+      };
+    });
+    assert(r.first, 'Now is the first thing in the panel');
+    assert(r.labs.join('|') === 'Wall|Floor lamp and bars|Room lights|Sound', 'labels ' + r.labs);
+    assert(/^\d of 3 on$/.test(r.vals[2]) && r.vals[3] === 'Quiet', 'values ' + r.vals);
+    assert(r.panels === 3 && r.bulbs === 3 && r.lit >= 1, 'the picture ' + JSON.stringify(r));
+    assert(r.btn === 'Everything off', 'button ' + r.btn);
+    // Up from the scene on: Everything off; its hint says what it ends.
+    await key(page, 'ArrowUp');
+    assert(await focused(page) === 'vibes:off', 'Up from the scenes: ' + await focused(page));
+    await until(async () => /^OK turns off the wall, floor lamp, bars, room lights, mood sound and Follow music$/.test((await sub(page)).text), 7000, 'the hint for Everything off');
+    const before = (await request(env.pi.port, 'GET', '/api/ambience')).body.ambience.lights.filter((l) => l.on).map((l) => l.id).sort();
+    assert(before.length >= 1, 'a light on before');
+    await key(page, 'Enter');
+    await until(() => page.evaluate(() => { const b = document.querySelector('#panel .am-off'); return b && /is-undo/.test(b.className) && /Everything is off/.test(b.textContent) && /Undo/.test(b.textContent); }), 8000, 'no Undo');
+    assert(await focused(page) === 'vibes:off', 'focus stays on the button: ' + await focused(page));
+    assert(/Everything is off\. Undo for 10 seconds\./.test((await sub(page)).text), 'head ' + (await sub(page)).text);
+    await settle();
+    let st = (await request(env.pi.port, 'GET', '/api/ambience')).body.ambience;
+    assert(!st.lights.some((l) => l.on), 'every room light off: ' + JSON.stringify(st.lights.map((l) => [l.id, l.on])));
+    await until(() => page.evaluate(() => /^0 of 3 on$/.test(document.querySelectorAll('#panel .am-now-tx')[2].textContent)), 4000, 'the cell did not follow');
+    await sleep(1600);   // the screens' rate limit
+    await key(page, 'Enter');
+    await until(() => page.evaluate(() => { const b = document.querySelector('#panel .am-off'); return b && !/is-undo/.test(b.className); }), 8000, 'Undo stayed');
+    await settle();
+    st = (await request(env.pi.port, 'GET', '/api/ambience')).body.ambience;
+    assert(st.lights.filter((l) => l.on).map((l) => l.id).sort().join() === before.join(), 'put back: ' + JSON.stringify(st.lights.map((l) => [l.id, l.on])));
+    await key(page, 'Escape');
+  });
+
+  await check('Now in Spanish +25%: words wrap whole (never split), nothing outside the pane', async () => {
+    const p = await open({ lang: 'es', grow: true });
+    await openPanel(p);
+    await until(() => p.evaluate(() => !!document.querySelector('#panel .am-now .am-off')), 4000, 'no Now block');
+    const bad = await p.evaluate(() => {
+      const out = [];
+      const pane = document.querySelector('#panel .am-now').getBoundingClientRect();
+      [].forEach.call(document.querySelectorAll('#panel .am-now .am-now-cell, #panel .am-now .am-off'), (el) => {
+        const r = el.getBoundingClientRect();
+        if (r.right > pane.right + 1 || r.bottom > pane.bottom + 1 || r.left < pane.left - 1) out.push('outside: ' + el.textContent.slice(0, 30));
+      });
+      // A word split across two lines shows as a line box narrower than one character run.
+      [].forEach.call(document.querySelectorAll('#panel .am-now-tx, #panel .am-now-lab, #panel .am-off-tx'), (el) => {
+        if (el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflow === 'hidden') out.push('clipped: ' + el.textContent);
+        const range = document.createRange();
+        const words = el.textContent.split(' ');
+        let at = 0;
+        words.forEach((w) => {
+          const node = el.firstChild;
+          if (!node || node.nodeType !== 3 || !w) { at += w.length + 1; return; }
+          range.setStart(node, at);
+          range.setEnd(node, at + w.length);
+          if (range.getClientRects().length > 1) out.push('split: ' + w);
+          at += w.length + 1;
+        });
+      });
+      return out;
+    });
+    assert(!bad.length, bad.join('; '));
+    const lab = await p.evaluate(() => [].map.call(document.querySelectorAll('#panel .am-now-lab'), (x) => x.textContent).join('|'));
+    assert(/Pared/.test(lab) && /Sonido/.test(lab), 'Spanish labels ' + lab);
+    assert(!p.ctx.errors.length, 'console: ' + p.ctx.errors.join(' | '));
+    await p.ctx.close();
   });
 
   await check('the TV never talks to Home Assistant or the plant wall, and there were no console errors', async () => {
@@ -827,8 +911,8 @@ async function main() {
     assert(am.length >= 5, 'only ' + am.length + ' lines');
     const bad = [];
     env.lines.forEach((l) => {
-      // "moods:" lines are the plant wall moods' own (pi/moods/controller.js, checked in pi/moods-test.js).
-      if (am.indexOf(l) >= 0 && !/^(ambience|music lights|moods): /.test(l)) bad.push('no prefix: ' + l);
+      // "moods:" lines are the plant wall moods' own (pi/moods/controller.js, checked in pi/moods-test.js); "vibes:" Everything off's (pi/vibes-test.js).
+      if (am.indexOf(l) >= 0 && !/^(ambience|music lights|moods|vibes): /.test(l)) bad.push('no prefix: ' + l);
       if (l.indexOf(env.mock.token) >= 0 || /light\.example|switch\.example/.test(l)) bad.push('a secret or an entity id: ' + l);
       if ((am.indexOf(l) >= 0 || /^control .*ambience/.test(l)) && /127\.0\.0\.1|localhost|:\d{4,5}\b/.test(l)) bad.push('an address: ' + l);
       if (/^(ambience|music lights|moods): /.test(l) && names.some((n) => l.indexOf(n) >= 0)) bad.push('a name: ' + l);

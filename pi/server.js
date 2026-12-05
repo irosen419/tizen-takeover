@@ -211,8 +211,10 @@ const tvremote = require('./tvremote');
 const tvlaunch = require('./tvlaunch');
 const ambience = require('./ambience');
 const room = require('./room');
+const vibesLib = require('./vibes');
 const musicLightsLib = require('./lights/store');
-const CRESCENDO = require('./lights/crescendo').CHOICE.id;   // Lights follow's own wall bar
+const crescendoLib = require('./lights/crescendo');
+const CRESCENDO = crescendoLib.CHOICE.id;   // Lights follow's own wall bar
 const lightsHaLib = require('./lights/ha');
 const looksLib = require('./lights/looks');
 const goveeLib = require('./lights/govee');
@@ -233,7 +235,7 @@ const prefs = require('./prefs');
 const screenreport = require('./screenreport');
 const moodsLib = require('./moods/controller');
 
-const SERVER_VERSION = '0.78.0';
+const SERVER_VERSION = '0.79.0';
 const PROTOCOL = 1;
 
 const DEFAULT_PORT = 8097;
@@ -656,6 +658,12 @@ function normalizeCommand(body) {
     }
     return { type: type, data: { on: data.on } };
   }
+  // Home Assistant's Vibes: { off: true } (Everything off) or { undo: true } (put it back).
+  if (type === 'vibes') {
+    const keys = Object.keys(data);
+    if (keys.length !== 1 || (data.off !== true && data.undo !== true)) throw bad('"vibes" needs { "off": true } or { "undo": true }');
+    return { type: type, data: data.off === true ? { off: true } : { undo: true } };
+  }
   // For the TV only (the Home Assistant dashboard): another screen ignores them.
   if (type === 'layout' || type === 'scene' || type === 'visualizer') {
     const screen = data.screen === undefined || data.screen === null ? 'tv' : data.screen;
@@ -750,7 +758,8 @@ function freshState() {
       prefs: { rev: 0, data: prefs.emptyData() },
       guestall: { rev: 0, data: prefs.guestEmpty() },
       lightlooks: { rev: 0, data: emptyLooksData() },
-      moods: { rev: 0, data: moodsLib.notsetData() }
+      moods: { rev: 0, data: moodsLib.notsetData() },
+      vibes: { rev: 0, data: vibesLib.emptyData() }
     }
   };
 }
@@ -823,6 +832,9 @@ function loadState(dir, log) {
     // The lamp and bars presets: rebuilt from lights/store.js as the server starts.
     const ll = st.resources.lightlooks;
     st.resources.lightlooks = { rev: isObj(ll) && Number.isInteger(ll.rev) && ll.rev >= 0 ? ll.rev : 0, data: emptyLooksData() };
+    // Vibes' Now and Everything off (vibes.js): rebuilt as the server starts.
+    const vr = st.resources.vibes;
+    st.resources.vibes = { rev: isObj(vr) && Number.isInteger(vr.rev) && vr.rev >= 0 ? vr.rev : 0, data: vibesLib.emptyData() };
     return st;
   } catch (e) {
     const aside = path.join(dir, 'state.bad-' + new Date().toISOString().replace(/[:.]/g, '-') + '.json');
@@ -919,6 +931,9 @@ function start(options) {
   let pingTimer = null;
   let forgetTimer = null;
   let closing = false;
+  // Vibes' Now (vibes.js, below): remade a moment after any of these resources changes.
+  const VIBES_FROM = { moods: 1, ambience: 1, lightlooks: 1, nowplaying: 1 };
+  let vibesTimer = null;
 
   if (!tokenOk) log('no token set (or shorter than ' + MIN_TOKEN + ' characters): the control API is off, screens still work');
 
@@ -1438,6 +1453,46 @@ function start(options) {
     }, Date.now());
   }
 
+  /* --- Vibes: Now and Everything off (vibes.js) --- */
+
+  // What every screen's Now line and Home Assistant's sensor.vibes_now read.
+  function vibesNow() {
+    const am = lights.status();
+    const w = isObj(am.wledState) ? am.wledState : null;
+    const rv = moods.roomView();
+    const chipId = rv.raw && w && typeof w.mood === 'string' ? w.mood : '';
+    const chip = chipId ? (am.moods || []).find((m) => m && m.id === chipId) : null;
+    return vibesLib.now({
+      wall: rv, moods: state.resources.moods.data, effects: moods.effects(), crescendo: crescendoLib.CHOICE,
+      wallSeen: w ? { reachable: w.reachable === true, on: w.on === true } : null, chip: chip ? { name: chip.name } : null,
+      lamps: musicLights.roomView(), looks: musicLights.screenData().looks,
+      room: am, sound: { mood: !!moods.nowFlat().sound }, spotify: soloist ? soloist.state() : null,
+      undoUntil: vibes ? vibes.undoUntil() : 0
+    });
+  }
+  // For a reply: never throws (a reply that throws would hang the request).
+  function vibesSafe() { try { return vibesNow(); } catch (e) { return null; } }
+  // The live resource "vibes" follows the ones it is made from (changeResource), a moment later.
+  function vibesSoon() {
+    if (vibesTimer || closing) return;
+    vibesTimer = setTimeout(() => { vibesTimer = null; vibesPush(); }, 150);
+    if (vibesTimer.unref) vibesTimer.unref();
+  }
+  function vibesPush() {
+    if (closing) return;
+    let d;
+    try { d = vibesNow(); } catch (e) { log('vibes: the Now line could not be made'); return; }
+    if (JSON.stringify(d) === JSON.stringify(state.resources.vibes.data)) return;
+    try { changeResource('vibes', d); } catch (e) { /* changeResource already logged it */ }
+  }
+  const vibes = vibesLib.createVibes({
+    log: log, moods: moods, musicLights: musicLights, lights: lights, lightsHa: lightsHa,
+    followSet: (b) => followSet(b, true),
+    wallChip: () => { const w = lights.status().wledState; return w && typeof w.mood === 'string' ? w.mood : ''; },
+    onChange: vibesSoon
+  });
+  try { state.resources.vibes = { rev: state.resources.vibes.rev, data: vibesNow() }; } catch (e) { /* the first change fills it */ }
+
   /* --- replies --- */
 
   function sendJson(res, status, body, extra) {
@@ -1769,6 +1824,7 @@ function start(options) {
     broadcast('change', { resource: name, rev: state.rev, data: state.resources[name].data });
     extra.forEach((k) => broadcast('change', { resource: k, rev: state.rev, data: state.resources[k].data }));
     wakePolls();
+    if (VIBES_FROM[name]) vibesSoon();
   }
 
   // POST /api/awws and POST /api/budget: name is the resource, kind its
@@ -2377,6 +2433,9 @@ function start(options) {
     '/api/moods': ['GET'],
     '/api/moods/now': ['GET'],
     '/api/room/now': ['GET'],
+    '/api/vibes/now': ['GET'],
+    '/api/vibes/off': ['POST'],
+    '/api/vibes/undo': ['POST'],
     '/api/moods/sound': ['GET', 'POST'],
     '/api/moods/sound/report': ['POST'],
     '/api/speaker': ['POST'],
@@ -2551,6 +2610,12 @@ function start(options) {
           return undefined;
         }
         if (route === '/api/room/now') return reply(200, roomNow());
+        if (route === '/api/vibes/now') return reply(200, Object.assign({ ok: true }, vibesSafe() || {}));
+        if (route === '/api/vibes/off' || route === '/api/vibes/undo') {
+          const off = route === '/api/vibes/off';
+          (off ? vibes.allOff('the control API') : vibes.undo('the control API')).then((r) => reply(200, Object.assign({ vibes: vibesSafe() }, r), (off ? 'off, ' : 'undo, ') + r.result));
+          return undefined;
+        }
         if (route.indexOf('/api/moods') === 0) {
           moodsCall(method, route.slice(4), body).then((a) => reply(a.status, a.body, a.note));
           return undefined;
@@ -2716,6 +2781,10 @@ function start(options) {
           const cmd = normalizeCommand(body);
           if (cmd.type === 'mood') {
             moods.command(cmd.data).then((a) => reply(a.status, a.body, 'mood, ' + a.note));
+            return undefined;
+          }
+          if (cmd.type === 'vibes') {
+            (cmd.data.off ? vibes.allOff('Home Assistant') : vibes.undo('Home Assistant')).then((r) => reply(200, Object.assign({ vibes: vibesSafe() }, r), 'vibes ' + (cmd.data.off ? 'off' : 'undo') + ', ' + r.result));
             return undefined;
           }
           if (cmd.type === 'follow') {
@@ -3092,7 +3161,7 @@ function start(options) {
       return res.end();
     }
     if (route === '/spotify/callback' && req.method === 'GET') return spotifyCallback(res, query);
-    const want = route === '/todo/ops' || route === '/translate' || route === '/linktests' || route === '/tvremote/run' || route === '/tv/launch' || route === '/echo/run' || route === '/awws/resync' || route === '/budget/goal' || route === '/budget/planned' || route === '/budget/split' || route === '/prefs' || route === '/shows/watched' || route === '/shows/unwatch' || route === '/shows/upto' || route === '/shows/caughtup' || route === '/guest/pin' || route === '/lights/look' || route === '/lights/follow' || route === '/screen/report' || route.indexOf('/ambience/') === 0 ? 'POST' : 'GET';
+    const want = route === '/todo/ops' || route === '/translate' || route === '/linktests' || route === '/tvremote/run' || route === '/tv/launch' || route === '/echo/run' || route === '/awws/resync' || route === '/budget/goal' || route === '/budget/planned' || route === '/budget/split' || route === '/prefs' || route === '/shows/watched' || route === '/shows/unwatch' || route === '/shows/upto' || route === '/shows/caughtup' || route === '/guest/pin' || route === '/lights/look' || route === '/lights/follow' || route === '/vibes/off' || route === '/vibes/undo' || route === '/screen/report' || route.indexOf('/ambience/') === 0 ? 'POST' : 'GET';
     if (req.method !== want) {
       return sendJson(res, 405, { ok: false, error: 'use ' + want + ' for ' + route }, Object.assign({ Allow: want }, cors));
     }
@@ -3339,6 +3408,18 @@ function start(options) {
       });
       return undefined;
     }
+    if (route === '/vibes/off' || route === '/vibes/undo') {
+      // Everything off and its Undo from the TV, a tablet or the phone (no body). Rate-limited like Ambience.
+      if (!lights.screenAllowed()) {
+        req.resume();
+        return sendJson(res, 429, { ok: false, error: 'slow down' }, cors);
+      }
+      readBody(req, res, () => {
+        const off = route === '/vibes/off';
+        (off ? vibes.allOff('a screen') : vibes.undo('a screen')).then((r) => sendJson(res, 200, Object.assign({ vibes: vibesSafe() }, r), cors));
+      });
+      return undefined;
+    }
     if (route.indexOf('/ambience/') === 0) {
       // The TV holds no secret: it may only name ids from the saved
       // settings, and not too fast. Nothing about it is logged here (the
@@ -3390,7 +3471,7 @@ function start(options) {
   const SCREEN_ROUTES = {
     '/live/state': 1, '/live/events': 1, '/live/poll': 1, '/todo/ops': 1, '/translate': 1, '/linktests': 1, '/tvremote/run': 1, '/tv/launch': 1, '/awws/resync': 1, '/budget/goal': 1, '/budget/planned': 1, '/budget/split': 1, '/prefs': 1, '/shows/watched': 1, '/shows/unwatch': 1, '/shows/upto': 1, '/shows/caughtup': 1, '/shows/episodes': 1, '/spotify/callback': 1,
     '/ambience/scene': 1, '/ambience/light': 1, '/ambience/mood': 1,
-    '/echo/run': 1, '/guest/pin': 1, '/lights/look': 1, '/lights/follow': 1, '/screen/report': 1
+    '/echo/run': 1, '/guest/pin': 1, '/lights/look': 1, '/lights/follow': 1, '/vibes/off': 1, '/vibes/undo': 1, '/screen/report': 1
   };
 
   // POST /moods/set is a touch route only, so the TV, the tablet and the phone
@@ -3561,6 +3642,8 @@ function start(options) {
     sounds.close();
     lights.close();
     moods.close(); // stops the Pi-drawn renderer, if one runs
+    if (vibes) vibes.close();
+    if (vibesTimer) { clearTimeout(vibesTimer); vibesTimer = null; }
     catalog.close();
     if (pantry) pantry.close();
     if (spanishDb) spanishDb.close();
