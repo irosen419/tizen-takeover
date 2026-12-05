@@ -16,7 +16,12 @@
  *   Off     fades out, puts the lights back
  *   a light set another way (Govee app, voice, a scene, the hub's own
  *   Ambience)   gives way at once: Off, that light is left as it was set,
- *   the others are put back
+ *   the others are put back. A light switched off (Alexa, the Govee app)
+ *   is kept off: while On the engine asks Home Assistant to poll the lights
+ *   (at most every 10 s) and Govee's cloud for power (as for a moving preset,
+ *   below), and on giving way sends that light "off" twice at once and once
+ *   more half a second later, so a frame already on its way cannot light it
+ *   again; it is not put back (the hub is told: gave-way with off)
  *   a paired preset (looks.js)   painted once (or drifting slowly) while
  *   music lights are off; music lights On pause it, and when they stop the
  *   preset is painted again instead of putting back what was saved. A light
@@ -28,6 +33,11 @@
  *   (GOVEE_API_KEY) whether each light is on, one light every
  *   CLOUD_POWER_EVERY_MS (an off must read twice in a row); so it can take
  *   up to about a minute.
+ *   after a restart (a deploy, a reboot) a moving preset reads the lights
+ *   first (Home Assistant, else Govee's cloud): one seen off means the preset
+ *   was switched off while the engine was away, so it is not carried on and
+ *   the hub is told (look-changed with off); nothing is sent. Lights that
+ *   cannot be read count as on (the preset carries on, as before).
  *
  * Listening: pw-record on the default output's monitor (16 kHz mono, 20 ms
  * buffers so beats arrive on time rather than in 100 ms bursts). Only
@@ -84,6 +94,7 @@ const AFTER_OFF_MS = 60000;             // after a switch-off stopped a preset: 
 const CLOUD_IDLE_EVERY_MS = 5 * 60000;  // the cloud answered nothing CLOUD_NULLS times in a row: ask this seldom
 const CLOUD_NULLS = 4;
 const HA_REFRESH_EVERY_MS = 10000;      // Home Assistant runs a requested poll at most every 10 s anyway
+const OFF_AGAIN_MS = 500;               // music lights gave way to a switch-off: "off" once more after this (a frame in flight)
 const CAPTURE_CMD = ['pw-record', '-P', '{ stream.capture.sink=true }', '--rate', String(look.RATE), '--channels', '1', '--format', 's16', '--latency', '20ms', '-'];
 
 function parseEnv(text) {
@@ -195,6 +206,9 @@ function createEngine(o) {
   let cloudOffOnce = '';                 // a light the cloud read off once (read again next, to be sure)
   let haRefreshAt = -Infinity;
   let firstReply = true;                 // the hub's first answer since the engine started
+  let resuming = Promise.resolve();      // a restart's read of the lights before a moving preset carries on
+  let musicCloudOn = {};                 // music lights: lights the cloud has shown on since they started
+  let offAgain = null;                   // music lights gave way to a switch-off: { at, keys } to send "off" once more
   let restoringNow = false;              // a put-back (or a preset after music) is on its way
   const cloud = o.cloud || { configured: false, fire: async () => false, snapshotNames: async () => ({}) };
   let snapshotNames = {};                // per light: the Govee app snapshots it has (names)
@@ -315,7 +329,7 @@ function createEngine(o) {
         // preset just carries on moving.
         firstReply = false;
         paintedAt = s.lookAt;
-        if (lookDef.motion !== 'still') { paintLook(true); log('music lights: preset carried on after a restart'); }
+        if (lookDef.motion !== 'still') resumeAfterRestart(lookDef, s.lookAt);
         return;
       }
       firstReply = false;
@@ -359,6 +373,9 @@ function createEngine(o) {
     armBright = {};
     colorHold = {};
     sentColors = {};
+    musicCloudOn = {};
+    cloudOffOnce = '';
+    offAgain = null;
     keys.forEach((k) => remember(k, [[47, 181, 163]]));
     lastSent = {};
     restoreKeys = keys.slice();
@@ -444,6 +461,10 @@ function createEngine(o) {
 
   // No sound arriving (capture down or starting): keep time moving.
   function idle() {
+    if (offAgain && now() >= offAgain.at) {
+      offAgain.keys.forEach((k) => o.send(k, govee.turn(false)));
+      offAgain = null;
+    }
     if (!session.isOn()) { lookTick(); return; }
     if (now() - lastBlockAt < 300) return;
     const silent = new Int16Array(look.BLOCK);
@@ -528,6 +549,7 @@ function createEngine(o) {
     keys.forEach((k) => { want[k] = first[k].brightness; });
     looking = { def: lookDef, at: settings.lookAt, start: now(), step: resume ? LOOK_SEND_MS.length : 0, last: {}, base: {}, bright: {}, cloudOn: {}, want: want, watchFrom: now() + WATCH_SETTLE_MS };
     afterOff = null;
+    offAgain = null;
     cloudOffOnce = '';
     if (resume) return;
     const mine = looking;
@@ -548,6 +570,41 @@ function createEngine(o) {
       o.send(k, govee.colorwc(first[k].colors[0]));   // leaves any scene or music mode
       o.send(k, govee.brightness(first[k].brightness));
     });
+  }
+
+  // Just restarted with a moving preset on: read the lights before it moves
+  // again (its frames would light a light switched off while the engine was
+  // away). Unknown counts as on.
+  function resumeAfterRestart(def, at) {
+    resuming = readPowers(keys).then((offs) => {
+      if (!lookDef || lookDef.id !== def.id || settings.lookAt !== at || session.isOn() || looking) return;
+      if (offs.length) {
+        log('music lights: preset not carried on after a restart (' + names(offs) + ' off); left off');
+        raise({ type: 'look-changed', lookAt: at, lights: offs.slice(), off: offs.slice() });
+        return;
+      }
+      paintLook(true);
+      log('music lights: preset carried on after a restart');
+    }).catch(() => {});
+    return resuming;
+  }
+
+  // The lights read definitely off now: Home Assistant (after asking it to
+  // poll), else Govee's cloud for a light Home Assistant has no answer for.
+  async function readPowers(list) {
+    const offs = [];
+    if (ha.configured) { try { await haRefresh(list); } catch (e) { /* read what it has */ } }
+    for (let i = 0; i < list.length; i++) {
+      const k = list[i];
+      let st = null;
+      if (ha.configured && ha.has(k)) { try { st = await ha.snapshot(k); } catch (e) { st = null; } }
+      if (st && st.available) { if (!st.on) offs.push(k); continue; }
+      if (!cloudCan()) continue;
+      let on = null;
+      try { cloudAt = now(); on = await cloud.power(k); } catch (e) { on = null; }
+      if (on === false) offs.push(k);
+    }
+    return offs;
   }
 
   function stopLook() {
@@ -710,12 +767,17 @@ function createEngine(o) {
   // late poll of the old state is never taken for a change.
   async function watch() {
     if (!session.isOn() && (looking || afterOff)) return watchLook();
-    if (watching || ha.watch === 'off' || !session.isOn() || session.state() === 'stopping' || now() < watchFrom) return [];
+    const haOn = ha.watch !== 'off';
+    if (watching || (!haOn && !cloudCan()) || !session.isOn() || session.state() === 'stopping' || now() < watchFrom) return [];
     watching = true;
     const myGen = gen;
     const changed = [];
+    const offs = [];                                     // of changed: the lights switched off
     try {
-      for (let i = 0; i < keys.length; i++) {
+      // The next frame lights a switched-off light again, so Home Assistant's
+      // 30 s poll may never see the off: ask for one now (at most every 10 s).
+      if (haOn) await haRefresh(keys);
+      for (let i = 0; haOn && i < keys.length; i++) {
         const k = keys[i];
         if (!ha.has(k)) continue;
         const st = await ha.snapshot(k);
@@ -724,6 +786,7 @@ function createEngine(o) {
           if (looksStarted(st)) { baseline[k] = ha.fingerprint(st); armBright[k] = st.brightness; armColor[k] = st.rgb ? [st.rgb] : []; }
           continue;
         }
+        if (!st.on) { changed.push(k); offs.push(k); why[k] = 'power or effect'; continue; }
         if (baseline[k] !== ha.fingerprint(st)) { changed.push(k); why[k] = 'power or effect'; continue; }
         if (haLib.brightnessMoved(armBright[k], st.brightness)) { changed.push(k); why[k] = 'brightness'; continue; }
         // A color alone counts only when it is none the engine sent, not the
@@ -738,10 +801,19 @@ function createEngine(o) {
         else colorHold[k] = { sig: sig, n: 1 };
         if (colorHold[k].n >= COLOR_REPEATS) { changed.push(k); why[k] = 'color'; }
       }
+      // Govee's cloud: on to off read twice in a row (the engine never
+      // switches a light off while On, so that off came from outside).
+      if (gen === myGen && session.isOn()) {
+        const k = await cloudOff(musicCloudOn, keys);
+        if (k && offs.indexOf(k) < 0) {
+          offs.push(k);
+          if (changed.indexOf(k) < 0) { changed.push(k); why[k] = 'power'; }
+        }
+      }
     } finally {
       watching = false;
     }
-    if (changed.length && gen === myGen && session.isOn() && session.state() !== 'stopping') giveWay(changed);
+    if (changed.length && gen === myGen && session.isOn() && session.state() !== 'stopping') giveWay(changed, offs);
     return changed;
   }
 
@@ -749,11 +821,22 @@ function createEngine(o) {
     return st.on && (st.brightness === null || Math.abs(st.brightness - Math.round(START_BRIGHTNESS * 2.55)) <= 8);
   }
 
-  function giveWay(changed) {
+  // offs: of changed, the lights switched off. They are kept off: "off" now
+  // (twice, UDP can drop one) and once more in idle() a moment later, after
+  // any frame already on its way; never put back.
+  function giveWay(changed, offs) {
     session.drop();
     gen++;
+    const off = (offs || []).filter((k) => changed.indexOf(k) >= 0);
     log('music lights: gave way (' + changed.map((k) => govee.LIGHTS[k].name.toLowerCase() + ': ' + (why[k] || 'changed')).join(', ') + ')');
-    raise({ type: 'gave-way', lights: changed });
+    if (off.length) {
+      off.forEach((k) => { o.send(k, govee.turn(false)); o.send(k, govee.turn(false)); });
+      offAgain = { at: now() + OFF_AGAIN_MS, keys: off.slice() };
+      log('music lights: ' + names(off) + ' left off');
+    }
+    const e = { type: 'gave-way', lights: changed };
+    if (off.length) e.off = off.slice();
+    raise(e);
     return finish(keys.filter((k) => changed.indexOf(k) < 0), false);
   }
 
@@ -785,7 +868,7 @@ function createEngine(o) {
     shutdown: shutdown,
     session: session,
     settings: () => settings,
-    settled: () => Promise.all([snapping, restoring]),
+    settled: () => Promise.all([snapping, restoring, resuming]),
     captureFailed: () => { capturing = false; captureState = 'down'; },
     wantsCapture: () => listening() && !capturing,
     restartCapture: () => { if (listening()) startCapture(); },
@@ -984,6 +1067,7 @@ module.exports = {
   CLOUD_POWER_EVERY_MS: CLOUD_POWER_EVERY_MS,
   AFTER_OFF_MS: AFTER_OFF_MS,
   HA_REFRESH_EVERY_MS: HA_REFRESH_EVERY_MS,
+  OFF_AGAIN_MS: OFF_AGAIN_MS,
   CLOUD_IDLE_EVERY_MS: CLOUD_IDLE_EVERY_MS,
   parseEnv: parseEnv,
   delayFromEnv: delayFromEnv,
