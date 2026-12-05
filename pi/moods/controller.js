@@ -317,7 +317,7 @@ function rawBody(input) {
   if (input.on !== undefined) { if (typeof input.on !== 'boolean') p('on must be true or false'); else body.on = input.on; }
   ['bri', 'transition'].forEach((k) => { if (input[k] !== undefined) { if (!isByte(input[k])) p(k + ' must be 0 to 255'); else body[k] = input[k]; } });
   if (input.ps !== undefined) {
-    if (!Number.isInteger(input.ps) || !(input.ps === -1 || (input.ps >= 1 && input.ps <= 250))) p('ps must be 1 to 250 (or -1)');
+    if (!Number.isInteger(input.ps) || !(input.ps >= -1 && input.ps <= 250)) p('ps must be -1 to 250');
     else body.ps = input.ps;
   }
   if (input.seg !== undefined) {
@@ -332,8 +332,7 @@ function rawBody(input) {
         const o = {};
         const id = g.id === undefined ? i : g.id;
         if (!Number.isInteger(id) || id < 0 || id > 31) p(at + 'id must be 0 to 31');
-        else if (ids[id]) p(at + 'id repeats');
-        else { ids[id] = true; o.id = id; }
+        else { ids[id] = true; o.id = id; } // a repeated id goes through, as Vibes' own check allows
         if (g.on !== undefined) { if (typeof g.on !== 'boolean') p(at + 'on must be true or false'); else o.on = g.on; }
         ['bri', 'fx', 'sx', 'ix', 'pal'].forEach((k) => { if (g[k] !== undefined) { if (!isByte(g[k])) p(at + k + ' must be 0 to 255'); else o[k] = g[k]; } });
         if (g.col !== undefined) {
@@ -775,6 +774,8 @@ function createController(opts) {
 
   async function stopActive() {
     stopDirector();
+    // Crescendo is drawn by the music-lights engine; the board stays in realtime a moment after its last packet.
+    if (st.fx && st.fx.id === CR.CHOICE.id) drawnUntil = now() + DRAW_GRACE_MS;
     // A sunrise on its way up has no frames left to come: whatever follows (a
     // new mood, Off, or the wall not answering them) it no longer climbs.
     if (sunRunning()) st.current.lightStop = 'sunrise';
@@ -2604,9 +2605,12 @@ function createController(opts) {
 // (only when the wall is not set up in Moods, or a dry run); 'refused' when the
 // checks or the wall refused it; else 'ok' or 'no-answer' (also while the hub
 // shuts down: never sent raw then).
-function doorAnswer(p) {
+function doorAnswer(p, opt) {
+  const isOff = !!(opt && opt.off);
   return Promise.resolve(p).then((r) => (r && r.dry ? null : 'ok'), (e) => {
     if (e && e.notSetUp) return null;
+    // Wall off: unless the wall itself refused or did not answer (502), it is sent raw, the safe direction.
+    if (isOff && !(e && e.status === 502)) return null;
     if (e && e.checks) return 'refused';
     if (e && e.status === 502 && /refused/.test(e.message || '')) return 'refused';
     return 'no-answer';

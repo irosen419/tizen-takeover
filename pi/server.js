@@ -1098,7 +1098,7 @@ function start(options) {
     // (no wall set up there, or a dry run); never raw while the hub shuts down.
     wallOff: () => {
       if (!moods) return null;
-      return moodsLib.doorAnswer(moods.base('off', {}));
+      return moodsLib.doorAnswer(moods.base('off', {}), { off: true });
     },
     // Every other Vibes wall look (a chip, a scene's wall part, ./hub ambience
     // mood): the one door too (sync PR B). A body that fails the checks is

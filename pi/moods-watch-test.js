@@ -381,7 +381,7 @@ async function main() {
     assert.strictEqual(off.nothing, true, 'Mood off puts back no old snapshot');
     assert.strictEqual(h.board.statePosts(), n);
     // Only what pi/ambience.js would refuse too (item 1 below has what passes).
-    for (const b of [{ on: true, tt: 5 }, { bri: 300 }, { seg: [{ id: 40, fx: 1 }] }, { seg: [{ start: 0, stop: 900 }] }, { ps: 251 }, { ps: 0 }, {}]) {
+    for (const b of [{ on: true, tt: 5 }, { bri: 300 }, { seg: [{ id: 40, fx: 1 }] }, { seg: [{ start: 0, stop: 900 }] }, { ps: 251 }, {}]) {
       await assert.rejects(h.c.raw(b, {}), (e) => !!e.checks, JSON.stringify(b));
     }
     assert.strictEqual(h.board.statePosts(), n, 'nothing sent');
@@ -508,8 +508,8 @@ async function main() {
       assert.ok(h.c.debug().state.raw);
     }
     // The checks still hold: a refused body is 'refused' at the door, never sent.
+    assert.strictEqual(await ctl.doorAnswer(h.c.raw({ seg: [{ fx: 1 }, { id: 0, fx: 2 }], ps: 0 }, {})), 'ok', 'a repeated id and ps 0 pass, as Vibes allows');
     const n = h.board.statePosts();
-    assert.strictEqual(await ctl.doorAnswer(h.c.raw({ seg: [{ fx: 1 }, { id: 0, fx: 2 }] }, {})), 'refused', 'a position id that repeats');
     assert.strictEqual(await ctl.doorAnswer(h.c.raw({ seg: [{ col: [[1, 2]] }] }, {})), 'refused');
     assert.strictEqual(await ctl.doorAnswer(h.c.raw({ seg: new Array(17).fill(0).map(() => ({ fx: 0 })) }, {})), 'refused');
     assert.strictEqual(h.board.statePosts(), n);
@@ -662,6 +662,9 @@ async function main() {
     assert.strictEqual(await ctl.doorAnswer(d.c.raw({ on: 'yes' }, {})), 'refused');
     d.board.down = true;
     assert.strictEqual(await ctl.doorAnswer(d.c.raw({ on: true }, {})), 'no-answer');
+    // Wall off falls back to the raw send unless the wall itself refused or did not answer.
+    assert.strictEqual(await ctl.doorAnswer(Promise.reject(Object.assign(new Error('closing'), { status: 503 })), { off: true }), null, 'off while closing is sent raw');
+    assert.strictEqual(await ctl.doorAnswer(Promise.reject(Object.assign(new Error('the wall refused'), { status: 502 })), { off: true }), 'refused');
     await d.c.close();
     // Through ambience: closing answers no-answer, so the chip is not sent raw.
     const e = make();
