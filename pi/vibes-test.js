@@ -170,7 +170,7 @@ check('Everything off with music lights and Follow music on: give way first, the
   const v = vibes.createVibes(f.d);
   await v.allOff();
   const acts = f.calls.filter((c) => /^(giveWay|follow|wall)/.test(c));
-  assert.deepStrictEqual(acts, ['giveWay hub', 'follow {"on":false}', 'wall off']);
+  assert.deepStrictEqual(acts, ['giveWay alloff', 'follow {"on":false}', 'wall off']);
 });
 
 check('Undo puts back the lights at their level, the mood with its sound', async () => {
@@ -191,7 +191,7 @@ check('Undo: a preset, music lights, Follow music with its effect, a wall effect
   const cases = [
     [{ lights: { on: false, look: 'warm-drift', follow: false }, wall: { configured: true, id: 'off', wall: '', fx: '' } }, ['change {"look":"warm-drift"}']],
     [{ lights: { on: true, look: '', follow: false }, wall: { configured: true, id: 'off', wall: '', fx: '' } }, ['change {"on":true}']],
-    [{ lights: { on: true, look: '', follow: true }, wall: { configured: true, id: 'off', fx: 'gravimeter', by: 'follow' } }, ['follow {"on":true,"fx":"gravimeter"}']],
+    [{ lights: { on: true, look: '', follow: true }, wall: { configured: true, id: 'off', fx: 'gravimeter', by: 'follow' } }, ['follow {"on":true}', 'follow {"on":true,"fx":"gravimeter"}']],
     [{ wall: { configured: true, id: 'off', fx: 'gravimeter', by: '', bri: 40 } }, ['fx gravimeter {"bri":40}']],
     [{ wall: { configured: true, id: 'off', wall: 'sections', fx: '' } }, ['wall sections']],
     [{ wall: { configured: true, id: 'off', wall: '', fx: '', raw: true }, chip: 'dim' }, ['chip dim']]
@@ -204,6 +204,55 @@ check('Undo: a preset, music lights, Follow music with its effect, a wall effect
     await v.undo();
     assert.deepStrictEqual(f.calls.filter((c) => /^(change |follow|fx|wall|chip|mood)/.test(c)), want, JSON.stringify(o));
   }
+});
+
+check('Undo of Follow music: on first, then its effect; a wall that did not take it is partial', async () => {
+  const f = fakes({ room: [], sound: false, lights: { on: true, look: '', follow: true }, wall: { configured: true, id: 'off', fx: 'gravimeter', by: 'follow' } });
+  f.d.followSet = async (b) => { f.calls.push('follow ' + JSON.stringify(b)); return { status: 200, body: { ok: true, wall: { result: b.fx ? 'off' : 'ok' } } }; };
+  const v = vibes.createVibes(f.d);
+  await v.allOff();
+  const r = await v.undo();
+  assert.strictEqual(r.parts.lamps, 'partial');
+});
+
+check('A second Everything off while Undo is open keeps what the first turned off', async () => {
+  const f = fakes({ sound: false });
+  const v = vibes.createVibes(f.d);
+  await v.allOff();
+  // everything is off now; the second press finds nothing on
+  f.st.room = f.st.room.map((l) => Object.assign({}, l, { on: false }));
+  f.tick(3000);
+  await v.allOff();
+  f.calls.length = 0;
+  await v.undo();
+  const back = f.calls.filter((c) => /^(light|mood)/.test(c));
+  assert.deepStrictEqual(back, ['light desk {"on":true,"pct":40}', 'light grow {"on":true}', 'mood aurora {"bri":60,"sound":false}']);
+});
+
+check('The floor lamp and bars lit outside the hub are read first and put back on Undo', async () => {
+  const f = fakes({ room: [], sound: false, wall: { configured: true, id: 'off', wall: '', fx: '' } });
+  const lit = { on: true, brightness: 120, rgb: [255, 0, 0] };
+  f.d.lightsHa.snapshot = async (k) => (k === 'lamp' ? lit : { on: false });
+  const v = vibes.createVibes(f.d);
+  await v.allOff();
+  f.calls.length = 0;
+  await v.undo();
+  assert.deepStrictEqual(f.calls.filter((c) => /^ha /.test(c)), ['ha lamp ' + JSON.stringify(lit)]);
+});
+
+check('A wall effect comes back with its color set', async () => {
+  const f = fakes({ room: [], sound: false, wall: { configured: true, id: 'off', fx: 'ripple', by: '', bri: 50 } });
+  f.d.moods.status = () => ({ fx: { on: 'ripple', colors: 'ocean' } });
+  const v = vibes.createVibes(f.d);
+  await v.allOff();
+  f.calls.length = 0;
+  await v.undo();
+  assert.deepStrictEqual(f.calls.filter((c) => /^fx/.test(c)), ['fx ripple {"colors":"ocean","bri":50}']);
+});
+
+check('Now after Everything off: the floor lamp and bars read Off, not Not in use', () => {
+  const n = vibes.now({ wall: { configured: true, id: 'off' }, lamps: { on: false, look: '', offReason: 'gave-way', gaveWay: ['alloff'], follow: false, engine: {} }, room: { lights: [] } });
+  assert.strictEqual(n.lamps.state, 'off');
 });
 
 check('Undo after its time: nothing put back', async () => {

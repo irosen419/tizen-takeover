@@ -1262,13 +1262,14 @@
     if (offAsk && now() - offAsk.at < PENDING_MS) return;
     var mine = { what: what, at: now() };
     offAsk = mine;
-    if (what === 'undo') { undoAt = 0; undoMine = false; }
     redraw();
     post('/vibes/' + what, {}, safe(function (err, r, code) {
       if (offAsk !== mine) return;
       offAsk = null;
       if (err || !r) setNote(failText(err, code), 'bad');
+      else if (r.result === 'busy') setNote(T('nowBusy', 'Still working on it. Try again in a moment.'), 'warn');
       else {
+        if (what === 'undo') { undoAt = 0; undoMine = false; }
         if (what === 'off' && r.vibes && r.vibes.undo) { undoMine = true; undoAt = now(); }
         if (r.vibes) takeVibes(r.vibes);
         if (what === 'off') {
@@ -1277,8 +1278,13 @@
           setNote(r.result === 'expired' ? T('nowUndoLate', 'Too late to undo. Nothing changed.') : r.result === 'ok' ? T('nowUndoOk', 'Put back as it was') : T('nowUndoPart', 'Put back, but some lights didn’t answer'), r.result === 'ok' ? 'ok' : 'warn');
         }
       }
+      // Focus comes back to the button only if it was there (or nowhere) when the answer came.
+      var was = page && page.off;
+      while (was && was.getAttribute && !hasClass(was, 'am-page')) was = was.parentNode;
+      var fx = was && was.querySelector ? was.querySelector('.is-focused') : null;
+      var here = !fx || fx.getAttribute('data-key') === 'vibes:off';
       redraw();
-      if (page && page.off && C && C.focus) C.focus(page.off);
+      if (here && page && page.off && C && C.focus) C.focus(page.off);
     }));
   }
 

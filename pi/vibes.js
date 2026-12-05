@@ -101,6 +101,7 @@ function lampsOf(src, wall) {
     return Object.assign({ state: 'on', kind: 'preset', id: l.look, by: l.lookBy === 'mood' ? 'mood' : 'preset', motion: k ? word(k.motion, 12) || 'still' : 'still', color: rgbHex(lamp[0]) }, named(k || { name: l.lookName || l.look }));
   }
   if (l.offReason === 'gave-way' && list(l.gaveWay).some((x) => x === 'lamp' || x === 'bars')) return { state: 'outside' };
+  if (l.offReason === 'gave-way' && list(l.gaveWay).indexOf('alloff') >= 0) return { state: 'off' };
   if (l.offReason === 'you' || l.offReason === 'quiet' || l.offReason === 'alloff') return { state: 'off' };
   return { state: 'idle' };
 }
@@ -159,7 +160,11 @@ function createVibes(deps) {
     const rv = d.musicLights && d.musicLights.roomView ? d.musicLights.roomView() : {};
     let wall = null;
     if (w.configured && !w.outside) {
-      if (w.fx && w.by !== 'follow') wall = { kind: 'fx', id: w.fx, bri: w.bri };
+      if (w.fx && w.by !== 'follow') {
+        const ms = d.moods.status ? d.moods.status() : {};
+        const colors = isObj(ms) && isObj(ms.fx) && typeof ms.fx.colors === 'string' ? ms.fx.colors : '';
+        wall = { kind: 'fx', id: w.fx, bri: w.bri, colors };
+      }
       else if (w.id && w.id !== 'off') wall = { kind: 'mood', id: w.id, bri: w.bri, sound: !!flat.sound };
       else if (w.wall === 'sections') wall = { kind: 'sections' };
       else if (w.raw) { const chip = d.wallChip ? d.wallChip() : ''; if (chip) wall = { kind: 'chip', id: chip }; }
@@ -192,9 +197,11 @@ function createVibes(deps) {
     });
   }
 
-  function roomOff() {
+  function roomOff(before) {
     const st = d.lights && d.lights.status ? d.lights.status() : {};
     const on = list(st.lights).filter((l) => isObj(l) && typeof l.id === 'string' && l.on === true && l.reachable !== false);
+    // A light switched on since the capture goes off too, so it comes back on Undo.
+    on.forEach((l) => { if (!before.room.some((x) => x.id === l.id)) before.room.push({ id: l.id, kind: l.kind === 'switch' ? 'switch' : 'light', pct: l.pct > 0 ? l.pct : 0 }); });
     if (!on.length) return Promise.resolve({ result: 'ok', n: 0 });
     return Promise.all(on.map((l) => safe(() => d.lights.setLight(l.id, { on: false })).then((r) => r !== 'failed' && !(isObj(r) && r.result === 'failed'))))
       .then((ok) => ({ result: ok.every(Boolean) ? 'ok' : ok.some(Boolean) ? 'partial' : 'failed', n: ok.filter(Boolean).length }));
@@ -215,13 +222,34 @@ function createVibes(deps) {
   function allOff(by) {
     if (running) return running.then(() => ({ ok: true, result: 'busy' }));
     const before = capture();
+    // A second Everything off while Undo is still open keeps what the first one
+    // turned off, and adds only what is on again now.
+    if (saved && clock() <= saved.until) {
+      const old = saved.before;
+      if (!before.wall) before.wall = old.wall;
+      const l = before.lamps;
+      if (!l.follow && !l.music && !l.look && !before.outside) { before.lamps = old.lamps; before.outside = old.outside; }
+      old.room.forEach((x) => { if (!before.room.some((y) => y.id === x.id)) before.room.push(x); });
+    }
     const parts = {};
     running = (async () => {
+      // 0. The floor lamp and bars lit outside the hub (Govee app, Home
+      // Assistant): read them first, so Undo can put them back.
+      const lm = before.lamps;
+      if (!lm.follow && !lm.music && !lm.look && !before.outside && d.lightsHa && d.lightsHa.configured) {
+        const out = {};
+        for (const k of ['lamp', 'bars']) {
+          if (!d.lightsHa.has(k)) continue;
+          const st = await safe(() => d.lightsHa.snapshot(k));
+          if (isObj(st) && st.on) out[k] = st;
+        }
+        if (Object.keys(out).length) before.outside = out;
+      }
       // 1. Music lights stop and leave the lamp and bars as they are (no put
       // back), then Follow music goes off (its wall effect ends with it).
       parts.music = await safe(async () => {
         const ls = d.musicLights.settings();
-        if (ls.on || ls.look) await d.musicLights.giveWay('hub');
+        if (ls.on || ls.look) await d.musicLights.giveWay('alloff');
         if (ls.follow && d.followSet) {
           const a = await d.followSet({ on: false });
           return a && a.status === 200 ? 'ok' : 'failed';
@@ -238,7 +266,7 @@ function createVibes(deps) {
       // 3. The floor lamp and bars themselves.
       parts.lamps = await safe(lampsOff);
       // 4. Every room light Vibes lists.
-      const room = await safe(roomOff);
+      const room = await safe(() => roomOff(before));
       parts.room = isObj(room) ? room.result : 'failed';
       const result = word3(parts);
       saved = { at: clock(), until: clock() + UNDO_MS, before };
@@ -272,7 +300,11 @@ function createVibes(deps) {
         if (!w) return 'skipped';
         let r;
         if (w.kind === 'mood') r = await d.moods.set(w.id, Object.assign({}, Number.isInteger(w.bri) ? { bri: w.bri } : {}, { sound: !!w.sound }));
-        else if (w.kind === 'fx') r = await d.moods.fx(w.id, Number.isInteger(w.bri) ? { bri: w.bri } : {});
+        else if (w.kind === 'fx') {
+          const o = Number.isInteger(w.bri) ? { bri: w.bri } : {};
+          // Its color set comes back too; an effect that keeps its own colors takes none.
+          r = await (w.colors ? d.moods.fx(w.id, Object.assign({ colors: w.colors }, o)).catch(() => d.moods.fx(w.id, o)) : d.moods.fx(w.id, o));
+        }
         else if (w.kind === 'sections') r = await d.moods.base('sections');
         else if (w.kind === 'chip') r = await d.lights.applyMood(w.id);
         return r && (r.result === 'ok' || r.result === 'partial') ? r.result : 'failed';
@@ -280,11 +312,21 @@ function createVibes(deps) {
       parts.lamps = await safe(async () => {
         const l = b.lamps;
         if (l.follow && d.followSet) {
-          const a = await d.followSet(l.fx ? { on: true, fx: l.fx } : { on: true });
-          return a && a.status === 200 ? 'ok' : 'failed';
+          // Follow music on first; its wall effect only once it is on (a screen's
+          // pick while follow is off changes nothing).
+          const a = await d.followSet({ on: true });
+          if (!(a && a.status === 200)) return 'failed';
+          if (!l.fx) return 'ok';
+          const f = await d.followSet({ on: true, fx: l.fx });
+          const wr = f && f.status === 200 && isObj(f.body) && isObj(f.body.wall) ? f.body.wall.result : '';
+          return wr === 'ok' ? 'ok' : 'partial';
         }
         if (l.look) { d.musicLights.change({ look: l.look }); return 'ok'; }
         if (l.music) { d.musicLights.change({ on: true }); return 'ok'; }
+        if (isObj(b.outside) && d.lightsHa) {
+          const ok = await Promise.all(Object.keys(b.outside).map((k) => safe(() => d.lightsHa.restore(k, b.outside[k])).then((r) => r === true)));
+          return ok.every(Boolean) ? 'ok' : ok.some(Boolean) ? 'partial' : 'failed';
+        }
         return 'skipped';
       });
       const result = word3(parts);

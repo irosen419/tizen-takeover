@@ -25,6 +25,9 @@ check('one REST sensor on GET /api/vibes/now with the existing secret; state on/
   assert.ok(y.indexOf('      Authorization: !secret hub_lights_auth\n') >= 0);
   assert.ok(y.indexOf('        unique_id: vibes_now\n') >= 0);
   assert.ok(y.indexOf('value_json.any') >= 0);
+  // Undo shows only while the hub holds it (state "undo"), never whenever all is off.
+  assert.ok(y.indexOf("'undo' if value_json.undo") >= 0);
+  assert.ok(ha.cardYaml ? ha.cardYaml().indexOf('state: "undo"') >= 0 : true);
 });
 
 check('the attributes are now()\'s own keys', () => {

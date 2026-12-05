@@ -1442,7 +1442,7 @@ function start(options) {
   // What every screen's Now line and Home Assistant's sensor.vibes_now read.
   function vibesNow() {
     const am = lights.status();
-    const w = isObj(am.wled) ? am.wled : null;
+    const w = isObj(am.wledState) ? am.wledState : null;
     const rv = moods.roomView();
     const chipId = rv.raw && w && typeof w.mood === 'string' ? w.mood : '';
     const chip = chipId ? (am.moods || []).find((m) => m && m.id === chipId) : null;
@@ -1454,6 +1454,8 @@ function start(options) {
       undoUntil: vibes ? vibes.undoUntil() : 0
     });
   }
+  // For a reply: never throws (a reply that throws would hang the request).
+  function vibesSafe() { try { return vibesNow(); } catch (e) { return null; } }
   // The live resource "vibes" follows the ones it is made from (changeResource), a moment later.
   function vibesSoon() {
     if (vibesTimer || closing) return;
@@ -1470,7 +1472,7 @@ function start(options) {
   const vibes = vibesLib.createVibes({
     log: log, moods: moods, musicLights: musicLights, lights: lights, lightsHa: lightsHa,
     followSet: (b) => followSet(b, true),
-    wallChip: () => { const w = lights.status().wled; return w && typeof w.mood === 'string' ? w.mood : ''; },
+    wallChip: () => { const w = lights.status().wledState; return w && typeof w.mood === 'string' ? w.mood : ''; },
     onChange: vibesSoon
   });
   try { state.resources.vibes = { rev: state.resources.vibes.rev, data: vibesNow() }; } catch (e) { /* the first change fills it */ }
@@ -2590,10 +2592,10 @@ function start(options) {
           return undefined;
         }
         if (route === '/api/room/now') return reply(200, roomNow());
-        if (route === '/api/vibes/now') return reply(200, Object.assign({ ok: true }, vibesNow()));
+        if (route === '/api/vibes/now') return reply(200, Object.assign({ ok: true }, vibesSafe() || {}));
         if (route === '/api/vibes/off' || route === '/api/vibes/undo') {
           const off = route === '/api/vibes/off';
-          (off ? vibes.allOff('the control API') : vibes.undo('the control API')).then((r) => reply(200, Object.assign({ vibes: vibesNow() }, r), (off ? 'off, ' : 'undo, ') + r.result));
+          (off ? vibes.allOff('the control API') : vibes.undo('the control API')).then((r) => reply(200, Object.assign({ vibes: vibesSafe() }, r), (off ? 'off, ' : 'undo, ') + r.result));
           return undefined;
         }
         if (route.indexOf('/api/moods') === 0) {
@@ -2764,7 +2766,7 @@ function start(options) {
             return undefined;
           }
           if (cmd.type === 'vibes') {
-            (cmd.data.off ? vibes.allOff('Home Assistant') : vibes.undo('Home Assistant')).then((r) => reply(200, Object.assign({ vibes: vibesNow() }, r), 'vibes ' + (cmd.data.off ? 'off' : 'undo') + ', ' + r.result));
+            (cmd.data.off ? vibes.allOff('Home Assistant') : vibes.undo('Home Assistant')).then((r) => reply(200, Object.assign({ vibes: vibesSafe() }, r), 'vibes ' + (cmd.data.off ? 'off' : 'undo') + ', ' + r.result));
             return undefined;
           }
           if (cmd.type === 'follow') {
@@ -3396,7 +3398,7 @@ function start(options) {
       }
       readBody(req, res, () => {
         const off = route === '/vibes/off';
-        (off ? vibes.allOff('a screen') : vibes.undo('a screen')).then((r) => sendJson(res, 200, Object.assign({ vibes: vibesNow() }, r), cors));
+        (off ? vibes.allOff('a screen') : vibes.undo('a screen')).then((r) => sendJson(res, 200, Object.assign({ vibes: vibesSafe() }, r), cors));
       });
       return undefined;
     }

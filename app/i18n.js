@@ -331,6 +331,7 @@
     'ambience.nowUndoLate': 'Ya es tarde para deshacer. No cambió nada.',
     'ambience.nowUndoOk': 'Todo volvió a como estaba',
     'ambience.nowUndoPart': 'Volvió a como estaba, pero algunas luces no respondieron',
+    'ambience.nowBusy': 'Todavía está en proceso. Inténtalo de nuevo en un momento.',
     'ambience.hintAllOff': 'OK apaga la pared, la lámpara de pie, las barras, las luces del cuarto, el sonido del ambiente y Seguir la música',
     'ambience.hintUndo': 'OK deja todo como estaba',
     'ambience.mo.still': 'Fijo',
