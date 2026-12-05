@@ -365,7 +365,7 @@ async function main() {
     assert.strictEqual(r.ok, true, r.message);
     assert.strictEqual(r.message, 'Moods: not set up (add WLED_URL to pi/.env, then restart the hub).');
     r = await run(fake, h, 'moods.list');
-    assert.ok(/^40 moods/.test(r.message), r.message);
+    assert.ok(/^42 moods/.test(r.message), r.message);
     r = await run(fake, h, 'moods.set', { id: 'christmas' });
     assert.strictEqual(r.ok, false);
     assert.ok(/not set up on the Pi \(WLED_URL/.test(r.message), r.message);

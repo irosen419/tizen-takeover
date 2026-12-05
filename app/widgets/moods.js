@@ -135,7 +135,7 @@
   function moodsOf(d) {
     var out = [];
     var src = list(d && d.moods);
-    for (var i = 0; i < src.length && out.length < 40; i++) {
+    for (var i = 0; i < src.length && out.length < 60; i++) {
       var m = src[i];
       if (!m || typeof m.id !== 'string' || m.hidden === true || m.id === 'off') continue;
       var sw = [];
