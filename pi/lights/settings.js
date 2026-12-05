@@ -29,6 +29,12 @@
  *             Default false. The Lights follow switch on the TV's Now
  *             Playing page sets it and switches music lights with it
  *             (store.followSwitch, POST /lights/follow).
+ *   followPaused  true while follow is on but paused: the lamp or bars were
+ *             set another way (music lights gave way, a preset was picked, an
+ *             Ambience scene with them), so the next Spotify start leaves
+ *             them alone. Only switching follow on again (TV, HA, ./hub) or
+ *             music lights on clears it (Ian's pick 1, sync audit 12-04).
+ *             Never set by a person's change. Default false.
  *   rev       goes up on every change
  *
  * Presets: chill = low/low, groove = medium/medium (the demo), party = high/high.
@@ -63,7 +69,7 @@ const paletteIds = () => PALETTES.palettes.map((p) => p.id);
 const paletteById = (id) => PALETTES.palettes.find((p) => p.id === id) || PALETTES.palettes.find((p) => p.id === PALETTES.default);
 
 function defaults() {
-  return { on: false, palette: PALETTES.default, vibrancy: 'medium', beat: 'medium', quietMin: DEFAULT_QUIET_MIN, offReason: '', gaveWay: [], look: '', lookAt: 0, wall: false, wallBy: '', meter: false, follow: false, rev: 0 };
+  return { on: false, palette: PALETTES.default, vibrancy: 'medium', beat: 'medium', quietMin: DEFAULT_QUIET_MIN, offReason: '', gaveWay: [], look: '', lookAt: 0, wall: false, wallBy: '', meter: false, follow: false, followPaused: false, rev: 0 };
 }
 
 function bad(message) {
@@ -90,6 +96,7 @@ function clean(s) {
     wallBy: s.wall === true && s.wallBy === 'follow' ? 'follow' : '',
     meter: s.meter === true,
     follow: s.follow === true,
+    followPaused: s.follow === true && s.followPaused === true,
     rev: Number.isInteger(s.rev) && s.rev >= 0 ? s.rev : 0
   };
 }

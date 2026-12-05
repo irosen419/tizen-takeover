@@ -14,6 +14,13 @@
  * putting old state back over the new one. The engine notices changes made
  * outside the hub (Govee app, voice, Home Assistant) itself and reports them.
  *
+ * Lights follow pauses (sync audit fix D, Ian's pick 1): whenever the lamp or
+ * bars are set another way while follow is on (music lights give way, a
+ * preset is picked, an Ambience scene with them), follow stays on but
+ * paused (followPaused), so the next Spotify start leaves the lights as set.
+ * Switching follow on again (TV, Home Assistant, ./hub) or music lights on
+ * clears it. o.onFollowPause(paused) hears each change (Home Assistant's note).
+ *
  * Paired presets (looks.js): picking one turns music lights off (at once, no
  * put-back) and the engine paints it. Switching music lights on pauses it;
  * when they stop, the engine paints the look again instead of putting back
@@ -39,6 +46,7 @@ function createStore(opt) {
   const now = o.now || Date.now;
   const songBpm = o.songBpm || (() => 0);
   const onChange = o.onChange || (() => {});   // presets, the preset on, or music on/off changed (the screens' resource)
+  const onFollowPause = o.onFollowPause || (() => {});   // (paused) when follow is paused or no longer paused
   let s = settingsLib.defaults();
   try { s = settingsLib.clean(JSON.parse(fs.readFileSync(file, 'utf8'))); } catch (e) { /* first run */ }
   let engine = null;
@@ -88,7 +96,17 @@ function createStore(opt) {
     if (s.look && s.look !== was.look) { held.lookBy = by || ''; held.lookAt = now(); }
     save();
     onChange();
+    if (s.followPaused !== was.followPaused) {
+      if (s.followPaused) log('music lights: Lights follow paused, the lights were set another way');
+      try { onFollowPause(s.followPaused); } catch (e) { /* a note only */ }
+    }
     return s;
+  }
+
+  // The fields that pause Lights follow when it is on (and not paused yet).
+  function pauseIf(fields) {
+    if (s.follow && !s.followPaused) fields.followPaused = true;
+    return fields;
   }
 
   function lookList() {
@@ -105,7 +123,8 @@ function createStore(opt) {
       looks: lookList().map((l) => ({ id: l.id, name: l.name, es: l.es, motion: l.motion, saved: l.saved, lamp: l.lamp.colors, bars: l.bars.colors, facts: l.facts })),
       on: s.look,
       music: s.on,
-      follow: s.follow
+      follow: s.follow,
+      followPaused: s.followPaused
     };
   }
 
@@ -119,12 +138,16 @@ function createStore(opt) {
       // A preset wins over music lights: off at once, nothing put back.
       extra.lookAt = s.rev + 1;
       if (s.on || c.on === true) { c.on = false; extra.offReason = s.on ? 'look' : s.offReason; extra.gaveWay = []; }
+      // A person's preset is the lights set another way; a mood's own look (Sunrise) is not.
+      if (by !== 'mood') pauseIf(extra);
     } else {
-      if (c.on === true) { extra.offReason = ''; extra.gaveWay = []; }
+      if (c.on === true) { extra.offReason = ''; extra.gaveWay = []; extra.followPaused = false; }
       if (c.on === false && s.on) { extra.offReason = 'you'; extra.gaveWay = []; }
     }
     // A person's wall sync switch is theirs: Lights follow no longer undoes it.
     if (c.wall !== undefined) extra.wallBy = '';
+    // Follow switched on again (./hub lights follow on, the mailbox): no longer paused.
+    if (c.follow === true) extra.followPaused = false;
     const one = Object.keys(c).length === 1;
     const was = s.on;
     setAll(Object.assign(c, extra), by === 'mood' ? 'mood' : 'you');
@@ -143,6 +166,10 @@ function createStore(opt) {
   // Returns true when it switched them on.
   function followStart() {
     if (!s.follow || s.on) return false;
+    if (s.followPaused) {
+      log('music lights: Spotify started, Lights follow is paused (the lights were set another way), left off');
+      return false;
+    }
     setAll({ on: true, offReason: '', gaveWay: [] }, 'Lights follow');
     onRev = s.rev;
     log('music lights: switched on (Spotify started on the Pi\'s speaker)');
@@ -156,7 +183,7 @@ function createStore(opt) {
   function followSwitch(on) {
     if (typeof on !== 'boolean') throw Object.assign(new Error('send { "on": true } or { "on": false }'), { status: 400 });
     const was = s.on;
-    const f = { follow: on };
+    const f = { follow: on, followPaused: false };
     if (on && !s.on) Object.assign(f, { on: true, offReason: '', gaveWay: [] });
     if (!on && s.on) Object.assign(f, { on: false, offReason: 'you', gaveWay: [] });
     setAll(f, 'Lights follow switch');
@@ -213,13 +240,16 @@ function createStore(opt) {
   // The lights are about to be set another way through the hub (Ambience).
   // Resolves true once the engine has stopped (its next report says off),
   // or after waitMs, so the new setting is not painted over by a last frame.
-  // Resolves false at once when music lights were off.
+  // Resolves false at once when music lights were off. Lights follow pauses.
   function giveWay(who, waitMs) {
     if (!s.on) {
-      if (s.look) { setAll({ look: '' }); log('music lights: preset ended, the lights were set another way'); }
+      const f = pauseIf({});
+      if (s.look) f.look = '';
+      if (Object.keys(f).length) setAll(f);
+      if (f.look === '') log('music lights: preset ended, the lights were set another way');
       return Promise.resolve(false);
     }
-    setAll({ on: false, offReason: 'gave-way', gaveWay: [who || 'hub'], look: '' });
+    setAll(pauseIf({ on: false, offReason: 'gave-way', gaveWay: [who || 'hub'], look: '' }));
     log('music lights: off, the lights were set another way');
     if (!(engine && now() - engineAt < ENGINE_STALE_MS) || engine.state === 'off') return Promise.resolve(true);
     return new Promise((resolve) => {
@@ -256,7 +286,7 @@ function createStore(opt) {
       // The look the engine painted was changed another way: it has ended.
       if (e.type === 'look-changed') {
         if (s.look && !s.on && e.lookAt === s.lookAt) {
-          setAll({ look: '' });
+          setAll(pauseIf({ look: '' }));
           log(Array.isArray(e.off) && e.off.length ? 'music lights: preset stopped, a light was switched off another way' : 'music lights: preset ended, the lights were set another way');
         }
         return;
@@ -268,7 +298,7 @@ function createStore(opt) {
       if (e.type === 'no-lights' && s.on) setAll({ on: false, offReason: '', gaveWay: [] });
       if (e.type === 'gave-way' && s.on) {
         const lights = Array.isArray(e.lights) ? e.lights.filter((k) => k === 'lamp' || k === 'bars') : [];
-        setAll({ on: false, offReason: 'gave-way', gaveWay: lights, look: '' });
+        setAll(pauseIf({ on: false, offReason: 'gave-way', gaveWay: lights, look: '' }));
       }
     });
     const bpm = songBpm();
@@ -323,7 +353,7 @@ function createStore(opt) {
     return {
       on: s.on, look: s.look, lookName: look ? look.name : '', lookBy: moodLook ? 'mood' : 'preset',
       by: s.on ? held.onBy : held.lookBy, onAt: held.onAt, lookAt: held.lookAt, at: s.on ? held.onAt : s.look ? held.lookAt : held.offAt,
-      offReason: s.offReason, gaveWay: s.gaveWay.slice(), follow: s.follow,
+      offReason: s.offReason, gaveWay: s.gaveWay.slice(), follow: s.follow, followPaused: s.followPaused,
       engine: fresh ? { running: true, state: engine.state, look: engine.look, lights: engine.lights.slice(), at: engineAt } : { running: false, at: engineAt }
     };
   }

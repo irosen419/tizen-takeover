@@ -233,7 +233,7 @@ const prefs = require('./prefs');
 const screenreport = require('./screenreport');
 const moodsLib = require('./moods/controller');
 
-const SERVER_VERSION = '0.77.0';
+const SERVER_VERSION = '0.78.0';
 const PROTOCOL = 1;
 
 const DEFAULT_PORT = 8097;
@@ -758,7 +758,7 @@ function freshState() {
 // The lamp and bars presets for the screens (lights/store.js screenData);
 // the server fills it in as it starts.
 function emptyLooksData() {
-  return { looks: [], on: '', music: false, follow: false };
+  return { looks: [], on: '', music: false, follow: false, followPaused: false };
 }
 
 // Loads state.json, or starts a new one. A broken file is moved aside.
@@ -1128,6 +1128,14 @@ function start(options) {
     dataDir: dataDir,
     log: log,
     onChange: () => publishLooks(),
+    // Lights follow paused (the lights were set another way) or going again:
+    // a note in Home Assistant's sidebar says so, and goes when it goes again.
+    onFollowPause: (paused) => {
+      if (paused) {
+        lightsHa.notify('home_hub_lights_follow_paused', 'Lights follow is paused',
+          'The floor lamp or bars were set another way, so the next song leaves them as they are. Press Lights follow: on (or the switch on the TV) to follow the music again.').catch(() => {});
+      } else lightsHa.notify('home_hub_lights_follow_paused', '', null).catch(() => {});
+    },
     // Moods' own lamp and bars looks: found by id, never listed (the Ambience row stays as it is).
     extraLooks: () => (moods ? moods.looks() : []),
     // Crescendo's wall map for the engine (only while Lights follow's Crescendo is on).
@@ -1283,6 +1291,14 @@ function start(options) {
     dataDir: dataDir,
     log: log,
     lights: musicLights,
+    // Sunrise: is the lamp or the bars on now (Home Assistant), checked at the
+    // start and before they join. Not set up: not known (no check).
+    lampsOn: () => {
+      if (!lightsHa.configured) return Promise.resolve(null);
+      const on = (x) => (x && x.available ? x.on : null);
+      // Ask Home Assistant to poll them first: its Govee read can be 30 s old.
+      return lightsHa.refresh(['lamp', 'bars']).catch(() => false).then(() => new Promise((r) => setTimeout(r, 1500))).then(() => Promise.all([lightsHa.snapshot('lamp'), lightsHa.snapshot('bars')])).then((r) => ({ lamp: on(r[0]), bars: on(r[1]) }));
+    },
     wledSeen: () => {
       const w = state.resources.ambience.data && state.resources.ambience.data.wled;
       return isObj(w) ? { reachable: w.reachable === true, on: w.on === true, bri: w.bri } : null;
@@ -1954,7 +1970,9 @@ function start(options) {
   const musicEntities = ['LIGHTS_HA_LAMP', 'LIGHTS_HA_BARS', 'SOUNDLIGHTS_HA_LAMP']
     .map((k) => String((opt.ambienceEnv || {})[k] || '').trim()).filter((x) => x);
   function giveWayFor(kind, id) {
-    if (!musicLights.settings().on && !musicLights.settings().look) return Promise.resolve(false);
+    const ms = musicLights.settings();
+    // Nothing to stop and Lights follow not waiting for a song: nothing to do.
+    if (!ms.on && !ms.look && !(ms.follow && !ms.followPaused)) return Promise.resolve(false);
     let cfg = null;
     try { cfg = lights.getConfig(); } catch (e) { cfg = null; }
     if (!cfg) return Promise.resolve(false);
