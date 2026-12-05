@@ -1099,11 +1099,17 @@
       if (ctx.isOpen()) ctx.redrawPanel();
       return;
     }
-    // Guest mode, on or off, only after the PIN (app/pin.js; the Pi checks
-    // it). Without the pop-up, or the Pi, nothing changes: it fails closed.
+    // Guest mode turns on with no PIN (this screen only), and off only after
+    // the PIN (app/pin.js; the Pi checks it). Without the pop-up, or the Pi,
+    // turning it off changes nothing: it fails closed.
     if (key === 'guest-on' || key === 'guest-off') {
       var want = key === 'guest-on';
       if (!window.HUB_GUEST || window.HUB_GUEST.on() === want) return;
+      if (want) {
+        window.HUB_GUEST.set(true);
+        if (ctx.isOpen()) ctx.redrawPanel();
+        return;
+      }
       var P = window.HUB_PIN;
       if (!P || typeof P.ask !== 'function' || P.isOpen()) return;
       var post = ctx.live && typeof ctx.live.post === 'function' ? ctx.live.post : null;

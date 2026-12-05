@@ -11,10 +11,11 @@
  *     transform and opacity, has a reduced-motion and quick-fade fallback
  *     and ends with .css-end; hub.html loads both (pin.js before the
  *     widgets); every pin.* key has Spanish; the stub is not in hub.html.
- *   - First time: Guest mode On asks to create a PIN, then to enter it
- *     again; a mismatch starts over; after that Guest mode is on, the
+ *   - On needs no PIN: Guest mode turns on at once (this screen only), no
+ *     pop-up, nothing posted to /guest/pin. Off still asks for the PIN.
+ *   - First time: Guest mode Off asks to create a PIN, then to enter it
+ *     again; a mismatch starts over; after that Guest mode is off, the
  *     pop-up is gone and focus is back on the Guest mode row.
- *   - Off is gated the same way; On again too.
  *   - Only digits: letters, Shift+digit and other keys are ignored, the
  *     numpad works, the pop-up shows dots and never a typed digit, and the
  *     4th digit sends it by itself.
@@ -177,6 +178,14 @@ async function choose(page, which, stage) {
   await key(page, 'Enter');
   await until(() => page.evaluate((st) => { const s = window.HUB_PIN.state(); return !!s && !s.busy && (!st || s.stage === st); }, stage), 3000, 'no PIN pop-up' + (stage ? ' at ' + stage : ''));
 }
+// On needs no PIN: OK on On turns Guest mode on at once, with no pop-up.
+async function turnOn(page) {
+  await focusKey(page, 'guest-on');
+  await key(page, 'Enter');
+  await until(() => page.evaluate(() => window.HUB_GUEST.on() === true), 2000, 'On did not turn Guest mode on');
+  await sleep(150);
+  assert(!(await page.evaluate(() => window.HUB_PIN.isOpen())), 'On opened the PIN pop-up');
+}
 function pin(page) { return page.evaluate(() => window.HUB_PIN.state()); }
 function guestOn(page) { return page.evaluate(() => window.HUB_GUEST.on()); }
 function popupText(page) { return page.evaluate(() => { const c = document.querySelector('.pin-card'); return c ? c.innerText.replace(/\s+/g, ' ').trim() : ''; }); }
@@ -266,12 +275,12 @@ async function main() {
       assert(/PIN/.test(es['pin.wrong']) && /\{n\} s/.test(es['pin.locked']), 'Spanish keeps "PIN" and {n} s');
     });
 
-    await check('first time: On asks to create a PIN, then to confirm it; a mismatch starts over; then On, pop-up gone, focus on the Guest mode row', async () => {
-      const p = await open();
+    await check('first time: Off asks to create a PIN, then to confirm it; a mismatch starts over; then Off, pop-up gone, focus on the Guest mode row', async () => {
+      const p = await open({ guest: true });
       await openClock(p);
-      await choose(p, 'on', 'create');
-      assert(!(await guestOn(p)), 'on before the PIN');
-      assert(/Turn on Guest mode/.test(await popupText(p)) && /Create a 4-digit PIN/.test(await popupText(p)), await popupText(p));
+      await choose(p, 'off', 'create');
+      assert(await guestOn(p), 'off before the PIN');
+      assert(/Turn off Guest mode/.test(await popupText(p)) && /Create a 4-digit PIN/.test(await popupText(p)), await popupText(p));
       await type(p, '1357');
       await until(async () => (await pin(p)).stage === 'confirm', 2000, 'no confirm step');
       assert(/Enter it again to confirm/.test(await popupText(p)), await popupText(p));
@@ -283,15 +292,32 @@ async function main() {
       await until(async () => (await pin(p)).stage === 'confirm', 2000, 'no confirm step');
       await type(p, '1357');
       await closed(p);
-      assert(await guestOn(p), 'Guest mode is not on');
+      assert(!(await guestOn(p)), 'Guest mode is not off');
       assert(await p.evaluate(() => window.PIN_STUB.pin === '1357'), 'the PIN was not set on the "Pi"');
-      assert(await focused(p) === 'guest-on', 'focus: ' + await focused(p));
-      assert(await p.evaluate(() => !!document.querySelector('#panel [data-key="guest-on"].is-selected')), 'On not selected');
+      assert(await focused(p) === 'guest-off', 'focus: ' + await focused(p));
+      assert(await p.evaluate(() => !!document.querySelector('#panel [data-key="guest-off"].is-selected')), 'Off not selected');
       assert(!p.ctx.errors.length, 'console: ' + p.ctx.errors.join(' | '));
       await p.ctx.close();
     });
 
-    await check('Off and On are both gated: the right PIN turns Guest mode off, then on again', async () => {
+    await check('On opens no pop-up: Guest mode on at once, nothing posted to /guest/pin; Off still needs the PIN', async () => {
+      const p = await open({ pin: '2580' });
+      await openClock(p);
+      assert(!(await guestOn(p)), 'on at the start');
+      await turnOn(p);
+      assert(await p.evaluate(() => window.PIN_STUB.posts.every((x) => !/guest\/pin/.test(x.path))), 'On posted to /guest/pin');
+      assert(await focused(p) === 'guest-on', 'focus: ' + await focused(p));
+      assert(await p.evaluate(() => !!document.querySelector('#panel [data-key="guest-on"].is-selected')), 'On not selected');
+      await choose(p, 'off', 'enter');
+      assert(await guestOn(p), 'off before the PIN');
+      await type(p, '2580');
+      await closed(p);
+      assert(!(await guestOn(p)), 'the right PIN did not turn it off');
+      assert(!p.ctx.errors.length, 'console: ' + p.ctx.errors.join(' | '));
+      await p.ctx.close();
+    });
+
+    await check('Off is gated: the right PIN turns Guest mode off; On again needs none', async () => {
       const p = await open({ guest: true, pin: '2580' });
       await openClock(p);
       await choose(p, 'off', 'enter');
@@ -301,10 +327,7 @@ async function main() {
       await closed(p);
       assert(!(await guestOn(p)), 'still on');
       assert(await focused(p) === 'guest-off', 'focus: ' + await focused(p));
-      await choose(p, 'on', 'enter');
-      await type(p, '2580');
-      await closed(p);
-      assert(await guestOn(p), 'not on again');
+      await turnOn(p);
       // Choosing the side already chosen asks nothing.
       await focusKey(p, 'guest-on');
       await key(p, 'Enter');
@@ -315,9 +338,9 @@ async function main() {
     });
 
     await check('only digits: letters, Shift+digit and other keys ignored, numpad works, dots never digits, the 4th digit sends it', async () => {
-      const p = await open({ pin: '4826' });
+      const p = await open({ guest: true, pin: '4826' });
       await openClock(p);
-      await choose(p, 'on', 'enter');
+      await choose(p, 'off', 'enter');
       const before = await p.evaluate(() => document.querySelector('.pin-card').innerText);
       await type(p, ['KeyA', 'KeyZ', 'Space', 'Shift+Digit4', 'Period', 'Minus', 'Tab', 'F1']);
       assert((await pin(p)).filled === 0, 'a non-digit was taken: ' + JSON.stringify(await pin(p)));
@@ -332,16 +355,16 @@ async function main() {
       await type(p, ['Digit2']);
       await numpad(p, 6);
       await closed(p);
-      assert(await guestOn(p), 'the numpad PIN did not work');
+      assert(!(await guestOn(p)), 'the numpad PIN did not work');
       const sent = await p.evaluate(() => window.PIN_STUB.posts.filter((x) => x.body.action === 'check').map((x) => x.body.pin));
       assert(sent.length === 1 && sent[0] === '4826', 'sent: ' + sent.join(','));
       await p.ctx.close();
     });
 
     await check('Back deletes the last digit, Back with none (or while checking) cancels with no change; the hub never sees the keys', async () => {
-      const p = await open({ pin: '1111' });
+      const p = await open({ guest: true, pin: '1111' });
       await openClock(p);
-      await choose(p, 'on', 'enter');
+      await choose(p, 'off', 'enter');
       await type(p, '12');
       await key(p, 'Escape');
       assert((await pin(p)).filled === 1, 'Back did not delete: ' + JSON.stringify(await pin(p)));
@@ -350,31 +373,31 @@ async function main() {
       assert(await p.evaluate(() => window.HUB_TEST.open() === 'today'), 'the hub closed the Clock page');
       await key(p, 'ArrowDown');
       await key(p, 'ArrowUp');
-      assert(await focused(p) === 'guest-on', 'the arrows moved the Clock page focus: ' + await focused(p));
+      assert(await focused(p) === 'guest-off', 'the arrows moved the Clock page focus: ' + await focused(p));
       await key(p, 'Escape');
       await closed(p);
-      assert(!(await guestOn(p)), 'cancel changed Guest mode');
+      assert(await guestOn(p), 'cancel changed Guest mode');
       assert(await p.evaluate(() => window.HUB_TEST.open() === 'today'), 'the Back that cancelled also closed the Clock page');
-      assert(await focused(p) === 'guest-on', 'focus after cancel: ' + await focused(p));
+      assert(await focused(p) === 'guest-off', 'focus after cancel: ' + await focused(p));
       assert(!(await p.evaluate(() => window.PIN_STUB.posts.some((x) => x.body.action === 'check'))), 'a check was sent');
       // Back while the PIN is being checked: closes at once, the late (right) answer changes nothing.
       await p.evaluate(() => { window.PIN_STUB.delay = 800; });
-      await choose(p, 'on', 'enter');
+      await choose(p, 'off', 'enter');
       await type(p, '1111');
       assert((await pin(p)).busy, 'not busy while checking');
       await key(p, 'Escape');
       await closed(p);
       await sleep(1000);
-      assert(!(await guestOn(p)), 'the late answer turned Guest mode on');
+      assert(await guestOn(p), 'the late answer turned Guest mode off');
       assert(await p.evaluate(() => window.HUB_TEST.open() === 'today'), 'Back also closed the Clock page');
       assert(!p.ctx.errors.length, 'console: ' + p.ctx.errors.join(' | '));
       await p.ctx.close();
     });
 
     await check('wrong PIN: dots cleared, "Wrong PIN", still open; 3 wrong: "Too many tries. Try again in 25 s" counting down, digits ignored', async () => {
-      const p = await open({ pin: '9753' });
+      const p = await open({ guest: true, pin: '9753' });
       await openClock(p);
-      await choose(p, 'on', 'enter');
+      await choose(p, 'off', 'enter');
       await type(p, '1111');
       await until(async () => /Wrong PIN/.test(await msg(p)), 2000, 'no Wrong PIN');
       assert((await pin(p)).filled === 0 && await filledDots(p) === 0, 'dots not cleared');
@@ -389,35 +412,35 @@ async function main() {
       await type(p, '9753');
       assert((await pin(p)).filled === 0, 'digits taken while locked');
       await until(async () => /Try again in 24 s/.test(await msg(p)), 2500, 'no countdown');
-      assert(!(await guestOn(p)), 'Guest mode changed');
+      assert(await guestOn(p), 'Guest mode changed');
       await key(p, 'Escape');
       await closed(p);
       await p.ctx.close();
     });
 
     await check('the Pi unreachable: "Can\'t reach the hub. Try again." and nothing changes (on open and on a check)', async () => {
-      const p = await open({ pin: '1212' });
+      const p = await open({ guest: true, pin: '1212' });
       await openClock(p);
       await p.evaluate(() => { window.PIN_STUB.down = true; });
-      await focusKey(p, 'guest-on');
+      await focusKey(p, 'guest-off');
       await key(p, 'Enter');
       await until(async () => /Can.t reach the hub\. Try again\./.test(await msg(p)), 3000, 'no message on open');
       await type(p, '1212');
       await until(async () => (await pin(p)) && !(await pin(p)).busy && (await pin(p)).filled === 0, 3000, 'dots not cleared');
       assert(/Can.t reach the hub/.test(await msg(p)), await msg(p));
       assert(await p.evaluate(() => window.HUB_PIN.isOpen()), 'closed');
-      assert(!(await guestOn(p)), 'Guest mode changed with the Pi down');
+      assert(await guestOn(p), 'Guest mode changed with the Pi down');
       await p.evaluate(() => { window.PIN_STUB.down = false; });
       await type(p, '1212');
       await closed(p);
-      assert(await guestOn(p), 'not on once the Pi answered');
+      assert(!(await guestOn(p)), 'not off once the Pi answered');
       await p.ctx.close();
     });
 
     await check('the on-screen keypad with the arrows and OK: digits, Delete, Cancel', async () => {
-      const p = await open({ pin: '5208' });
+      const p = await open({ guest: true, pin: '5208' });
       await openClock(p);
-      await choose(p, 'on', 'enter');
+      await choose(p, 'off', 'enter');
       assert((await pin(p)).focus === '1', 'starts on ' + (await pin(p)).focus);
       // 5: right, down. Then 2: up. Delete: down x3 to row 4, right.
       await key(p, 'ArrowRight'); await key(p, 'ArrowDown'); await key(p, 'Enter');
@@ -431,8 +454,9 @@ async function main() {
       await key(p, 'ArrowDown', 3); await key(p, 'Enter');          // 0
       await key(p, 'ArrowUp'); await key(p, 'Enter');               // 8
       await closed(p);
-      assert(await guestOn(p), 'the keypad PIN did not work');
+      assert(!(await guestOn(p)), 'the keypad PIN did not work');
       // Cancel on the pad.
+      await turnOn(p);
       await choose(p, 'off', 'enter');
       await key(p, 'ArrowDown', 3);
       assert((await pin(p)).focus === 'c', 'not on Cancel');
@@ -454,16 +478,18 @@ async function main() {
     });
 
     await check('Apply to: This screen at first (nothing extra sent); All screens (OK or a tap) sends { all, on } with the PIN; a wrong PIN changes nothing', async () => {
-      const p = await open({ pin: '5208' });
+      const p = await open({ guest: true, pin: '5208' });
       await openClock(p);
-      await choose(p, 'on', 'enter');
+      await choose(p, 'off', 'enter');
       assert((await pin(p)).all === false, 'not This screen at first');
       assert(await p.evaluate(() => document.querySelector('.pin-seg-opt.is-on').textContent) === 'This screen', 'This screen not lit');
       await type(p, '5208');
       await closed(p);
       let last = await p.evaluate(() => window.PIN_STUB.posts.filter((x) => x.body.action === 'check').pop().body);
       assert(last.all === undefined && last.on === undefined, 'This screen sent all: ' + JSON.stringify(last));
-      // Off, All screens by the arrows and OK; one wrong PIN first.
+      assert(!(await guestOn(p)), 'not off');
+      // On (no PIN), then Off, All screens by the arrows and OK; one wrong PIN first.
+      await turnOn(p);
       await choose(p, 'off', 'enter');
       await key(p, 'ArrowLeft'); await key(p, 'Enter');
       assert((await pin(p)).all === true, 'OK did not pick All screens');
@@ -477,7 +503,8 @@ async function main() {
       assert(!(await guestOn(p)), 'not off here');
       await until(() => p.evaluate(() => /all screens/.test(document.getElementById('toast').textContent)), 3000, 'no "all screens" toast');
       // A tap on All screens, then This screen again: the last tap counts.
-      await choose(p, 'on', 'enter');
+      await turnOn(p);
+      await choose(p, 'off', 'enter');
       await p.click('.pin-seg-opt:nth-child(2)');
       assert((await pin(p)).all === true, 'tap on All screens');
       await p.click('.pin-seg-opt:nth-child(1)');
@@ -503,8 +530,8 @@ async function main() {
       await p.ctx.close();
     });
 
-    await check('Spanish +25% (Á É ñ ¿ ¡): create, enter on/off, wrong, locked, can\'t reach: nothing outside the card, nothing cut, line-height 1.3', async () => {
-      const p = await open({ lang: 'es', grow: true });
+    await check('Spanish +25% (Á É ñ ¿ ¡): create, enter, wrong, locked, can\'t reach (all from Off): nothing outside the card, nothing cut, line-height 1.3', async () => {
+      const p = await open({ lang: 'es', grow: true, guest: true });
       await openClock(p);
       const all = [];
       const look = async (what) => {
@@ -513,9 +540,9 @@ async function main() {
         r.problems.forEach((x) => all.push(what + ': ' + x));
         return r;
       };
-      await choose(p, 'on', 'create');
+      await choose(p, 'off', 'create');
       let r = await look('create');
-      assert(/Activar el modo invitados/.test(r.text) && /Cancelar/.test(r.text) && /Borrar/.test(r.text), r.text);
+      assert(/Desactivar el modo invitados/.test(r.text) && /Cancelar/.test(r.text) && /Borrar/.test(r.text), r.text);
       await type(p, '4444');
       await until(async () => (await pin(p)).stage === 'confirm', 2000, 'no confirm');
       await look('confirm');
@@ -525,7 +552,7 @@ async function main() {
       await p.evaluate(() => { window.PIN_STUB.pin = '4444'; });
       await key(p, 'Escape');
       await closed(p);
-      await choose(p, 'on', 'enter');
+      await choose(p, 'off', 'enter');
       await type(p, '0000');
       await until(async () => /PIN incorrecto/.test(await msg(p)), 2000, 'no wrong');
       await look('wrong');
@@ -550,9 +577,9 @@ async function main() {
 
     if (SHOTS) {
       await check('pictures (device scale 2): empty, two dots, wrong (English); locked, create (Spanish)', async () => {
-        let p = await open({ scale: 2, pin: '7531' });
+        let p = await open({ scale: 2, guest: true, pin: '7531' });
         await openClock(p);
-        await choose(p, 'on', 'enter');
+        await choose(p, 'off', 'enter');
         await sleep(400);
         await shot(p, 'pin-popup-empty-en.png');
         await type(p, '75');
@@ -563,17 +590,17 @@ async function main() {
         await sleep(450);
         await shot(p, 'pin-wrong-en.png');
         await p.ctx.close();
-        p = await open({ scale: 2, lang: 'es', pin: '7531' });
+        p = await open({ scale: 2, lang: 'es', guest: true, pin: '7531' });
         await openClock(p);
-        await choose(p, 'on', 'enter');
+        await choose(p, 'off', 'enter');
         await type(p, '000000000000');
         await until(async () => /Demasiados intentos/.test(await msg(p)), 2500, 'no lock');
         await sleep(400);
         await shot(p, 'pin-locked-es.png');
         await p.ctx.close();
-        p = await open({ scale: 2, lang: 'es' });
+        p = await open({ scale: 2, lang: 'es', guest: true });
         await openClock(p);
-        await choose(p, 'on', 'create');
+        await choose(p, 'off', 'create');
         await type(p, '1');
         await sleep(400);
         await shot(p, 'pin-create-es.png');

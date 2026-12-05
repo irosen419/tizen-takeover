@@ -1,6 +1,6 @@
 /*
- * The Guest mode PIN pop-up. Turning Guest mode on or off on the Clock page
- * (app/widgets/today.js) asks for a 4-digit PIN first; the Pi checks it
+ * The Guest mode PIN pop-up. Turning Guest mode OFF on the Clock page (or the tablet's
+ * Settings) asks for a 4-digit PIN first; turning it on asks for none; the Pi checks it
  * (POST /guest/pin, pi/guestpin.js), never this file.
  *
  *   HUB_PIN.ask({ on: true, post: ctx.live.post }, function (ok) { ... })

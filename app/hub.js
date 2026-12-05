@@ -4359,6 +4359,8 @@
       if (key === 'guest-on' || key === 'guest-off') {
         var want = key === 'guest-on';
         var P = window.HUB_PIN;
+        // On needs no PIN (this screen only); off asks for it.
+        if (window.HUB_GUEST && want && window.HUB_GUEST.on() !== true) { window.HUB_GUEST.set(true); drawSettings(); return; }
         if (!window.HUB_GUEST || window.HUB_GUEST.on() === want || !P || typeof P.ask !== 'function' || P.isOpen()) return;
         var Lv = liveFacade();
         P.ask({ on: want, post: Lv && typeof Lv.post === 'function' ? Lv.post : undefined }, function (ok, info) {
