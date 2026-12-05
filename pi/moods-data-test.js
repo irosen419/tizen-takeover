@@ -69,7 +69,7 @@ const HALO_PLAN = {
   'menorah-lighting': ['h-menorah', 'h-menorah', 'h-menorah'], 'menorah-silver': ['h-menorah-silver', 'h-menorah-silver', 'h-menorah-silver'], 'dinner-party': ['h-candle', 'h-candle', 'h-candle'],
   'dance-party': ['h-rainbow', 'h-rainbow', 'h-rainbow'],
   'movie-night': [null, null, null], 'tv-glow': [null, null, null], goodnight: [null, null, null],
-  'chill-moving': ['h-chill-drift', 'h-chill-drift', 'h-chill-drift']
+  'chill-moving': ['h-chill-sweep', 'h-chill-sweep', 'h-chill-sweep']
 };
 const WLED_EFFECTS = ['santa', 'carol-of-the-bells', 'dreidel', 'menorah-glow', 'menorah-lighting', 'menorah-silver'];
 const MENORAHS = ['menorah', 'menorah-glow', 'menorah-lighting', 'menorah-silver'];
@@ -210,7 +210,7 @@ check('all 8 vase and 26 halo designs present, plus the two Menorah variant desi
   const halo = Object.keys(catalog.designs).filter((k) => catalog.designs[k].for === 'halo' && !catalog.designs[k].hidden);
   assert.deepStrictEqual(vase, FX.map((f) => 'v-' + f[0]));
   assert.deepStrictEqual(vase, catalogLib.VASE_DESIGNS);
-  assert.deepStrictEqual(halo, Object.keys(HALOS).map((k) => 'h-' + k).concat(['h-menorah-glow', 'h-menorah-silver', 'h-chill', 'h-chill-drift']));
+  assert.deepStrictEqual(halo, Object.keys(HALOS).map((k) => 'h-' + k).concat(['h-menorah-glow', 'h-menorah-silver', 'h-chill', 'h-chill-sweep']));
   assert.strictEqual(halo.length, 30);
   assert.deepStrictEqual(Object.keys(catalog.designs).filter((k) => catalog.designs[k].hidden), ['h-check']);
 });
@@ -464,6 +464,26 @@ check('Menorah family: the night param on all four, the family, the lighting seq
   assert.strictEqual(catalogLib.nightFor({ y: 2027, m: 12, d: 31 }, cross), 3);
   assert.strictEqual(catalogLib.nightFor({ y: 2028, m: 1, d: 5 }, cross), 8);
   assert.strictEqual(catalogLib.nightFor({ y: 2028, m: 1, d: 6 }, cross), null);
+});
+
+check('Chill moving: the sweep halo on all three paintings, still vases, and bad sweep recipes refused', () => {
+  const m = catalog.moods.find((x) => x.id === 'chill-moving');
+  assert.strictEqual(m.vases.design, 'v-static');
+  assert.deepStrictEqual(m.vases.c, ['#c0407a', '#7a3ccf', '#c0407a', '#7a3ccf']);
+  const L = catalog.designs['h-chill-sweep'].pi[0];
+  assert.deepStrictEqual([L.kind, L.base, L.color, L.speed, L.core, L.fade, L.lead, L.gain, L.gap], ['sweep', '#2a2cff', '#9628d2', 4, 1.5, 1, 0.5, 1.6, 'mic']);
+  assert.deepStrictEqual(L.by, { drum: { core: 2, wallGain: 1 } });
+  const bad = (fn, re) => { const c = copy(catalog); fn(c.designs['h-chill-sweep'].pi[0]); assert.ok(catalogLib.validate(c, wall).some((x) => re.test(x)), String(re)); };
+  bad((x) => { x.speed = 0; }, /sweep speed/);
+  bad((x) => { x.fade = 0; }, /sweep fade/);
+  bad((x) => { x.gain = 9; }, /sweep gain/);
+  bad((x) => { x.gap = 'vase1'; }, /sweep gap/);
+  bad((x) => { x.by = { lamp: { core: 1 } }; }, /not a painting/);
+  bad((x) => { x.by = { drum: { wallGain: 0.5 } }; }, /wallGain must be 1 to 4/);
+  bad((x) => { x.color = '$col1'; }, /plain colours/);
+  const vase = copy(catalog);
+  vase.designs['v-static'].pi = [Object.assign({}, L)];
+  assert.ok(catalogLib.validate(vase, wall).some((x) => /sweep is for halos only/.test(x)));
 });
 
 check('sections and baseMa equal forest-render\'s; forest palette equals its PALETTE_HEX', () => {

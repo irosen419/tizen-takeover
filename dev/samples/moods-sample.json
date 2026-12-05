@@ -3224,30 +3224,34 @@
    "id": "chill-moving",
    "name": "Chill moving",
    "es": "Relajado en movimiento",
-   "desc": "Chill, drifting slowly around the frames while the vases breathe.",
-   "descEs": "Relajado, con colores que se mueven despacio y jarrones que respiran.",
+   "desc": "A purple band sweeps left to right over blue across the paintings; the vases stay still.",
+   "descEs": "Una franja morada recorre los cuadros de izquierda a derecha sobre azul; los jarrones quedan fijos.",
    "group": "wall",
    "sw": [
-    "#4247fd",
-    "#7344cc",
-    "#a24897",
-    "#c0407a"
+    "#2a2cff",
+    "#9628d2",
+    "#c0407a",
+    "#7a3ccf"
    ],
    "bri": 45,
-   "tags": [
-    "approx"
-   ],
+   "tags": [],
    "param": null,
    "pv": {
     "z": {
      "halo.guitar": [
-      "#5543eb"
+      "#2a2cff",
+      "#9628d2",
+      "#2a2cff"
      ],
      "halo.drum": [
-      "#7344cb"
+      "#2a2cff",
+      "#9628d2",
+      "#2a2cff"
      ],
      "halo.mic": [
-      "#a24897"
+      "#2a2cff",
+      "#9628d2",
+      "#2a2cff"
      ],
      "vase1": [
       "#c0407a"
@@ -3263,24 +3267,24 @@
      ]
     },
     "pat": {
-     "halo.guitar": "solid",
-     "halo.drum": "solid",
-     "halo.mic": "solid",
+     "halo.guitar": "gradient",
+     "halo.drum": "gradient",
+     "halo.mic": "gradient",
      "vase1": "solid",
      "vase2": "solid",
      "vase3": "solid",
      "vase4": "solid"
     },
-    "glint": null,
+    "glint": "#9628d2",
     "anim": "drift",
     "lvl": {
-     "halo.guitar": 0.82,
-     "halo.drum": 0.82,
-     "halo.mic": 0.82,
-     "vase1": 0.77,
-     "vase2": 0.77,
-     "vase3": 0.77,
-     "vase4": 0.77
+     "halo.guitar": 1,
+     "halo.drum": 1,
+     "halo.mic": 1,
+     "vase1": 1,
+     "vase2": 1,
+     "vase3": 1,
+     "vase4": 1
     }
    },
    "family": null,

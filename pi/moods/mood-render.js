@@ -21,6 +21,13 @@
 //   chase    { color, level?, width?: bulbs (3), speed?: bulbs/s (10), gap?: bulbs (range length) }
 //            a = 1 at a head, fading to 0 over `width` bulbs behind it
 //   pixels   { colors: [hex, ...] (one per bulb, repeated), level? }    (a = 1)
+//   sweep    { color, level?, gain?: 1..4 (1), pos: [one number per bulb, in range order],
+//              speed: pos units/s, gap: pos units between bands, core: fully lit within
+//              this of a band's centre, fade: then a cosine fade over this much,
+//              start?: pos of the first centre at t 0 (-(core + fade)) }
+//            a train of bands, `gap` apart, gliding toward higher pos. gain lifts the colour past 255 (drawn
+//            linearly above full, after gamma, then clipped by the power scale).
+//            a = 1 within `core`, cosine down to 0 at core + fade
 // Every layer has `ranges: [[first, last], ...]` (inclusive, 0..161). Bulbs no
 // layer covers, `plan.black` and 162-163 stay dark. Only the "thunder" event
 // (forest-render's dim groups) is drawn.
@@ -30,7 +37,7 @@ const F = require('./forest-render.js');
 
 const NAME = 'mood-render';
 const LAST_LIT = F.WALL.spare[0] - 1; // 161
-const KINDS = ['palette', 'solid', 'breathe', 'sparkle', 'chase', 'pixels'];
+const KINDS = ['palette', 'solid', 'breathe', 'sparkle', 'chase', 'pixels', 'sweep'];
 const FOREST_THUNDER = { size: [2, 4], depth: [0.5, 0.75], hold: [1, 2.5] };
 const MAX_LAYERS = 32;
 const MAX_RANGES = 64;
@@ -80,6 +87,13 @@ function layerWhy(l, plan, i) {
         inRange(l.hold[1], l.hold[0], 60))) return at + 'hold must be [min, max] seconds';
   } else if (l.kind === 'chase') {
     if (!optIn(l.width, 0.5, F.LED_COUNT) || !optIn(l.speed, 0, 200) || !optIn(l.gap, 1, F.LED_COUNT)) return at + 'width, speed or gap out of range';
+  } else if (l.kind === 'sweep') {
+    let n = 0;
+    for (const r of l.ranges) n += r[1] - r[0] + 1;
+    if (!Array.isArray(l.pos) || l.pos.length !== n || !l.pos.every((v) => inRange(v, -1000, 1000))) return at + 'needs one position per bulb';
+    if (!inRange(l.speed, 0.01, 200) || !inRange(l.gap, 0.5, 1000) || !inRange(l.core, 0, 1000) || !inRange(l.fade, 0.01, 1000)) return at + 'speed, gap, core or fade out of range';
+    if (!optIn(l.gain, 1, 4)) return at + 'gain must be 1 to 4';
+    if (!optIn(l.start, -1000, 1000)) return at + 'start out of range';
   }
   return '';
 }
@@ -126,6 +140,12 @@ function compile(plan) {
       c.spans = l.spans == null ? null : l.spans;
     } else if (l.kind === 'pixels') {
       c.colors = l.colors.map(hexRgb);
+    } else if (l.kind === 'sweep') {
+      const g = l.gain == null ? 1 : l.gain;
+      c.color = hexRgb(l.color).map((v) => v * g);
+      c.pos = l.pos.slice();
+      c.speed = l.speed; c.gap = l.gap; c.core = l.core; c.fade = l.fade;
+      c.start = l.start == null ? -(l.core + l.fade) : l.start;
     } else {
       c.color = hexRgb(l.color);
       c.min = l.min == null ? 0.2 : l.min;
@@ -205,6 +225,16 @@ function chaseAlpha(c, i, len, t) {
   return d < c.width ? 1 - d / c.width : 0;
 }
 
+// Distance from the nearest band centre, then the band's soft edge.
+function sweepAlpha(c, pos, t) {
+  const centre = (t * c.speed) % c.gap + c.start;
+  const u = pos - centre;
+  const d = Math.abs(u - c.gap * Math.round(u / c.gap));
+  if (d <= c.core) return 1;
+  if (d >= c.core + c.fade) return 0;
+  return 0.5 + 0.5 * Math.cos(Math.PI * (d - c.core) / c.fade);
+}
+
 function breatheLevel(c, t) {
   return c.min + (c.level - c.min) * (1 - Math.cos(2 * Math.PI * t / c.period)) / 2;
 }
@@ -216,9 +246,10 @@ function renderLinearPlan(plan, t, o) {
   const out = new Float64Array(F.LED_COUNT * 3);
   const seed = (o && o.seed != null ? o.seed : 1) >>> 0;
   for (const c of P.layers) {
+    let n = 0; // bulbs of this layer so far (a sweep's pos index)
     for (const r of c.ranges) {
       const len = r[1] - r[0] + 1;
-      for (let i = 0; i < len; i++) {
+      for (let i = 0; i < len; i++, n++) {
         const led = r[0] + i;
         const k = led * 3;
         let col;
@@ -233,6 +264,7 @@ function renderLinearPlan(plan, t, o) {
           if (c.kind === 'breathe') lvl = breatheLevel(c, t);
           else if (c.kind === 'sparkle') a = sparkleAlpha(c, led, t, seed);
           else if (c.kind === 'chase') a = chaseAlpha(c, i, len, t);
+          else if (c.kind === 'sweep') a = sweepAlpha(c, c.pos[n], t);
         }
         if (a === 1) {
           if (lvl === 1) { out[k] = col[0]; out[k + 1] = col[1]; out[k + 2] = col[2]; } else {
@@ -250,11 +282,14 @@ function renderLinearPlan(plan, t, o) {
   return out;
 }
 
-// Gamma then the fixed power scale, as forest-render's renderBase().
+// Gamma up to full; a sweep's gain above full stays linear (gamma of 255 is 255).
+const gammaOver = (v, g) => (v > 255 ? v : F.gammaValue(v, g));
+
+// Gamma then the fixed power scale, as forest-render's renderBase(); never above 255.
 function renderPlanBase(plan, t, o) {
   const lin = renderLinearPlan(plan, t, o);
   const scale = o.scale == null ? 1 : o.scale;
-  for (let k = 0; k < lin.length; k++) lin[k] = F.gammaValue(lin[k], o.gamma) * scale;
+  for (let k = 0; k < lin.length; k++) lin[k] = Math.min(255, gammaOver(lin[k], o.gamma) * scale);
   return lin;
 }
 
@@ -274,7 +309,7 @@ function peakLinear(plan) {
     let top;
     if (c.kind === 'palette') top = [0, 1, 2].map((ch) => Math.max.apply(null, c.table.map((x) => x[ch])) * c.level);
     else if (c.kind === 'breathe') top = c.color.map((v) => v * Math.max(c.level, c.min));
-    else if (c.kind !== 'pixels') top = c.color.map((v) => v * c.level);
+    else if (c.kind !== 'pixels') top = c.color.map((v) => v * c.level); // a sweep's colour already holds its gain
     for (const r of c.ranges) {
       for (let led = r[0]; led <= r[1]; led++) {
         const v = c.kind === 'pixels' ? c.colors[(led - r[0]) % c.colors.length].map((x) => x * c.level) : top;
@@ -287,22 +322,64 @@ function peakLinear(plan) {
   return out;
 }
 
+// The frames power is planned on (gamma'd, unscaled). Most plans: one, every
+// bulb at its brightest. A plan of only solid, pixels and sweep layers that all
+// glide alike repeats every gap / speed seconds and never lights every bulb at
+// once: one frame per SWEEP_SAMPLES-th of a period, each a true bound for its
+// slice: drawn at the slice's middle with every band's core widened by half a
+// slice (no bulb is nearer a centre anywhere in the slice), each bulb then at
+// the brighter of that and the bands-off picture (a blend lies between the two).
+const SWEEP_SAMPLES = 400;
+function powerFrames(plan, gamma) {
+  const P = compile(plan);
+  const g = (lin) => lin.map((v) => gammaOver(v, gamma));
+  const sweeps = P.layers.filter((c) => c.kind === 'sweep');
+  const steady = P.layers.every((c) => c.kind === 'solid' || c.kind === 'pixels' || c.kind === 'sweep');
+  const alike = sweeps.every((c) => c.speed === sweeps[0].speed && c.gap === sweeps[0].gap);
+  // the bound below holds for one band layer per bulb
+  const seen = new Uint8Array(F.LED_COUNT);
+  let shared = false;
+  sweeps.forEach((c) => c.ranges.forEach((r) => { for (let led = r[0]; led <= r[1]; led++) { if (seen[led]) shared = true; seen[led] = 1; } }));
+  if (!sweeps.length || !steady || !alike || shared) return [g(peakLinear(plan))];
+  const period = sweeps[0].gap / sweeps[0].speed;
+  const half = sweeps[0].gap / SWEEP_SAMPLES / 2;
+  const dark = (lin) => {
+    for (const r of P.black) lin.fill(0, r[0] * 3, (r[1] + 1) * 3);
+    for (let led = F.WALL.spare[0]; led <= F.WALL.spare[1]; led++) lin.fill(0, led * 3, led * 3 + 3);
+    return lin;
+  };
+  // same plan, every band's core half a slice wider; the start stays where it was
+  const wide = Object.assign({}, plan, { layers: plan.layers.map((l) => (l.kind === 'sweep'
+    ? Object.assign({}, l, { core: l.core + half, start: l.start == null ? -(l.core + l.fade) : l.start }) : l)) });
+  const off = dark(renderLinearPlan(Object.assign({}, plan, { layers: plan.layers.filter((l) => l.kind !== 'sweep') }), 0, { seed: 1 }));
+  const out = [];
+  for (let k = 0; k < SWEEP_SAMPLES; k++) {
+    const lin = dark(renderLinearPlan(wide, period * (k + 0.5) / SWEEP_SAMPLES, { seed: 1 }));
+    out.push(g(lin.map((v, i) => Math.max(v, off[i]))));
+  }
+  return out;
+}
+
 // One scale for every frame. The forest wash uses forest-render's own; any other
-// plan the brightest-possible frame, trimmed until its rounded form stays 1% under max-ma.
+// plan its brightest power frame, trimmed until the rounded form of every power
+// frame stays 1% under max-ma.
 function planScale(plan, o) {
   if (compile(plan).forest) return F.fixedScale({ spans: o.spans, gamma: o.gamma, maxMa: o.maxMa, bri: o.bri, ledMa: o.ledMa });
-  const peak = peakLinear(plan).map((v) => F.gammaValue(v, o.gamma));
-  const part = F.ledPartMa(peak, o.bri, o.ledMa);
+  const frames = powerFrames(plan, o.gamma)
+    .map((f) => ({ f, part: F.ledPartMa(f, o.bri, o.ledMa) }))
+    .sort((a, b) => b.part - a.part);
+  const part = frames[0].part;
   let scale = part > 0 ? Math.min(1, (o.maxMa - F.BASE_MA) / part) : 1;
   const limit = o.maxMa - Math.max(1, 0.01 * o.maxMa);
-  const rounded = (s) => F.estimateMa(peak.map((v) => Math.round(v * s)), o.bri, o.ledMa);
+  const all = frames.map((x) => x.f);
+  const rounded = (s) => Math.max.apply(null, all.map((f) => F.estimateMa(f.map((v) => Math.round(Math.min(255, v * s))), o.bri, o.ledMa)));
   for (let tries = 0; tries < 400 && rounded(scale) > limit; tries++) scale *= 0.995;
   return scale;
 }
 
 function peakMa(plan, o, scale) {
   if (compile(plan).forest) return F.BASE_MA + F.peakLedPart({ spans: o.spans, gamma: o.gamma, bri: o.bri, ledMa: o.ledMa }, 256) * scale;
-  return F.BASE_MA + F.ledPartMa(peakLinear(plan).map((v) => F.gammaValue(v, o.gamma) * scale), o.bri, o.ledMa);
+  return F.BASE_MA + Math.max.apply(null, powerFrames(plan, o.gamma).map((f) => F.ledPartMa(f.map((v) => Math.min(255, v * scale)), o.bri, o.ledMa)));
 }
 
 // ---------- trigger, args, lines ----------
@@ -346,8 +423,8 @@ const USAGE = 'usage: node mood-render.js --plan <file|-> ' + F.USAGE.replace(/^
 
 module.exports = {
   NAME, KINDS, LAST_LIT, STOPPED_LINE, USAGE, forest: F,
-  checkPlan, isForestWash, compile, paletteColorOf, hash01, sparkleAlpha, chaseAlpha, breatheLevel,
-  renderLinearPlan, renderPlanBase, renderPlanFrame, peakLinear, planScale, peakMa,
+  checkPlan, isForestWash, compile, paletteColorOf, hash01, sparkleAlpha, chaseAlpha, sweepAlpha, breatheLevel,
+  renderLinearPlan, renderPlanBase, renderPlanFrame, peakLinear, powerFrames, planScale, peakMa,
   parseMoodTrigger, parseMoodArgs, streamingLine, thunderLine,
 };
 
