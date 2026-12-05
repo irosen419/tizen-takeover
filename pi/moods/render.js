@@ -244,6 +244,7 @@ const overlaps = (ra, rb) => ra.some((a) => rb.some((b) => a[0] <= b[1] && b[0] 
 function mergeLayers(layers) {
   const out = [];
   layers.forEach((l) => {
+    if (l.kind === 'sweep') { out.push(l); return; } // its pos runs with its own ranges
     for (let i = out.length - 1; i >= 0; i--) {
       if (sameButRanges(out[i], l) && out[i].ranges.length + l.ranges.length <= MAX_RANGES) {
         const between = out.slice(i + 1);

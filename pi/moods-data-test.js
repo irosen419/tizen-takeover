@@ -480,6 +480,7 @@ check('Chill moving: the sweep halo on all three paintings, still vases, and bad
   bad((x) => { x.gap = 'vase1'; }, /sweep gap/);
   bad((x) => { x.by = { lamp: { core: 1 } }; }, /not a painting/);
   bad((x) => { x.by = { drum: { wallGain: 0.5 } }; }, /wallGain must be 1 to 4/);
+  bad((x) => { x.color = '$col1'; }, /plain colours/);
   const vase = copy(catalog);
   vase.designs['v-static'].pi = [Object.assign({}, L)];
   assert.ok(catalogLib.validate(vase, wall).some((x) => /sweep is for halos only/.test(x)));

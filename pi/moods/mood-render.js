@@ -325,8 +325,10 @@ function peakLinear(plan) {
 // The frames power is planned on (gamma'd, unscaled). Most plans: one, every
 // bulb at its brightest. A plan of only solid, pixels and sweep layers that all
 // glide alike repeats every gap / speed seconds and never lights every bulb at
-// once: SWEEP_SAMPLES frames over one period, each bulb at its brightest of two
-// neighbouring samples (so a peak between samples is covered).
+// once: one frame per SWEEP_SAMPLES-th of a period, each a true bound for its
+// slice: drawn at the slice's middle with every band's core widened by half a
+// slice (no bulb is nearer a centre anywhere in the slice), each bulb then at
+// the brighter of that and the bands-off picture (a blend lies between the two).
 const SWEEP_SAMPLES = 400;
 function powerFrames(plan, gamma) {
   const P = compile(plan);
@@ -334,27 +336,33 @@ function powerFrames(plan, gamma) {
   const sweeps = P.layers.filter((c) => c.kind === 'sweep');
   const steady = P.layers.every((c) => c.kind === 'solid' || c.kind === 'pixels' || c.kind === 'sweep');
   const alike = sweeps.every((c) => c.speed === sweeps[0].speed && c.gap === sweeps[0].gap);
-  if (!sweeps.length || !steady || !alike) return [g(peakLinear(plan))];
+  // the bound below holds for one band layer per bulb
+  const seen = new Uint8Array(F.LED_COUNT);
+  let shared = false;
+  sweeps.forEach((c) => c.ranges.forEach((r) => { for (let led = r[0]; led <= r[1]; led++) { if (seen[led]) shared = true; seen[led] = 1; } }));
+  if (!sweeps.length || !steady || !alike || shared) return [g(peakLinear(plan))];
   const period = sweeps[0].gap / sweeps[0].speed;
-  const at = (k) => {
-    const lin = renderLinearPlan(plan, period * k / SWEEP_SAMPLES, { seed: 1 });
+  const half = sweeps[0].gap / SWEEP_SAMPLES / 2;
+  const dark = (lin) => {
     for (const r of P.black) lin.fill(0, r[0] * 3, (r[1] + 1) * 3);
     for (let led = F.WALL.spare[0]; led <= F.WALL.spare[1]; led++) lin.fill(0, led * 3, led * 3 + 3);
-    return g(lin);
+    return lin;
   };
+  // same plan, every band's core half a slice wider; the start stays where it was
+  const wide = Object.assign({}, plan, { layers: plan.layers.map((l) => (l.kind === 'sweep'
+    ? Object.assign({}, l, { core: l.core + half, start: l.start == null ? -(l.core + l.fade) : l.start }) : l)) });
+  const off = dark(renderLinearPlan(Object.assign({}, plan, { layers: plan.layers.filter((l) => l.kind !== 'sweep') }), 0, { seed: 1 }));
   const out = [];
-  let prev = at(0);
-  for (let k = 1; k <= SWEEP_SAMPLES; k++) {
-    const cur = at(k);
-    out.push(cur.map((v, i) => Math.max(v, prev[i])));
-    prev = cur;
+  for (let k = 0; k < SWEEP_SAMPLES; k++) {
+    const lin = dark(renderLinearPlan(wide, period * (k + 0.5) / SWEEP_SAMPLES, { seed: 1 }));
+    out.push(g(lin.map((v, i) => Math.max(v, off[i]))));
   }
   return out;
 }
 
 // One scale for every frame. The forest wash uses forest-render's own; any other
-// plan its brightest power frame, trimmed until the rounded form of its brightest
-// few stays 1% under max-ma.
+// plan its brightest power frame, trimmed until the rounded form of every power
+// frame stays 1% under max-ma.
 function planScale(plan, o) {
   if (compile(plan).forest) return F.fixedScale({ spans: o.spans, gamma: o.gamma, maxMa: o.maxMa, bri: o.bri, ledMa: o.ledMa });
   const frames = powerFrames(plan, o.gamma)
@@ -363,8 +371,8 @@ function planScale(plan, o) {
   const part = frames[0].part;
   let scale = part > 0 ? Math.min(1, (o.maxMa - F.BASE_MA) / part) : 1;
   const limit = o.maxMa - Math.max(1, 0.01 * o.maxMa);
-  const top = frames.slice(0, 8).map((x) => x.f);
-  const rounded = (s) => Math.max.apply(null, top.map((f) => F.estimateMa(f.map((v) => Math.round(Math.min(255, v * s))), o.bri, o.ledMa)));
+  const all = frames.map((x) => x.f);
+  const rounded = (s) => Math.max.apply(null, all.map((f) => F.estimateMa(f.map((v) => Math.round(Math.min(255, v * s))), o.bri, o.ledMa)));
   for (let tries = 0; tries < 400 && rounded(scale) > limit; tries++) scale *= 0.995;
   return scale;
 }

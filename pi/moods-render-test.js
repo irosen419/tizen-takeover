@@ -283,6 +283,16 @@ check('power: a sweep plan is planned on its real frames, and every frame stays 
   }
   assert.ok(worst <= 800, String(worst));
   assert.ok(M.peakMa(plan, o, s) <= 800);
+  // a band narrower than a sample step is still counted (review: it used to read 264 mA, real 4719)
+  const pos = []; for (let i = 0; i < 162; i++) pos.push(3 + (i % 2));
+  const thin = { v: 1, layers: [{ kind: 'sweep', ranges: [[0, 161]], color: '#ffffff', gain: 4, pos, speed: 1, gap: 200, core: 0, fade: 0.1 }] };
+  const st = M.planScale(thin, o);
+  let w2 = 0;
+  for (let t = 2.5; t < 4.5; t += 0.002) w2 = Math.max(w2, F.estimateMa(M.renderPlanFrame(thin, t, O({ gamma: 2.2, scale: st }), null), 255, o.ledMa));
+  assert.ok(w2 > 600 && w2 <= 800, String(w2));
+  // two band layers on one bulb: back to the every-bulb-at-its-brightest bound
+  const two = { v: 1, layers: [thin.layers[0], Object.assign({}, thin.layers[0], { color: '#ff0000' })] };
+  assert.strictEqual(M.powerFrames(two, 2.2).length, 1);
   // a lower board brightness lets it be brighter, never past a scale of 1
   assert.ok(M.planScale(plan, Object.assign({}, o, { bri: 90 })) > s);
 });

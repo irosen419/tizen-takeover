@@ -483,6 +483,7 @@ function checkWledDesign(d, id, catalog, p) {
 function checkSweep(L, d, what, p) {
   const num = (v, lo, hi) => typeof v === 'number' && isFinite(v) && v >= lo && v <= hi;
   if (d.for !== 'halo') p(what + ' a sweep is for halos only');
+  if (!isHex(L.color) || (L.base !== undefined && !isHex(L.base))) p(what + ' sweep color and base must be plain colours (no tokens)');
   if (!num(L.speed, 0.1, 50)) p(what + ' sweep speed must be 0.1 to 50 columns a second');
   if (!num(L.core, 0, 20)) p(what + ' sweep core must be 0 to 20 columns');
   if (!num(L.fade, 0.1, 20)) p(what + ' sweep fade must be 0.1 to 20 columns');
