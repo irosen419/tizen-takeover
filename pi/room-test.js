@@ -90,6 +90,10 @@ check('lamp and bars: music lights on match a running engine; a preset matches w
   assert.strictEqual(l.match, false);
   l = room.build(src({ lamps: Object.assign({}, LAMPS_OFF, { offReason: 'gave-way', gaveWay: ['lamp'] }) }), T).lamps;
   assert.deepStrictEqual([l.wanted, l.holder, l.match, l.note], [null, 'outside', null, 'music lights off: lamp set another way']);
+  l = room.build(src({ lamps: Object.assign({}, LAMPS_OFF, { offReason: 'gave-way', gaveWay: ['lamp'], follow: true, followPaused: true }) }), T).lamps;
+  assert.strictEqual(l.note, 'music lights off: lamp set another way; Lights follow paused');
+  l = room.build(src({ lamps: Object.assign({}, LAMPS_OFF, { follow: true, followPaused: false }) }), T).lamps;
+  assert.strictEqual(l.note, undefined, 'follow going: no note');
 });
 
 check('room bulbs: the hub\'s scene still holding matches; a change since is Home Assistant\'s (no difference); no scene compares nothing', () => {

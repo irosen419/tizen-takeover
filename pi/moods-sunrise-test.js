@@ -392,6 +392,39 @@ async function main() {
     await c2.close();
   });
 
+  await check('controller: the lamp or bars switched on or off since the start are left alone at minute 11; unchanged (or not known) they join', async () => {
+    const run = async (lamps, flip) => {
+      const fw = fakeWled();
+      const tm = fakeTimers();
+      const lt = fakeLights();
+      const logs = [];
+      let clock = 1000;
+      let reads = 0;
+      const c = ctl.createController({ env: { WLED_URL: URL0 }, dataDir: tmpDir(), timers: tm, now: () => clock, today: () => TODAY, request: fw.request, lights: lt, log: (l) => logs.push(l),
+        lampsOn: () => { reads += 1; return lamps ? Promise.resolve(Object.assign({}, lamps)) : Promise.reject(new Error('no HA')); } });
+      lt.looks.get = c.looks;
+      c.start();
+      await c.set('sunrise');
+      await settle();
+      if (flip) flip(lamps);
+      for (let k = 1; k <= 72; k++) { clock += 10000; tm.run(); await settle(); }
+      await c.close();
+      return { changes: lt.changes, logs, reads };
+    };
+    let r = await run({ lamp: false, bars: false });
+    assert.deepStrictEqual(r.changes.slice(0, 2), ['mood-sunrise-g66', 'mood-sunrise-g68'], 'unchanged: they join at minute 11 as before');
+    assert.strictEqual(r.reads, 2, 'read at the start and once before joining');
+    r = await run({ lamp: true, bars: true }, (l) => { l.lamp = false; });
+    assert.deepStrictEqual(r.changes, [], 'the lamp switched off after it started: both left alone');
+    assert.ok(r.logs.indexOf('moods: lamp or bars switched on or off since the time lapse started, it leaves them alone') >= 0);
+    r = await run({ lamp: false, bars: false }, (l) => { l.bars = true; });
+    assert.deepStrictEqual(r.changes, [], 'switched on another way: left alone too');
+    r = await run({ lamp: null, bars: false }, (l) => { l.lamp = true; });
+    assert.deepStrictEqual(r.changes.slice(0, 1), ['mood-sunrise-g66'], 'not known at the start: no check for that light');
+    r = await run(null);
+    assert.deepStrictEqual(r.changes.slice(0, 1), ['mood-sunrise-g66'], 'Home Assistant not answering: as before');
+  });
+
   await check('controller: three frames in a row not taken stop it (problem "sunrise"); one missed frame is made up by the next', async () => {
     const fw = fakeWled();
     const tm = fakeTimers();

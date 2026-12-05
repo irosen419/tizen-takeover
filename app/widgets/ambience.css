@@ -640,6 +640,9 @@
 .am-fsw.is-on .am-fsw-track { background: #f0b45a; }
 .am-fsw.is-on .am-fsw-knob { background: #1a1206; -webkit-transform: translateX(1.2rem); transform: translateX(1.2rem); }
 .am-fsw.is-pending { opacity: 0.75; }
+/* Paused (the lights were set another way): off, with a warm ring that says follow is still armed. */
+.am-fsw.am-fs-paused .am-fsw-track { box-shadow: inset 0 0 0 0.12rem rgba(240, 180, 90, 0.6); }
+.am-fsw.am-fs-paused .am-fsw-word { color: #f2c98a; }
 .motion-fade .am-fsw-knob { -webkit-transition: none; transition: none; }
 @media (prefers-reduced-motion: reduce) { .am-fsw-knob { -webkit-transition: none; transition: none; } }
 .am-fsw-words { display: block; min-width: 0; flex: 1 1 auto; }

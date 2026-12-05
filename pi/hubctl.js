@@ -1808,6 +1808,7 @@ function lightsStatusLines(st) {
 
 // "Follow Spotify: on (...)." (status line and the reply to lights follow)
 function lightsFollowText(st) {
+  if (st.settings.follow && st.settings.followPaused) return 'Follow Spotify: paused (the lamp or bars were set another way, so Spotify starts leave them alone; ./hub lights follow on to follow again).';
   return st.settings.follow
     ? 'Follow Spotify: on (music lights switch on when Spotify starts playing on Home Hub, the Pi\'s speaker).'
     : 'Follow Spotify: off (./hub lights follow on: music lights switch on when Spotify starts on Home Hub).';

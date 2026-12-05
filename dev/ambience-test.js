@@ -802,6 +802,42 @@ async function main() {
       } finally { await pg.ctx.close(); }
     });
 
+    await check('Follow music paused (the lights set another way): the switch shows off with "Paused" and why; OK turns it on again; Spanish fits', async () => {
+      const pause = async () => {
+        await request(fp.port, 'POST', '/api/lights', { follow: true, on: true });
+        await request(fp.port, 'POST', '/api/lights/engine', { state: 'off', events: [{ type: 'gave-way', lights: ['lamp'] }] });
+        const st = await lightsNow();
+        assert(st.follow === true && st.followPaused === true && st.on === false, 'not paused: ' + JSON.stringify(st));
+      };
+      await pause();
+      const pg = await open({ pi: fp });
+      try {
+        await pg.evaluate(() => window.HUB_TEST.openPanel('ambience'));
+        await until(() => pg.evaluate(() => window.HUB_TEST.open() === 'ambience' && !window.HUB_TEST.busy() && !!document.querySelector('#panel .am-fsw')), 5000, 'no switch');
+        let f = await fsw(pg);
+        assert(f.on === 'false' && f.word === 'Paused' && !f.change, 'paused: ' + JSON.stringify(f));
+        const line = await pg.evaluate(() => document.querySelector('#panel .am-fsw-line').textContent);
+        assert(/set the lights another way/.test(line), 'line: ' + line);
+        assert(await pg.evaluate(() => document.querySelector('#panel .am-fsw').className.indexOf('am-fs-paused') >= 0), 'no paused look');
+        await rest();
+        await pg.evaluate(() => document.querySelector('#panel .am-fsw').click());
+        await until(async () => { const st = await lightsNow(); return st.followPaused === false && st.on === true; }, 4000, 'the tap did not start it again');
+        await until(async () => (await fsw(pg)).on === 'true', 3000, 'the switch never showed on');
+        assert(!pg.ctx.errors.length, 'console: ' + pg.ctx.errors.join(' | '));
+      } finally { await pg.ctx.close(); }
+      await pause();
+      const es = await open({ pi: fp, lang: 'es', grow: true });
+      try {
+        await es.evaluate(() => window.HUB_TEST.openPanel('ambience'));
+        await until(() => es.evaluate(() => window.HUB_TEST.open() === 'ambience' && !window.HUB_TEST.busy() && !!document.querySelector('#panel .am-fsw')), 5000, 'no switch');
+        assert(/^En pausa/.test((await fsw(es)).word), 'es word: ' + (await fsw(es)).word);
+        const bad = await fitFollow(es);
+        assert(!bad.length, 'fit: ' + bad.join(' | '));
+      } finally { await es.ctx.close(); }
+      await request(fp.port, 'POST', '/api/lights', { follow: false, on: false });
+      await request(fp.port, 'POST', '/api/moods/off', {});
+    });
+
     await check('Follow music in Spanish +25% with the choices up: "Seguir la música", every word whole, nothing outside the panel; tablet taps work', async () => {
       const pg = await open({ pi: fp, lang: 'es', grow: true, viewport: { width: 1280, height: 800 }, touch: true, query: '&as=tablet' });
       try {
