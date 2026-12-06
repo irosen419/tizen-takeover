@@ -13,7 +13,7 @@
      "spc": 0,
      "of": 0,
      "on": true,
-     "bri": 11,
+     "bri": 38,
      "col": [
       [
        255,
@@ -42,7 +42,7 @@
      "spc": 0,
      "of": 0,
      "on": true,
-     "bri": 11,
+     "bri": 38,
      "col": [
       [
        255,
@@ -71,7 +71,7 @@
      "spc": 0,
      "of": 0,
      "on": true,
-     "bri": 11,
+     "bri": 38,
      "col": [
       [
        255,
@@ -100,7 +100,7 @@
      "spc": 0,
      "of": 0,
      "on": true,
-     "bri": 11,
+     "bri": 38,
      "col": [
       [
        255,
@@ -123,13 +123,13 @@
     },
     {
      "id": 4,
-     "start": 29,
+     "start": 46,
      "stop": 50,
      "grp": 1,
      "spc": 0,
      "of": 0,
      "on": true,
-     "bri": 26,
+     "bri": 89,
      "col": [
       [
        255,
@@ -153,12 +153,12 @@
     {
      "id": 5,
      "start": 50,
-     "stop": 112,
+     "stop": 64,
      "grp": 1,
      "spc": 0,
      "of": 0,
      "on": true,
-     "bri": 26,
+     "bri": 89,
      "col": [
       [
        255,
@@ -181,13 +181,13 @@
     },
     {
      "id": 6,
-     "start": 141,
+     "start": 158,
      "stop": 162,
      "grp": 1,
      "spc": 0,
      "of": 0,
      "on": true,
-     "bri": 26,
+     "bri": 89,
      "col": [
       [
        255,
@@ -312,12 +312,10 @@
   }
  ],
  "budget": {
-  "ma": 796,
-  "scale": 0.1026
+  "ma": 797,
+  "scale": 0.3495
  },
- "approx": [
-  "sides"
- ],
+ "approx": [],
  "uses": {
   "fx": [
    "Solid"

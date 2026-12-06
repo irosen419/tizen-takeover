@@ -769,7 +769,7 @@ async function startRealPi(o) {
       assert(hero === 162, hero + ' bulbs in the hero');
       // The real resource tags "Pi-drawn" only where an engine can draw the mood.
       const tags = await rp.evaluate(() => { const o = {}; document.querySelectorAll('#panel .md-card').forEach((c) => { o[c.getAttribute('data-mood')] = [].map.call(c.querySelectorAll('.md-tag'), (t) => t.textContent).join('/'); }); return o; });
-      assert(/Pi-drawn/.test(tags.rainforest) && /Pi-drawn/.test(tags['rainforest-storm']) && !/Pi-drawn/.test(tags.christmas) && /Approximate/.test(tags.sunset), JSON.stringify(tags));
+      assert(/Pi-drawn/.test(tags.rainforest) && /Pi-drawn/.test(tags['rainforest-storm']) && !/Pi-drawn/.test(tags.christmas) && /Approximate/.test(tags.menorah) && !/Approximate/.test(tags.sunset), JSON.stringify(tags));
       assert((await panelInfo(rp)).focus === 'mood:off', 'first focus');
       // The Menorah family: four cards together on the rail, each labelled.
       const fam = await rp.evaluate(() => [].map.call(document.querySelectorAll('#panel .md-card.is-fam'), (c) => c.getAttribute('data-mood') + ':' + c.querySelector('.md-fam').textContent));
