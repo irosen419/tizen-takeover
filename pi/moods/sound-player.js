@@ -491,45 +491,93 @@ function decodePcm(file, onProc) {
   });
 }
 
-// A loop with no gap: one pw-play reads raw sound from a pipe and is fed the
-// same crossfaded loop for as long as it runs. Same handle as pwPlay's.
-function pwLoop(log, fallback) {
+/*
+ * A WAV header for a stream with no end: both sizes are the largest a WAV can
+ * say (about 6 hours of 48 kHz stereo). pw-play reads WAV from stdin ("-")
+ * through libsndfile on every PipeWire version; its `--raw` option is newer
+ * than Debian 12's PipeWire, which refuses it and exits at once.
+ */
+function wavHeader() {
+  const h = Buffer.alloc(44);
+  h.write('RIFF', 0, 'ascii');
+  h.writeUInt32LE(0xFFFFFFFF, 4);
+  h.write('WAVE', 8, 'ascii');
+  h.write('fmt ', 12, 'ascii');
+  h.writeUInt32LE(16, 16);
+  h.writeUInt16LE(1, 20);                       // PCM
+  h.writeUInt16LE(2, 22);                       // stereo
+  h.writeUInt32LE(LOOP_RATE, 24);
+  h.writeUInt32LE(LOOP_RATE * LOOP_FRAME, 28);  // bytes a second
+  h.writeUInt16LE(LOOP_FRAME, 32);
+  h.writeUInt16LE(16, 34);                      // bits
+  h.write('data', 36, 'ascii');
+  h.writeUInt32LE(0xFFFFFFFF, 40);
+  return h;
+}
+
+// A loop with no gap: one pw-play reads a WAV stream from a pipe and is fed
+// the same crossfaded loop for as long as it runs. Same handle as pwPlay's.
+// A pw-play that fails within LOOP_DIES_MS (an option it does not know, a
+// stream it cannot read) hands over to plain playback at once, and every
+// later loop plays the plain way until the unit restarts (unless the plain
+// play dies as fast too: then PipeWire was the problem).
+// `d` lets tests drive it: spawn, decode, now.
+const LOOP_DIES_MS = 3000;
+function pwLoop(log, fallback, d) {
+  const dd = d || {};
+  const spawn = dd.spawn || childProcess.spawn;
+  const decode = dd.decode || decodePcm;
+  const clock = dd.now || Date.now;
   let said = false;
+  let broken = false;      // the gapless pw-play failed once: plain from now on
   return function playLoop(file, volume) {
+    if (broken) return fallback(file, volume);
     let exitFn = () => {};
     let ended = false;
     let stopped = false;
     let dec = null;
     let player = null;
     let began = 0;
-    let inner = null;      // the plain pw-play used when ffmpeg is not usable
+    let inner = null;      // the plain pw-play used when the gapless one is not usable
     const end = () => { if (!ended) { ended = true; exitFn(); } };
     const useFallback = (why) => {
-      if (stopped || inner) return;
+      if (stopped || inner || ended) return;
       if (!said) { said = true; log('mood sounds: no gapless loop (' + why + '), using plain playback'); }
-      began = Date.now();
+      began = clock();
+      const at = began;
       inner = fallback(file, volume);
-      inner.onExit(end);
+      // The plain play failing as fast means PipeWire itself was not ready,
+      // not the gapless way: try gapless again next time.
+      inner.onExit(() => { if (clock() - at < LOOP_DIES_MS) broken = false; end(); });
     };
-    decodePcm(file, (p) => { dec = p; }).then((pcm) => {
+    decode(file, (p) => { dec = p; }).then((pcm) => {
       if (stopped) return;
       const loop = crossfade(pcm, LOOP_FADE_S * LOOP_RATE);
       try {
-        player = childProcess.spawn('pw-play', ['--raw', '--rate', String(LOOP_RATE), '--channels', '2', '--format', 's16', '--volume', String(volume), '-'], { stdio: ['pipe', 'ignore', 'ignore'] });
-      } catch (e) { useFallback('cannot start pw-play'); return; }
-      began = Date.now();
-      player.on('error', () => { if (!said) { said = true; log('mood sounds: cannot start pw-play'); } end(); });
-      player.on('exit', end);
+        player = spawn('pw-play', ['--volume', String(volume), '-'], { stdio: ['pipe', 'ignore', 'ignore'] });
+      } catch (e) { broken = true; useFallback('cannot start pw-play'); return; }
+      began = clock();
+      let gone = false;
+      const died = (code) => {
+        if (gone) return;
+        gone = true;
+        if (!stopped && code !== 0 && clock() - began < LOOP_DIES_MS) {
+          broken = true;
+          useFallback('pw-play stopped at once');
+        } else end();
+      };
+      player.on('error', () => died(-1));
+      player.on('exit', (code) => died(code));
       player.stdin.on('error', () => { /* pw-play ended */ });
       let at = 0;
       const pump = () => {
-        while (!stopped && !ended) {
+        while (!stopped && !gone) {
           const chunk = loop.subarray(at, Math.min(loop.length, at + LOOP_CHUNK));
           at = (at + chunk.length) % loop.length;
           if (!player.stdin.write(chunk)) { player.stdin.once('drain', pump); return; }
         }
       };
-      pump();
+      if (player.stdin.write(wavHeader())) pump(); else player.stdin.once('drain', pump);
     }, (e) => useFallback(e && e.code === 'ENOENT' ? 'ffmpeg not installed' : 'could not decode'));
     return {
       stop: () => {
@@ -723,6 +771,6 @@ function main(argv) {
   process.on('SIGINT', quit);
 }
 
-module.exports = { createPlayer, btWatcher, speakerReporter, crossfade, pwLoop, parseEnv, fileStore, filesOf, SAFE_NAME };
+module.exports = { createPlayer, btWatcher, speakerReporter, crossfade, pwLoop, wavHeader, parseEnv, fileStore, filesOf, SAFE_NAME };
 
 if (require.main === module) main(process.argv.slice(2));
