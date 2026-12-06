@@ -232,6 +232,103 @@ async function main() {
     assert.strictEqual(SP.crossfade(Buffer.alloc(10), 600).length, 8, 'too short to fade');
   });
 
+  // A pretend pw-play for pwLoop: records its arguments and what it is fed.
+  function fakeLoopWorld() {
+    const EventEmitter = require('events');
+    const w = { t: 1000, spawned: [], plain: [], logs: [] };
+    w.spawn = (cmd, args) => {
+      const p = new EventEmitter();
+      p.cmd = cmd;
+      p.args = args;
+      p.fed = [];
+      p.stdin = new EventEmitter();
+      p.stdin.write = (b) => { p.fed.push(Buffer.from(b)); return p.fed.length < 3; };
+      p.kill = () => {};
+      w.spawned.push(p);
+      return p;
+    };
+    w.fallback = (file, vol) => {
+      const h = { file, vol, exit: null, stopped: false };
+      w.plain.push(h);
+      return { stop: () => { h.stopped = true; }, onExit: (fn) => { h.exit = fn; } };
+    };
+    const pcm = Buffer.alloc(48000 * 4 * 2);
+    w.loop = SP.pwLoop((l) => w.logs.push(l), w.fallback, { spawn: w.spawn, decode: () => Promise.resolve(pcm), now: () => w.t });
+    return w;
+  }
+
+  await check('gapless loop: pw-play gets a WAV stream on stdin, never --raw (Debian 12 pw-play has no --raw)', async () => {
+    const w = fakeLoopWorld();
+    w.loop('/c/rain.ogg', 0.5);
+    await flush();
+    assert.strictEqual(w.spawned.length, 1);
+    const p = w.spawned[0];
+    assert.strictEqual(p.cmd, 'pw-play');
+    assert.deepStrictEqual(p.args, ['--volume', '0.5', '-']);
+    assert.ok(p.args.every((a) => !/^--(raw|rate|channels|format)/.test(a)), 'only options every pw-play knows');
+    const h = p.fed[0];
+    assert.strictEqual(h.length, 44);
+    assert.strictEqual(h.toString('ascii', 0, 4), 'RIFF');
+    assert.strictEqual(h.toString('ascii', 8, 16), 'WAVEfmt ');
+    assert.strictEqual(h.readUInt16LE(20), 1, 'PCM');
+    assert.strictEqual(h.readUInt16LE(22), 2, 'stereo');
+    assert.strictEqual(h.readUInt32LE(24), 48000);
+    assert.strictEqual(h.readUInt16LE(34), 16);
+    assert.strictEqual(h.toString('ascii', 36, 40), 'data');
+    assert.ok(p.fed.length >= 2 && p.fed[1].length > 0, 'sound follows the header');
+  });
+
+  await check('gapless loop: a pw-play that dies at once (unknown option) hands over to plain playback, and later loops go plain', async () => {
+    const w = fakeLoopWorld();
+    let exits = 0;
+    const h = w.loop('/c/rain.ogg', 0.5);
+    h.onExit(() => { exits++; });
+    await flush();
+    w.t += 20;
+    w.spawned[0].emit('exit', 255);
+    assert.strictEqual(w.plain.length, 1, 'plain playback took over');
+    assert.strictEqual(w.plain[0].file, '/c/rain.ogg');
+    assert.strictEqual(w.plain[0].vol, 0.5);
+    assert.strictEqual(exits, 0, 'the sound did not stop');
+    assert.strictEqual(h.startedAt(), w.t, 'startedAt is when the plain play began');
+    assert.deepStrictEqual(w.logs, ['mood sounds: no gapless loop (pw-play stopped at once), using plain playback']);
+    w.plain[0].exit();
+    assert.strictEqual(exits, 1, 'the plain play ending ends the loop');
+    w.loop('/c/rain.ogg', 0.5);
+    await flush();
+    assert.strictEqual(w.spawned.length, 1, 'no second gapless try');
+    assert.strictEqual(w.plain.length, 2);
+    assert.strictEqual(w.logs.length, 1, 'said once');
+  });
+
+  await check('gapless loop: a pw-play that ends after playing a while just ends (no plain playback), and the next loop is gapless again', async () => {
+    const w = fakeLoopWorld();
+    let exits = 0;
+    const h = w.loop('/c/rain.ogg', 0.5);
+    h.onExit(() => { exits++; });
+    await flush();
+    w.t += 60000;
+    w.spawned[0].emit('exit', 1);
+    assert.strictEqual(exits, 1);
+    assert.strictEqual(w.plain.length, 0);
+    w.loop('/c/rain.ogg', 0.5);
+    await flush();
+    assert.strictEqual(w.spawned.length, 2);
+    const s = w.loop('/c/rain.ogg', 0.5);
+    await flush();
+    s.stop();
+    w.spawned[2].emit('exit', null);
+    assert.strictEqual(w.plain.length, 0, 'a stop is not a failure');
+  });
+
+  await check('gapless loop: the WAV stream it sends is one ffprobe reads as 48 kHz stereo 16-bit', async () => {
+    const cp = require('child_process');
+    const pcm = Buffer.alloc(48000 * 4);
+    const r = cp.spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_name,sample_rate,channels', '-of', 'csv=p=0', '-'], { input: Buffer.concat([SP.wavHeader(), pcm]) });
+    if (r.error && r.error.code === 'ENOENT') { console.log('     (no ffprobe here, skipped)'); return; }
+    assert.strictEqual(String(r.stdout).trim(), 'pcm_s16le,48000,2');
+  });
+
   await check('the loop uses playLoop (one process, never respawned) when the player has one; hits use play', async () => {
     const w = world({ bucket: ['rain.ogg', 'thunder.ogg'], gapless: true });
     w.answer = Object.assign(w.answer, { id: 'rainforest-storm', since: 5, play: STORM, events: ['thunder'], cues: { thunder: 4 } });
