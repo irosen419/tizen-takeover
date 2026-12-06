@@ -346,6 +346,11 @@ async function main() {
     await key(page, 'ArrowDown');
     assert(await focused(page) === 'look:octane', 'Down to the presets: ' + await focused(page));
     await key(page, 'ArrowDown');
+    assert(await focused(page) === 'part:lamp', 'Down to the parts: ' + await focused(page));
+    assert(/OK turns Floor lamp on or off\. .* change its color/.test((await sub(page)).text), 'the hint names the part: ' + (await sub(page)).text);
+    await key(page, 'ArrowDown', 2);
+    assert(await focused(page) === 'part:bar2', 'Down card by card: ' + await focused(page));
+    await key(page, 'ArrowDown');
     assert(await focused(page) === 'light:geeni', 'Down: ' + await focused(page));
     assert(/OK turns Geeni lamp on or off\. .* change its brightness/.test((await sub(page)).text), 'the hint names the light: ' + (await sub(page)).text);
     await key(page, 'ArrowDown', 2);
@@ -363,6 +368,8 @@ async function main() {
     await key(page, 'ArrowRight');
     await key(page, 'ArrowUp');
     assert(await focused(page) === 'light:camera', 'Up: ' + await focused(page));
+    await key(page, 'ArrowUp', 3);
+    assert(await focused(page) === 'part:bar2', 'Up to the last part: ' + await focused(page));
     await key(page, 'ArrowUp', 3);
     assert(await focused(page) === 'look:octane', 'Up to the presets (the first, none on): ' + await focused(page));
     await key(page, 'ArrowUp');
@@ -393,6 +400,31 @@ async function main() {
     assert(await focused(page) === 'scene:lights-on', 'Up: ' + await focused(page));
   });
 
+  await check('parts: Floor lamp, Bar 1, Bar 2 under the presets; OK turns Bar 1 off at once (Bar 2 keeps the preset), Right lights it in the next color, Up goes back', async () => {
+    await key(page, 'ArrowDown', 2);
+    await key(page, 'ArrowDown');
+    assert(await focused(page) === 'part:bar1', 'on Bar 1: ' + await focused(page));
+    const names = await page.evaluate(() => [].map.call(document.querySelectorAll('#panel .am-pcard'), (c) => c.querySelector('.am-lcard-name').textContent));
+    assert(names.join(',') === 'Floor lamp,Bar 1,Bar 2', 'parts ' + names);
+    assert(await page.evaluate(() => document.querySelectorAll('#panel .am-pcard[data-part="bar1"] .am-part-dot').length) === 8, 'eight color dots');
+    await page.keyboard.press('Enter');
+    await sleep(60);
+    assert(await page.evaluate(() => document.querySelector('#panel .am-pcard[data-part="bar1"] .am-lcard-num').textContent) === 'Off', 'shown off at once');
+    await until(async () => (await request(env.pi.port, 'GET', '/api/lights')).body.settings.look === 'parts', 4000, 'the Pi did not take it');
+    let p = (await request(env.pi.port, 'GET', '/api/lights/part')).body.parts;
+    assert(JSON.stringify(p.items.map((x) => x.on)) === '[true,false,true]', 'on/off ' + JSON.stringify(p.items.map((x) => x.on)));
+    await until(() => page.evaluate(() => document.querySelector('#panel .am-pcard[data-part="bar2"] .am-lcard-num').textContent === 'From preset'), 4000, 'Bar 2 keeps the preset\'s colors');
+    assert(await focused(page) === 'part:bar1', 'focus stays on Bar 1');
+    await page.keyboard.press('ArrowRight');
+    await sleep(60);
+    assert(await page.evaluate(() => document.querySelector('#panel .am-pcard[data-part="bar1"] .am-lcard-num').textContent) === 'Warm white', 'the first color, at once');
+    await until(async () => (await request(env.pi.port, 'GET', '/api/lights/part')).body.parts.items[1].color === 'warm', 4000, 'the color did not reach the Pi');
+    p = (await request(env.pi.port, 'GET', '/api/lights/part')).body.parts;
+    assert(p.items[1].on === true, 'Bar 1 back on');
+    await key(page, 'ArrowUp', 3);
+    assert(await focused(page) === 'scene:lights-on', 'Up to the scene: ' + await focused(page));
+  });
+
   await check('a scene: "Sending..." at once, then marked on by the Pi\'s push; the lamp is at the scene\'s level', async () => {
     await key(page, 'ArrowRight');
     assert(await focused(page) === 'scene:reading', 'on Reading');
@@ -417,7 +449,7 @@ async function main() {
   });
 
   await check('a light: Right shows the new level at once, the lamp follows, focus stays', async () => {
-    await key(page, 'ArrowDown', 2);
+    await key(page, 'ArrowDown', 5);
     assert(await focused(page) === 'light:geeni', 'on the Geeni lamp');
     await page.keyboard.press('ArrowRight');
     await sleep(40);
@@ -442,7 +474,7 @@ async function main() {
   });
 
   await check('rollback: no light answers a scene; Reading stays the active one, "Nothing changed"', async () => {
-    await key(page, 'ArrowUp', 2);
+    await key(page, 'ArrowUp', 5);
     assert(await focused(page) === 'scene:reading', 'back on Reading: ' + await focused(page));
     await key(page, 'ArrowRight');
     assert(await focused(page) === 'scene:movie', 'on Movie');
@@ -521,10 +553,12 @@ async function main() {
       full: !!document.querySelector('#panel .am-page.is-full'),
       secs: document.querySelectorAll('#panel .am-sec').length,
       card: document.querySelector('#panel .am-card').getBoundingClientRect().width,
-      chips: document.querySelector('#panel .am-chips').getBoundingClientRect().bottom <= window.innerHeight,
-      over: document.querySelector('#panel .am-chips').getBoundingClientRect().bottom - window.innerHeight
+      parts: document.querySelector('#panel .am-pcard').getBoundingClientRect().height,
+      lights: document.querySelector('#panel .am-lcard').getBoundingClientRect().bottom <= window.innerHeight
     }));
-    assert(r.full && r.secs === 5 && r.card > 180 && r.chips, 'the sections, the moods on one screen: ' + JSON.stringify(r));
+    // The parts take one line each here; the plant wall's chips may sit
+    // below the fold (the panel scrolls with focus).
+    assert(r.full && r.secs === 5 && r.card > 180 && r.lights && r.parts < 80, 'the sections, the room lights on the first screen, one-line parts: ' + JSON.stringify(r));
     await key(page, 'ArrowDown');
     assert(await focused(page) === 'vibes:off', 'Down from the button: Everything off: ' + await focused(page));
     await key(page, 'ArrowDown');
@@ -858,6 +892,24 @@ async function main() {
         await until(async () => (await lightsNow()).follow === false, 4000, 'not off by tap');
         assert(!pg.ctx.errors.length, 'console: ' + pg.ctx.errors.join(' | '));
       } finally { await pg.ctx.close(); }
+    });
+
+    await check('parts on a tablet: a finger on a color dot sets that color (not an on/off); a tap on the card turns it off', async () => {
+      await request(fp.port, 'POST', '/api/lights', { look: 'octane' });
+      const pg = await open({ pi: fp, lang: 'es', grow: true, viewport: { width: 1280, height: 800 }, touch: true, query: '&as=tablet' });
+      try {
+        await pg.evaluate(() => window.HUB_TEST.openPanel('ambience'));
+        await until(() => pg.evaluate(() => window.HUB_TEST.open() === 'ambience' && !window.HUB_TEST.busy() && !!document.querySelector('#panel .am-pcard[data-part="bar2"]')), 5000, 'no parts');
+        await rest();
+        await pg.evaluate(() => document.querySelector('#panel .am-pcard[data-part="bar2"]').scrollIntoView({ block: 'center' }));
+        await pg.tap('#panel .am-pcard[data-part="bar2"] .am-part-dot[data-part-color="teal"]');
+        await until(async () => { const p = (await request(fp.port, 'GET', '/api/lights/part')).body.parts; return p.active && p.items[2].color === 'teal' && p.items[2].on === true; }, 5000, 'the dot did not set teal');
+        await rest();
+        await pg.tap('#panel .am-pcard[data-part="bar2"] .am-lcard-name');
+        await until(async () => (await request(fp.port, 'GET', '/api/lights/part')).body.parts.items[2].on === false, 5000, 'a tap on the card did not turn it off');
+        assert(!pg.ctx.errors.length, 'console: ' + pg.ctx.errors.join(' | '));
+      } finally { await pg.ctx.close(); }
+      await request(fp.port, 'POST', '/api/lights', { look: 'off' });
     });
 
     await check('an older Pi (no follow in "lightlooks"): no Follow music section, nothing posted', async () => {
