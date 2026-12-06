@@ -519,7 +519,8 @@ function wavHeader() {
 // the same crossfaded loop for as long as it runs. Same handle as pwPlay's.
 // A pw-play that fails within LOOP_DIES_MS (an option it does not know, a
 // stream it cannot read) hands over to plain playback at once, and every
-// later loop plays the plain way until the unit restarts.
+// later loop plays the plain way until the unit restarts (unless the plain
+// play dies as fast too: then PipeWire was the problem).
 // `d` lets tests drive it: spawn, decode, now.
 const LOOP_DIES_MS = 3000;
 function pwLoop(log, fallback, d) {
@@ -543,8 +544,11 @@ function pwLoop(log, fallback, d) {
       if (stopped || inner || ended) return;
       if (!said) { said = true; log('mood sounds: no gapless loop (' + why + '), using plain playback'); }
       began = clock();
+      const at = began;
       inner = fallback(file, volume);
-      inner.onExit(end);
+      // The plain play failing as fast means PipeWire itself was not ready,
+      // not the gapless way: try gapless again next time.
+      inner.onExit(() => { if (clock() - at < LOOP_DIES_MS) broken = false; end(); });
     };
     decode(file, (p) => { dec = p; }).then((pcm) => {
       if (stopped) return;

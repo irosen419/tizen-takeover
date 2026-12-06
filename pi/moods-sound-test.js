@@ -292,6 +292,7 @@ async function main() {
     assert.strictEqual(exits, 0, 'the sound did not stop');
     assert.strictEqual(h.startedAt(), w.t, 'startedAt is when the plain play began');
     assert.deepStrictEqual(w.logs, ['mood sounds: no gapless loop (pw-play stopped at once), using plain playback']);
+    w.t += 200000;
     w.plain[0].exit();
     assert.strictEqual(exits, 1, 'the plain play ending ends the loop');
     w.loop('/c/rain.ogg', 0.5);
@@ -299,6 +300,19 @@ async function main() {
     assert.strictEqual(w.spawned.length, 1, 'no second gapless try');
     assert.strictEqual(w.plain.length, 2);
     assert.strictEqual(w.logs.length, 1, 'said once');
+  });
+
+  await check('gapless loop: when the plain play dies as fast too (PipeWire not ready), the next loop tries gapless again', async () => {
+    const w = fakeLoopWorld();
+    w.loop('/c/rain.ogg', 0.5);
+    await flush();
+    w.spawned[0].emit('exit', 1);
+    assert.strictEqual(w.plain.length, 1);
+    w.t += 10;
+    w.plain[0].exit();
+    w.loop('/c/rain.ogg', 0.5);
+    await flush();
+    assert.strictEqual(w.spawned.length, 2, 'gapless again');
   });
 
   await check('gapless loop: a pw-play that ends after playing a while just ends (no plain playback), and the next loop is gapless again', async () => {
