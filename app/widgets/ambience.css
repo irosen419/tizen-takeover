@@ -412,7 +412,7 @@
 .am-lights { margin: 0 -0.25rem; overflow: hidden; }
 .am-lcell { float: left; width: 25%; padding: 0 0.25rem 0.5rem; box-sizing: border-box; }
 .am-lclear { clear: both; height: 0; }
-.am-lcard {
+.am-lcard, .am-pcard {
   position: relative;
   min-height: 4.4rem;
   padding: 0.6rem 0.8rem 0.55rem;
@@ -421,7 +421,7 @@
   background: rgba(255, 255, 255, 0.045);
   border: var(--edge) solid transparent;
 }
-.am-lcard.is-focused { background: var(--card-2); border-color: var(--focus); }
+.am-lcard.is-focused, .am-pcard.is-focused { background: var(--card-2); border-color: var(--focus); }
 .am-lcard-val {
   font-size: 1.3rem;
   font-weight: 300;
@@ -432,7 +432,7 @@
   text-overflow: ellipsis;
 }
 .am-lcard-dot { display: inline-block; width: 0.55rem; height: 0.55rem; margin: 0 0.5rem 0 0; vertical-align: 0.2rem; }
-.am-lcard.is-off .am-lcard-val { color: var(--text-2); opacity: 0.75; }
+.am-lcard.is-off .am-lcard-val, .am-pcard.is-off .am-lcard-val { color: var(--text-2); opacity: 0.75; }
 .am-lcard.is-gone .am-lcard-val { color: #e7bd80; font-size: 1rem; padding: 0.15rem 0 0.1rem; }
 .am-lcard-name {
   margin-top: 0.1rem;
@@ -449,10 +449,35 @@
 .am-lcard-track { padding: 0.4rem 0 0.1rem; }
 .am-lcard-track .am-bar { margin: 0; height: 0.24rem; }
 .am-lcard.is-gone .am-bar { opacity: 0.45; }
-.am-lcard.is-pending .am-lcard-val {
+.am-lcard.is-pending .am-lcard-val, .am-pcard.is-pending .am-lcard-val {
   -webkit-animation: am-pulse 0.9s ease-in-out infinite alternate;
   animation: am-pulse 0.9s ease-in-out infinite alternate;
 }
+
+/* The parts (Floor lamp, Bar 1, Bar 2): room light cards, with the colors
+   to step through as a row of dots under the name (the one on now ringed).
+   Spanish color names ("Verde azulado") stay on one line with an ellipsis
+   only in the narrowest tile; the panel gives each card a third. */
+.am-parts { margin: 0.55rem -0.25rem 0; overflow: hidden; }
+.am-pcell { float: left; width: 33.33%; padding: 0 0.25rem 0.3rem; box-sizing: border-box; }
+.am-pclear { clear: both; height: 0; }
+.am-part-dots { padding: 0.45rem 0 0.1rem; line-height: 0; white-space: nowrap; overflow: hidden; }
+.am-part-dot {
+  display: inline-block;
+  width: 0.62rem;
+  height: 0.62rem;
+  margin: 0 0.32rem 0 0;
+  border-radius: 50%;
+  opacity: 0.55;
+  border: 0.1rem solid transparent;
+  -webkit-box-sizing: content-box;
+  box-sizing: content-box;
+}
+.am-part-dot.is-on { opacity: 1; border-color: var(--text); }
+.am-pcard.is-focused .am-part-dot { opacity: 0.85; }
+.am-pcard.is-focused .am-part-dot.is-on { opacity: 1; }
+/* A finger needs a bigger target on a tablet. */
+body.tablet .am-part-dot { width: 1.1rem; height: 1.1rem; margin-right: 0.5rem; }
 
 /* Plant wall moods: chips. */
 .am-chips { display: flex; flex-wrap: wrap; }
@@ -564,7 +589,7 @@
 .am-page.is-full .am-card-icon { width: 2.5rem; height: 2.5rem; }
 .am-page.is-full .am-card-name { font-size: 1.5rem; margin-top: 0.8rem; }
 .am-page.is-full .am-card-state { font-size: 0.85rem; min-height: 1.25rem; }
-.am-page.is-full .am-lcard { padding: 0.75rem 1rem 0.65rem; border-radius: 1.1rem; }
+.am-page.is-full .am-lcard, .am-page.is-full .am-pcard { padding: 0.75rem 1rem 0.65rem; border-radius: 1.1rem; }
 .am-page.is-full .am-lcard-val { font-size: 1.6rem; }
 .am-page.is-full .am-lcard-name { font-size: 1.15rem; max-height: 3.2rem; }
 .am-page.is-full .am-lcard-dot { width: 0.7rem; height: 0.7rem; }
@@ -587,8 +612,24 @@
 .am-page.is-full.has-looks .am-look-sw { height: 2.6rem; }
 .am-page.is-full.has-looks .am-look-lamp { height: 2.6rem; }
 .am-page.is-full.has-looks .am-look-bar { height: 1.8rem; }
-.am-page.is-full.has-looks .am-lcard { padding-top: 0.5rem; padding-bottom: 0.45rem; }
+.am-page.is-full.has-looks .am-lcard, .am-page.is-full.has-looks .am-pcard { padding-top: 0.5rem; padding-bottom: 0.45rem; }
 .am-page.is-full.has-looks .am-chips { padding-bottom: 0.4rem; }
+/* The parts in full screen: each on one line (its color, its name, the
+   color dots on the right), so the row costs as little height as it can.
+   The name gives way with an ellipsis before the dots do. */
+.am-page.is-full .am-parts { margin-top: 0.35rem; }
+.am-page.is-full .am-pcard { min-height: 0; padding: 0.4rem 7.4rem 0.4rem 0.9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.am-page.is-full .am-pcard .am-lcard-val { display: inline; font-size: 1.15rem; font-weight: 400; }
+.am-page.is-full .am-pcard .am-lcard-name { display: inline; margin: 0 0 0 0.6rem; font-size: 1rem; text-overflow: ellipsis; }
+.am-page.is-full .am-part-dots {
+  position: absolute;
+  right: 0.7rem;
+  top: 50%;
+  padding: 0;
+  -webkit-transform: translateY(-50%);
+  transform: translateY(-50%);
+}
+.am-page.is-full .am-part-dot { width: 0.58rem; height: 0.58rem; margin-right: 0.22rem; }
 
 /* Follow music: the switch (a card with a track and knob), "Change wall
    effect" beside it while on, and the wall effect choices inline as cards

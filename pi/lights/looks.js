@@ -19,6 +19,9 @@
  *              cloud (govee-cloud.js). Brightness is then optional (the
  *              snapshot has its own). Snapshot names are the owner's: they
  *              go in presets saved on the Pi, not in looks.json.
+ * or, alone (no brightness), for the Vibes parts look (parts.js) only:
+ *   off        true: the light is switched off
+ *   keep       true: the light is left as it is (nothing sent, not watched)
  * motion: "still" (the default); "drift": the colors glide slowly along the
  * light and back (about a minute there and back); "wave": a slow sine wave
  * rolls through the light's colors, each section a tenth of a wave behind
@@ -65,6 +68,12 @@ const isRgb = (c) => Array.isArray(c) && c.length === 3 && c.every((v) => Number
 function checkLight(L, key, what) {
   const n = govee.LIGHTS[key].sections;
   if (!L || typeof L !== 'object' || Array.isArray(L)) throw bad(what + ': "' + key + '" must be an object');
+  // Off or left as it is: alone, nothing else beside it.
+  if (L.off !== undefined || L.keep !== undefined) {
+    const k = L.off !== undefined ? 'off' : 'keep';
+    if (L[k] !== true || Object.keys(L).length !== 1) throw bad(what + ': ' + key + ' "' + k + '" must be true and alone');
+    return k === 'off' ? { off: true } : { keep: true };
+  }
   Object.keys(L).forEach((k) => {
     if (['brightness', 'color', 'gradient', 'sections', 'palette', 'snapshot'].indexOf(k) < 0) throw bad(what + ': "' + key + '.' + k + '" is not a look setting');
   });
@@ -160,7 +169,7 @@ function stopsOf(L) {
 // Colors by section number for one light. shift (-0.5..0.5) slides a
 // gradient along the light (drift); a still look uses 0.
 function colorsFor(L, key, shift) {
-  if (L.snapshot) return null;             // the Govee app's scene: no colors known here
+  if (L.snapshot || L.off || L.keep) return null;             // the Govee app's scene: no colors known here
   const n = govee.LIGHTS[key].sections;
   const pathOrder = govee.PATHS[key];
   const out = new Array(n);
@@ -185,6 +194,8 @@ function colorsFor(L, key, shift) {
 function lightOut(L, colors) {
   const o = { brightness: L.brightness === undefined ? null : L.brightness, colors: colors };
   if (L.snapshot) o.snapshot = L.snapshot;
+  if (L.off) o.off = true;
+  if (L.keep) o.keep = true;
   return o;
 }
 
@@ -192,7 +203,7 @@ function lightOut(L, colors) {
 // follows a sine, a tenth of a wave behind the one before. Colors rounded to
 // even steps so a frame is resent only when something visibly moved.
 function waveFor(L, key, t) {
-  if (L.snapshot) return null;
+  if (L.snapshot || L.off || L.keep) return null;
   const n = govee.LIGHTS[key].sections;
   const pathOrder = govee.PATHS[key];
   const stops = L.sections ? pathOrder.map((sec) => L.sections[sec]) : stopsOf(L);

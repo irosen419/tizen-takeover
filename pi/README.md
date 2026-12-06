@@ -395,6 +395,16 @@ Example preset file (`./hub lights add chill-moving.json`):
   "bars": { "snapshot": "Chill purple and blue" } }
 ```
 
+### Floor lamp, Bar 1 and Bar 2 by themselves (Vibes parts)
+
+The two bars are one Govee device (sections 0-5 the left bar, Bar 1; 6-11 the right bar, Bar 2), so the hub sets each bar as half of that device (`pi/lights/parts.js`). Each part (Floor lamp, Bar 1, Bar 2) is on or off, in a color, at a level. They are painted as one still preset with the id `parts` ("Custom" on the Now line), over the local network like any preset: a part change stops music lights and pauses Lights follow, as picking a preset does. A bar off is shown dark while the other stays lit; the bars device goes off only when both are. The first change starts from what the preset on now shows; with no preset on, the other bar keeps the color Home Assistant reads, and the floor lamp is left as it is. Kept in `data/lights-parts.json`.
+
+- TV and tablets: Vibes, under the presets, one card per part. OK turns it on or off; Left/Right step through 8 colors (warm white, amber, red, pink, purple, blue, teal, green); a finger taps a color dot.
+- `./hub lights parts` (one line each); `./hub lights part bar1 off`, `./hub lights part bar2 teal` (or `#rrggbb`), `./hub lights part lamp 40%`. Mailbox: `lights.parts`, `lights.part {"part": "bar1", "on": false}` (`color`, `level` 1-100).
+- API: `GET /api/lights/part`, `POST /api/lights/part {"part": "bar1", "on": false}` (token); screens post `/lights/part`; Home Assistant `POST /api/command {"type": "part", "data": {...}}`.
+- Home Assistant: `node dev/vibes-ha.js --out <dir>` also writes `vibes-parts-package.yaml` (`sensor.vibes_parts` and three template lights, `light.vibes_floor_lamp`, `light.vibes_bar_1`, `light.vibes_bar_2`: on, off, color and brightness, through the existing `rest_command.hub_command`) and `vibes-parts-card.yaml` (three stock tile cards). Installing it needs the owner's OK.
+- Log lines: `music lights: bar 1 set off`, `music lights: floor lamp set` (never a color or an entity id).
+
 ## Spotify on the Pi (Spotify Soloist)
 
 [Spotify Soloist](https://developer.spotify.com/documentation/soloist/tutorials/getting-started) is Spotify's own Spotify Connect player for Linux. With it the Pi is a speaker named **Home Hub** in the Spotify app: the music plays on the Pi, through PipeWire, to the Bluetooth speaker, so the music lights hear it directly. The user unit `soloist` runs it in a small Docker container (`soloist`, image `home-hub-soloist`, built from `soloist/Dockerfile` on Debian trixie), because Soloist needs glibc 2.38 and the Pi's Debian 12 has 2.36. Only the libraries are in the image: the program, sign-in and cache stay in your home folder and are mounted in. The container uses the Pi's network (so phones find it on the Wi-Fi) and its PipeWire and PulseAudio sockets, runs as you, and gets the key as an environment variable (never printed). systemd restarts it on failure (not Docker). It replaces Raspotify, which Spotify stopped serving (librespot issue #1649).

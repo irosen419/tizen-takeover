@@ -8,6 +8,7 @@
  *   POST /api/lights/looks    { save: "Name" } (what the lights show now), { add: {preset} }
  *                             (a whole preset, e.g. one that fires Govee snapshots), { forget: "my-id" }
  *   POST /api/lights/engine   the engine's report; answers settings and the song's tempo
+ *   POST /api/lights/part     { part: lamp|bar1|bar2, on?, color?, level? } (Vibes parts, parts.js)
  *
  * Any other way of setting the lights wins: an Ambience scene or light that
  * includes the Govee lights calls giveWay('hub'), which turns music lights off without
@@ -35,8 +36,10 @@ const fs = require('fs');
 const path = require('path');
 const settingsLib = require('./settings');
 const looksLib = require('./looks');
+const partsLib = require('./parts');
 
 const FILE = 'lights.json';
+const PARTS_FILE = 'lights-parts.json';
 const ENGINE_STALE_MS = 10000;
 
 function createStore(opt) {
@@ -63,12 +66,21 @@ function createStore(opt) {
   let saved = [];
   try { saved = looksLib.checkList(JSON.parse(fs.readFileSync(savedFile, 'utf8')).looks, 'saved look').map((l) => Object.assign(l, { saved: true })); } catch (e) { saved = []; }
 
+  // Vibes parts (parts.js): the floor lamp, Bar 1 and Bar 2 each by itself,
+  // painted as the still look "parts". Kept in data/lights-parts.json.
+  // o.readBars: () => Promise of Home Assistant's read of the bars, for a
+  // first part change with no preset on (optional).
+  const partsFile = path.join(o.dataDir, PARTS_FILE);
+  const readBars = typeof o.readBars === 'function' ? o.readBars : () => Promise.resolve(null);
+  let parts = partsLib.defaults();
+  try { parts = partsLib.clean(JSON.parse(fs.readFileSync(partsFile, 'utf8')).parts); } catch (e) { parts = partsLib.defaults(); }
+
   const allLooks = () => looksLib.BUILT_IN.concat(saved);
   // o.extraLooks: () => [look, ...] found by id but never listed (Moods' own lamp and bars looks).
   const extraLooks = typeof o.extraLooks === 'function' ? o.extraLooks : () => [];
   // o.meterMap: () => Crescendo's wall map (crescendo.mapFromWall) or null (Moods builds it).
   const meterMap = typeof o.meterMap === 'function' ? o.meterMap : () => null;
-  const lookById = (id) => allLooks().find((l) => l.id === id) || (extraLooks() || []).find((l) => l && l.id === id) || null;
+  const lookById = (id) => (id === partsLib.ID ? partsLib.toLook(parts) : null) || allLooks().find((l) => l.id === id) || (extraLooks() || []).find((l) => l && l.id === id) || null;
 
   function saveLooks() {
     try {
@@ -124,8 +136,65 @@ function createStore(opt) {
       on: s.look,
       music: s.on,
       follow: s.follow,
-      followPaused: s.followPaused
+      followPaused: s.followPaused,
+      parts: partsView()
     };
+  }
+
+  // The parts as screens and Home Assistant show them: on/off only while
+  // the parts look is the one on (and music lights are not running).
+  // While another preset shows (music lights off), each part shows what
+  // that preset does to it (a Govee app scene: on, colors not known).
+  function partsView() {
+    const active = s.look === partsLib.ID && !s.on;
+    const cur = !active && s.look && !s.on ? lookById(s.look) : null;
+    if (!cur) return partsLib.view(parts, active);
+    const r = looksLib.resolve(Object.assign({}, cur, { motion: 'still' }), 0);
+    const v = partsLib.view(partsLib.seed(r, parts, null), false, true);
+    v.items.forEach((it) => {
+      const L = r[partsLib.DEVICE[it.id]];
+      if (L && !L.colors && !L.off && !L.keep) { it.colors = []; it.color = ''; }
+    });
+    return v;
+  }
+
+  function saveParts() {
+    try {
+      fs.writeFileSync(partsFile + '.tmp', JSON.stringify({ v: 1, parts: parts }, null, 2) + '\n');
+      fs.renameSync(partsFile + '.tmp', partsFile);
+    } catch (e) {
+      log('music lights: could not save the parts (' + (e && e.code) + ')');
+    }
+  }
+
+  // One part changed (Vibes, Home Assistant, ./hub): { part, on?, color?,
+  // level? }. The parts start from what the preset on now shows (or, with
+  // none, Home Assistant's read of the bars; the lamp then left as it is),
+  // and are painted as the look "parts": music lights stop and Lights follow
+  // pauses, as with any preset a person picks. Resolves status(); a bad
+  // change rejects with a 400.
+  // One at a time: a second change waits for the first (and its read of the bars).
+  let partQueue = Promise.resolve();
+  function setPart(body, by) {
+    const run = partQueue.then(() => setPartNow(body, by));
+    partQueue = run.catch(() => {});
+    return run;
+  }
+
+  async function setPartNow(body, by) {
+    const c = partsLib.checkChange(body);
+    let base = parts;
+    if (s.look !== partsLib.ID || s.on) {
+      const cur = s.look && s.look !== partsLib.ID ? lookById(s.look) : null;
+      let bars = null;
+      if (!cur && s.look !== partsLib.ID) { try { bars = await readBars(); } catch (e) { bars = null; } }
+      base = s.look === partsLib.ID ? parts : partsLib.seed(cur ? looksLib.resolve(Object.assign({}, cur, { motion: 'still' }), 0) : null, parts, bars);
+    }
+    parts = partsLib.apply(base, c);
+    saveParts();
+    const r = change({ look: partsLib.ID }, by);
+    log('music lights: ' + partsLib.LABELS[c.part].name.toLowerCase() + ' set' + (c.on === false ? ' off' : c.on === true ? ' on' : ''));
+    return r;
   }
 
   // A person's change. Throws a 400 with a plain reason.
@@ -154,6 +223,7 @@ function createStore(opt) {
     if (!was && s.on) onRev = s.rev;
     if (c.follow !== undefined && one) { log('music lights: follow Spotify switched ' + (s.follow ? 'on' : 'off')); return status(); }
     if (c.wall !== undefined && one) { log('music lights: wall sync switched ' + (s.wall ? 'on' : 'off')); return status(); }
+    if (c.look === partsLib.ID) return status();   // setPart says what changed
     if (c.look) log('music lights: preset picked' + (was ? ', music lights off' : ''));
     else if (c.look === '') log('music lights: preset cleared');
     else if (was !== s.on) log('music lights: switched ' + (s.on ? 'on' : 'off'));
@@ -384,7 +454,7 @@ function createStore(opt) {
     return status();
   }
 
-  return { change: change, followStart: followStart, followSwitch: followSwitch, followWallOn: followWallOn, followWallOff: followWallOff, followMeterOn: followMeterOn, followMeterOff: followMeterOff, speakerGone: speakerGone, giveWay: giveWay, engineReport: engineReport, status: status, roomView: roomView, settings: () => s, screenData: screenData, saveLook: saveLook, forgetLook: forgetLook, lookById: lookById };
+  return { change: change, setPart: setPart, partsView: partsView, followStart: followStart, followSwitch: followSwitch, followWallOn: followWallOn, followWallOff: followWallOff, followMeterOn: followMeterOn, followMeterOff: followMeterOff, speakerGone: speakerGone, giveWay: giveWay, engineReport: engineReport, status: status, roomView: roomView, settings: () => s, screenData: screenData, saveLook: saveLook, forgetLook: forgetLook, lookById: lookById };
 }
 
-module.exports = { FILE: FILE, ENGINE_STALE_MS: ENGINE_STALE_MS, createStore: createStore };
+module.exports = { FILE: FILE, PARTS_FILE: PARTS_FILE, ENGINE_STALE_MS: ENGINE_STALE_MS, createStore: createStore };
