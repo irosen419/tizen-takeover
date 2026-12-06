@@ -1284,6 +1284,24 @@ const COMMANDS = {
       return { message: lines(hubctl.lightsSnapshotLines(r)), data: { snapshots: (r.engine && r.engine.snapshots) || {} } };
     }
   },
+  // Vibes parts (lights/parts.js): the floor lamp, Bar 1 and Bar 2 each by itself.
+  'lights.parts': {
+    args: {},
+    run: async (a, ctx) => {
+      const r = await ctx.call('GET', '/api/lights/part');
+      return { message: lines(hubctl.lightsPartsLines(r.parts)), data: { parts: r.parts } };
+    }
+  },
+  'lights.part': {
+    args: { part: [V.oneOf(['lamp', 'bar1', 'bar2']), true], on: [V.bool(), false], color: [V.text(16), false], level: [V.int(1, 100), false] },
+    check: (a) => { if (a.on === undefined && a.color === undefined && a.level === undefined) throw argError('say what to change: on, color or level'); },
+    run: async (a, ctx) => {
+      const body = { part: a.part };
+      ['on', 'color', 'level'].forEach((k) => { if (a[k] !== undefined) body[k] = a[k]; });
+      const r = await ctx.call('POST', '/api/lights/part', body);
+      return { message: hubctl.lightsPartText(r.parts, a.part), data: { parts: r.parts } };
+    }
+  },
   'lights.forget': {
     args: { id: [V.text(40), true] },
     run: async (a, ctx) => {

@@ -554,6 +554,9 @@ function createEngine(o) {
     if (resume) return;
     const mine = looking;
     keys.forEach((k) => {
+      // The Vibes parts look (parts.js): a light switched off, or left as it is.
+      if (first[k].keep) return;
+      if (first[k].off) { o.send(k, govee.turn(false)); o.send(k, govee.turn(false)); return; }
       o.send(k, govee.turn(true));
       if (first[k].snapshot) {
         // The Govee app's own scene, through the cloud (rate-limited there).
@@ -576,7 +579,7 @@ function createEngine(o) {
   // again (its frames would light a light switched off while the engine was
   // away). Unknown counts as on.
   function resumeAfterRestart(def, at) {
-    resuming = readPowers(keys).then((offs) => {
+    resuming = readPowers(keys.filter((k) => lit(def, k))).then((offs) => {
       if (!lookDef || lookDef.id !== def.id || settings.lookAt !== at || session.isOn() || looking) return;
       if (offs.length) {
         log('music lights: preset not carried on after a restart (' + names(offs) + ' off); left off');
@@ -605,6 +608,12 @@ function createEngine(o) {
       if (on === false) offs.push(k);
     }
     return offs;
+  }
+
+  // Does this preset light k (not switched off or left alone by a parts look)?
+  function lit(def, k) {
+    const L = def && def[k];
+    return !(L && (L.off || L.keep));
   }
 
   function stopLook() {
@@ -658,7 +667,7 @@ function createEngine(o) {
       if (haOn && moving) await haRefresh(keys);
       for (let i = 0; haOn && i < keys.length; i++) {
         const k = keys[i];
-        if (!ha.has(k)) continue;
+        if (!ha.has(k) || !lit(mine.def, k)) continue;
         const st = await ha.snapshot(k);
         if (!st || !st.available) continue;
         if (mine.base[k] === undefined) {
@@ -675,7 +684,7 @@ function createEngine(o) {
         else if (mine.base[k] !== ha.fingerprint(st) || haLib.brightnessMoved(mine.bright[k], st.brightness)) changed.push(k);
       }
       if (moving) {
-        const k = await cloudOff(mine.cloudOn, keys);
+        const k = await cloudOff(mine.cloudOn, keys.filter((x) => lit(mine.def, x)));
         if (k && offs.indexOf(k) < 0) offs.push(k);
       }
     } finally {

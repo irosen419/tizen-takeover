@@ -39,6 +39,7 @@ const RESEND_MS = 1500;         // the lamp and bars get "off" once more after t
 const SECTIONS = { name: 'Wall sections', es: 'Secciones de la pared', motion: 'still', color: '#ffa957' };
 const RAW = { name: 'Vibes look', es: 'Luz de Vibras', motion: 'still', color: '' };
 const FOLLOW_COLOR = '#f0b45a';
+const PARTS = { name: 'Custom', es: 'Personalizado' };
 const HEX = /^#[0-9a-f]{6}$/i;
 
 const isObj = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
@@ -82,7 +83,8 @@ function wallOf(src) {
 }
 
 /* --- the floor lamp and bars --- */
-// src.lamps: the music lights store's roomView(); src.looks: its screenData().looks.
+// src.lamps: the music lights store's roomView(); src.looks: its screenData().looks;
+// src.parts: its partsView() (Vibes parts).
 function lampsOf(src, wall) {
   const l = isObj(src.lamps) ? src.lamps : null;
   if (!l) return { state: 'idle' };
@@ -90,6 +92,14 @@ function lampsOf(src, wall) {
     const e = isObj(l.engine) ? l.engine : {};
     const quiet = e.running && (e.state === 'quiet' || e.state === 'off');
     return { state: l.follow ? (quiet ? 'waiting' : 'follow') : (quiet ? 'waiting' : 'music'), by: l.follow ? 'follow' : 'music', color: FOLLOW_COLOR };
+  }
+  // The Vibes parts (floor lamp, Bar 1, Bar 2 set one by one): "Custom",
+  // off when every part is off; the color of the first lit part.
+  if (l.look === 'parts' && isObj(src.parts)) {
+    const items = list(src.parts.items);
+    const lit = items.filter((p) => p && p.on === true);
+    if (!lit.length && items.some((p) => p && p.on === false)) return { state: 'off' };
+    if (lit.length) return Object.assign({ state: 'on', kind: 'parts', id: 'parts', by: 'preset', motion: 'still', color: rgbHex(list(lit[0].colors)[0]) }, PARTS);
   }
   if (l.look) {
     const looks = list(src.looks);

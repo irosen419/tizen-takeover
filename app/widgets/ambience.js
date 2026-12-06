@@ -25,7 +25,10 @@
  * Then: Scenes (cards on a rail; Left/Right, OK applies), Floor lamp
  * and bars (paired presets for the Govee floor lamp and light bars, from the
  * Pi's resource "lightlooks", pi/lights/store.js; OK sets both lights and
- * stops music lights; a small picture shows the lamp and both bars), Room lights
+ * stops music lights; a small picture shows the lamp and both bars), then
+ * the parts: Floor lamp, Bar 1 (left) and Bar 2 (right) each by itself (a
+ * card each: OK on or off, Left/Right the next color, a tablet's finger taps
+ * a color dot; the Pi's "lightlooks" parts, pi/lights/parts.js), Room lights
  * (a card each, up to four a row; Left/Right dim or brighten by 10, faster
  * when held, or step past a plug; OK turns it on or off) and Plant wall
  * (mood chips) when the Pi has one, then Follow music: one switch
@@ -50,6 +53,7 @@
   var pendingMood = null;  // { id, at }
   var looks = null;        // the lamp and bars presets: { looks, on, music }, or null
   var pendingLook = null;  // { id, at }
+  var pendingPart = {};    // part id -> { on, color, at, timer, seq } while a part change is on its way
   var pendingLight = {};   // id -> { on, pct, at, timer, sent }
   var note = null;         // { text, kind: 'ok'|'warn'|'bad', at } shown in the panel
   var noteTimer = null;
@@ -751,7 +755,150 @@
       page.looks.push(card);
     }
     keepRail(rail, 'looks');
+    partsRow(sec);
     return true;
+  }
+
+  /* ---------- the parts: floor lamp, Bar 1, Bar 2 ---------- */
+
+  // The Pi's parts (lightlooks.parts): { active, colors: [{ id, name, es, rgb }],
+  // items: [{ id, name, es, on (true, false or null), level, colors, color }] }.
+  function partsOf(d) {
+    var p = d && d.parts;
+    if (!p || !isArr(p.items)) return null;
+    var colors = [];
+    var cs = list(p.colors);
+    for (var i = 0; i < cs.length && colors.length < 12; i++) {
+      if (cs[i] && typeof cs[i].id === 'string' && isArr(cs[i].rgb)) colors.push({ id: cs[i].id, name: str(cs[i].name, 24), es: str(cs[i].es, 24) || str(cs[i].name, 24), rgb: cs[i].rgb });
+    }
+    var items = [];
+    for (var j = 0; j < p.items.length && items.length < 3; j++) {
+      var x = p.items[j];
+      if (!x || typeof x.id !== 'string') continue;
+      items.push({ id: x.id, name: str(x.name, 24), es: str(x.es, 24) || str(x.name, 24), on: x.on === true ? true : x.on === false ? false : null,
+        level: typeof x.level === 'number' ? x.level : 40, colors: isArr(x.colors) ? x.colors : [], color: typeof x.color === 'string' ? x.color : '' });
+    }
+    return items.length ? { active: p.active === true, colors: colors, items: items } : null;
+  }
+
+  // A part as the screen shows it: the Pi's word, or what was just sent.
+  function partShown(item) {
+    var pp = pendingPart[item.id];
+    if (!pp || now() - pp.at > PENDING_MS) return item;
+    var out = { id: item.id, name: item.name, es: item.es, on: pp.on, level: item.level, colors: item.colors, color: pp.color, pending: true };
+    return out;
+  }
+
+  function partColor(P, id) {
+    for (var i = 0; i < P.colors.length; i++) if (P.colors[i].id === id) return P.colors[i];
+    return null;
+  }
+
+  function fillPart(card, P, item) {
+    var it = partShown(item);
+    card.className = 'f am-pcard' + (it.on === true ? ' is-on' : ' is-off') + (it.pending ? ' is-pending' : '');
+    var val = el('div', 'am-lcard-val', card);
+    var c = partColor(P, it.color);
+    var rgb = c ? c.rgb : (it.colors[0] || null);
+    if (it.on === true) {
+      var dot = el('span', 'am-dot am-lcard-dot is-on', val);
+      dot.style.backgroundColor = rgbOf(rgb);
+    }
+    el('span', 'am-lcard-num', val, it.on === true ? (c ? lookName(c) : T('partMixed', 'Preset colors')) : it.on === false ? T('off', 'Off') : T('partFree', 'Not set'));
+    el('div', 'am-lcard-name', card, lookName(it));
+    // The colors to step through; the one on now ringed. A tablet's finger taps one.
+    var dots = el('div', 'am-part-dots', card);
+    for (var i = 0; i < P.colors.length; i++) {
+      var d = el('i', 'am-part-dot' + (P.colors[i].id === it.color && it.on === true ? ' is-on' : ''), dots);
+      d.style.backgroundColor = rgbOf(P.colors[i].rgb);
+      d.setAttribute('data-part-color', P.colors[i].id);
+    }
+  }
+
+  function partsRow(sec) {
+    var P = partsOf(looks);
+    page.parts = [];
+    if (!P) return;
+    var row = el('div', 'am-parts', sec);
+    for (var i = 0; i < P.items.length; i++) {
+      var cell = el('div', 'am-pcell', row);
+      cell.style.width = (Math.floor(10000 / P.items.length) / 100) + '%';
+      var card = el('div', 'f am-pcard', cell);
+      card.setAttribute('data-key', 'part:' + P.items[i].id);
+      card.setAttribute('data-part', P.items[i].id);
+      fillPart(card, P, P.items[i]);
+      page.parts.push(card);
+    }
+    el('div', 'am-pclear', row);
+  }
+
+  // Repaints one part's card in place (focus stays on it).
+  function paintPart(id) {
+    var P = partsOf(looks);
+    if (!page || !page.parts || !P) return;
+    for (var i = 0; i < page.parts.length; i++) {
+      var card = page.parts[i];
+      if (card.getAttribute('data-part') !== id) continue;
+      var focused = hasClass(card, 'is-focused');
+      while (card.firstChild) card.removeChild(card.firstChild);
+      for (var j = 0; j < P.items.length; j++) if (P.items[j].id === id) fillPart(card, P, P.items[j]);
+      if (focused) card.className += ' is-focused';
+    }
+  }
+
+  // OK (dir 0): on or off. Left/Right (dir -1/1): the color before or after.
+  // pick: a color id a finger tapped. Shown at once, sent once the arrows
+  // rest SEND_MS (one message for a run of steps).
+  function changePart(id, dir, pick) {
+    var P = partsOf(looks);
+    if (!P) return;
+    var item = null;
+    for (var i = 0; i < P.items.length; i++) if (P.items[i].id === id) item = partShown(P.items[i]);
+    if (!item) return;
+    var body = { part: id };
+    var on = item.on;
+    var color = item.color;
+    if (pick) { color = pick; on = true; body.color = pick; }
+    else if (!dir) { on = item.on !== true; body.on = on; }
+    else {
+      var at = -1;
+      for (var k = 0; k < P.colors.length; k++) if (P.colors[k].id === item.color) at = k;
+      // Off or not set: the first step lights it in the color it had.
+      if (item.on !== true && at >= 0) { color = item.color; }
+      else {
+        at = at < 0 ? (dir > 0 ? 0 : P.colors.length - 1) : (at + dir + P.colors.length) % P.colors.length;
+        color = P.colors[at].id;
+      }
+      on = true;
+      body.color = color;
+    }
+    var prev = pendingPart[id] || {};
+    if (prev.timer) clearTimeout(prev.timer);
+    // A color step after an on/off still on its way keeps both.
+    if (prev.body && prev.body.on !== undefined && body.on === undefined && body.color) body.on = true;
+    var seq = (prev.seq || 0) + 1;
+    pendingPart[id] = { on: on, color: color, at: now(), timer: null, seq: seq, body: body };
+    paintPart(id);
+    var mine = pendingPart[id];
+    mine.timer = setTimeout(function () {
+      if (pendingPart[id] !== mine) return;
+      mine.timer = null;
+      post('/lights/part', body, safe(function (err, r, code) {
+        if (pendingPart[id] !== mine) return;
+        delete pendingPart[id];
+        if (err) setNote(failText(err, code), 'bad');
+        else if (r && r.lightlooks) looks = r.lightlooks;
+        redraw();
+      }));
+    }, dir || pick ? SEND_MS : 0);
+  }
+
+  function partHint(id) {
+    var P = partsOf(looks);
+    var it = null;
+    if (P) for (var i = 0; i < P.items.length; i++) if (P.items[i].id === id) it = P.items[i];
+    var name = it ? lookName(it) : '';
+    return T('hintPart', 'OK turns {name} on or off. ◀ ▶ change its color.', { name: name });
   }
 
   function applyLook(id) {
@@ -815,6 +962,7 @@
             : l ? T('hintLightName', 'OK turns {name} on or off. ◀ ▶ change its brightness.', { name: l.name })
               : T('hintLight', '◀ ▶ dimmer or brighter · OK turns it on or off');
       } else if (target.getAttribute('data-mood')) text = T('hintMood', 'OK sets the plant wall');
+      else if (target.getAttribute('data-part')) text = partHint(target.getAttribute('data-part'));
       else if (target.getAttribute('data-look')) text = T('hintLook', 'OK sets the floor lamp and bars together (music lights stop)');
       else if (target.getAttribute('data-fx')) {
         var fx = effectById(target.getAttribute('data-fx'));
@@ -1072,6 +1220,14 @@
     // The click that follows a press on a bar is not an OK.
     body.addEventListener('click', function (e) {
       if (page && C && C.tablet && barOf(e.target)) e.stopPropagation();
+      // A finger on a part's color dot sets that color (not an on/off).
+      var dot = page && C && C.tablet && e.target && e.target.getAttribute ? e.target.getAttribute('data-part-color') : null;
+      var card = dot ? e.target.parentNode && e.target.parentNode.parentNode : null;
+      if (dot && card && card.getAttribute && card.getAttribute('data-part')) {
+        e.stopPropagation();
+        if (C.focus) C.focus(card);
+        changePart(card.getAttribute('data-part'), 0, dot);
+      }
     });
   }
 
@@ -1708,7 +1864,9 @@
       var fo = target.getAttribute('data-follow');
       var fx = target.getAttribute('data-fx');
       var vb = target.getAttribute('data-vibes');
+      var pt = target.getAttribute('data-part');
       if (vb === 'off' || vb === 'undo') pressVibes(vb);
+      else if (pt) changePart(pt, 0);
       else if (fo === 'switch') pressFollow();
       else if (fo === 'change') pressChange();
       else if (fo === 'skip') { if (pick && !pick.sending) closePick(); }   // a pick on its way finishes first
@@ -1725,6 +1883,7 @@
       var rows = page.rows;
       var chips = page.chips;
       var lk = page.looks || [];
+      var pts = page.parts || [];
       var fs = page.fl ? page.fl.sw : null;
       var at;
       var cardBack = function () {
@@ -1750,7 +1909,14 @@
         if (dir === 'left') return at > 0 ? lk[at - 1] : true;
         if (dir === 'right') return at < lk.length - 1 ? lk[at + 1] : true;
         if (dir === 'up') return cardBack() || off || undefined;
-        if (dir === 'down') return rows[0] || chips[0] || fs || true;
+        if (dir === 'down') return pts[0] || rows[0] || chips[0] || fs || true;
+      }
+      if (from.getAttribute('data-part')) {
+        // Like a dimmable room light: Left/Right change it (its color), Up/Down go card by card.
+        at = pts.indexOf(from);
+        if (dir === 'left' || dir === 'right') { changePart(from.getAttribute('data-part'), dir === 'left' ? -1 : 1); return true; }
+        if (dir === 'up') return at > 0 ? pts[at - 1] : (lookBack(lk) || cardBack() || off || undefined);
+        if (dir === 'down') return at < pts.length - 1 ? pts[at + 1] : (rows[0] || chips[0] || fs || true);
       }
       if (from.getAttribute('data-light')) {
         at = rows.indexOf(from);
@@ -1765,17 +1931,17 @@
           changeLight(from.getAttribute('data-light'), dir === 'left' ? -1 : 1);
           return true;
         }
-        if (dir === 'up') return at > 0 ? rows[at - 1] : (lookBack(lk) || cardBack() || off || undefined);
+        if (dir === 'up') return at > 0 ? rows[at - 1] : (pts[pts.length - 1] || lookBack(lk) || cardBack() || off || undefined);
         if (dir === 'down') return at < rows.length - 1 ? rows[at + 1] : (chips[0] || fs || true);
       }
       if (from.getAttribute('data-mood')) {
         at = chips.indexOf(from);
         if (dir === 'left') return at > 0 ? chips[at - 1] : true;
         if (dir === 'right') return at < chips.length - 1 ? chips[at + 1] : true;
-        if (dir === 'up') return rows[rows.length - 1] || lookBack(lk) || cardBack() || undefined;
+        if (dir === 'up') return rows[rows.length - 1] || pts[pts.length - 1] || lookBack(lk) || cardBack() || undefined;
         if (dir === 'down') return fs || true;
       }
-      if (page.fl && inFollow(from)) return followMove(dir, from, chips[0] || rows[rows.length - 1] || lookBack(lk) || cardBack());
+      if (page.fl && inFollow(from)) return followMove(dir, from, chips[0] || rows[rows.length - 1] || pts[pts.length - 1] || lookBack(lk) || cardBack());
       // From the Full screen button: Down goes to Now's Everything off, else the scenes.
       if (dir === 'down') return off || cardBack() || lk[0] || rows[0] || chips[0] || fs || undefined;
       return undefined;

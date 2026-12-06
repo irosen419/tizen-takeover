@@ -25,6 +25,7 @@ const haLib = require('./lights/ha');
 const engineLib = require('./lights/engine');
 const storeLib = require('./lights/store');
 const looksLib = require('./lights/looks');
+const partsLib = require('./lights/parts');
 const cloudLib = require('./lights/govee-cloud');
 const hubServer = require('./server');
 const hubctl = require('./hubctl');
@@ -865,6 +866,82 @@ async function main() {
     assert.throws(() => looksLib.fromStates('Pink', { lamp: { on: false, available: true }, bars: { on: true, available: true } }), /floor lamp is off/);
   });
 
+  /* ---------- Vibes parts (parts.js) ---------- */
+
+  await check('parts: a change is checked plainly; colors by id, #hex or [r, g, b]', () => {
+    assert.deepStrictEqual(partsLib.checkChange({ part: 'bar1', on: false }), { part: 'bar1', on: false });
+    assert.deepStrictEqual(partsLib.checkChange({ part: 'bar2', color: 'teal' }).color, [0, 200, 170]);
+    assert.deepStrictEqual(partsLib.checkChange({ part: 'lamp', color: '#ff8800' }).color, [255, 136, 0]);
+    assert.deepStrictEqual(partsLib.checkChange({ part: 'lamp', color: [1, 2, 3], level: 30 }), { part: 'lamp', color: [1, 2, 3], level: 30 });
+    assert.throws(() => partsLib.checkChange({ part: 'bar3', on: true }), /part must be lamp, bar1, bar2/);
+    assert.throws(() => partsLib.checkChange({ part: 'bar1' }), /say what to change/);
+    assert.throws(() => partsLib.checkChange({ part: 'bar1', color: 'mauve' }), /color must be/);
+    assert.throws(() => partsLib.checkChange({ part: 'bar1', level: 0 }), /level must be/);
+    assert.throws(() => partsLib.checkChange({ part: 'bar1', on: true, x: 1 }), /"x" is not a part setting/);
+  });
+
+  await check('parts: seeded from a preset, Bar 1 off leaves Bar 2 in the preset\'s colors and the lamp as it was; the look checks out', () => {
+    const dusk = looksLib.resolve(lookById('magenta-dusk'), 0);
+    const p = partsLib.apply(partsLib.seed(dusk, null, null), { part: 'bar1', on: false });
+    const look = looksLib.check(partsLib.toLook(p));
+    assert.deepStrictEqual(look.lamp.sections, dusk.lamp.colors);
+    assert.deepStrictEqual(look.bars.sections.slice(0, 6), new Array(6).fill([0, 0, 0]));
+    assert.deepStrictEqual(look.bars.sections.slice(6), dusk.bars.colors.slice(6));
+    // Bar 2 off too: the bars device goes off; the lamp off as well: nothing lit.
+    const p2 = partsLib.apply(p, { part: 'bar2', on: false });
+    assert.deepStrictEqual(partsLib.toLook(p2).bars, { off: true });
+    const p3 = partsLib.apply(p2, { part: 'lamp', on: false });
+    assert.deepStrictEqual(partsLib.toLook(p3).lamp, { off: true });
+    assert.strictEqual(partsLib.anyOn(p3), false);
+    // Seeding from the parts look itself keeps a dark bar off.
+    const again = partsLib.seed(looksLib.resolve(partsLib.toLook(p), 0), null, null);
+    assert.deepStrictEqual([again.bar1.on, again.bar2.on, again.lamp.on], [false, true, true]);
+  });
+
+  await check('parts: with no preset on the lamp is left alone and the other bar keeps Home Assistant\'s color; levels share one bars brightness', () => {
+    const seeded = partsLib.seed(null, null, { available: true, on: true, rgb: [10, 20, 30], brightness: 128 });
+    const p = partsLib.apply(seeded, { part: 'bar1', color: 'red', level: 80 });
+    const look = partsLib.toLook(p);
+    assert.deepStrictEqual(look.lamp, { keep: true });
+    assert.strictEqual(look.bars.brightness, 80);
+    assert.deepStrictEqual(look.bars.sections[0], [255, 40, 20]);
+    // Bar 2 at 50% of the bars' 80: its colors dimmed by 50/80.
+    assert.deepStrictEqual(look.bars.sections[6], [6, 13, 19]);
+    // Bars unknown (no Home Assistant): the other bar is dark, not a guess.
+    const q = partsLib.toLook(partsLib.apply(partsLib.seed(null, null, null), { part: 'bar2', color: 'blue' }));
+    assert.deepStrictEqual(q.bars.sections[0], [0, 0, 0]);
+    assert.deepStrictEqual(q.bars.sections[11], [42, 44, 255]);
+    const v = partsLib.view(p, true);
+    assert.deepStrictEqual(v.items.map((x) => [x.id, x.on, x.color]), [['lamp', null, 'warm'], ['bar1', true, 'red'], ['bar2', true, '']]);
+    assert.strictEqual(partsLib.view(p, false).items[1].on, null, 'not the look on now: on/off not known');
+    assert.throws(() => looksLib.check({ id: 'x', name: 'X', lamp: { off: true, brightness: 4 }, bars: { keep: true } }), /"off" must be true and alone/);
+  });
+
+  await check('engine: a parts look switches a light off (twice), leaves a kept one alone, paints Bar 2 with Bar 1 dark, and watches only the lit light', async () => {
+    const g = rig();
+    const p = partsLib.apply(partsLib.seed(null, null, { available: true, on: true, rgb: [0, 200, 170], brightness: 102 }), { part: 'bar1', on: false });
+    const def = partsLib.toLook(partsLib.apply(p, { part: 'lamp', on: false }));
+    hubLook(g, { look: 'parts' }, def);
+    const setup = g.sent.filter((x) => x.t === 0).map((x) => x.k + ':' + x.msg.cmd + (x.msg.cmd === 'turn' ? x.msg.data.value : ''));
+    assert.deepStrictEqual(setup, ['lamp:turn0', 'lamp:turn0', 'bars:turn1', 'bars:colorwc', 'bars:brightness']);
+    await tick(g, 1200);
+    assert.strictEqual(ptReals(g, 'lamp').length, 0);
+    const bars = shown(ptReals(g, 'bars'), 12);
+    assert.deepStrictEqual(bars.slice(0, 6), new Array(6).fill([0, 0, 0]));
+    assert.deepStrictEqual(bars.slice(6), new Array(6).fill([0, 200, 170]));
+    // The lamp reads off in Home Assistant (as it should): not a change.
+    g.ha.states.lamp = Object.assign({}, g.ha.states.lamp, { on: false });
+    g.t.now += engineLib.WATCH_SETTLE_MS;
+    await g.e.watch();
+    assert.deepStrictEqual(await g.e.watch(), []);
+    assert.ok(g.e.looking(), 'the look goes on');
+    // A kept lamp: nothing sent to it at all.
+    const g2 = rig();
+    hubLook(g2, { look: 'parts' }, partsLib.toLook(partsLib.apply(partsLib.seed(null, null, null), { part: 'bar2', color: 'pink' })));
+    await tick(g2, 1200);
+    assert.strictEqual(g2.sent.filter((x) => x.k === 'lamp').length, 0);
+  });
+
   await check('engine: a preset paints both lights (power, brightness, then section colors twice), nothing put back', async () => {
     const g = rig();
     hubLook(g, { look: 'magenta-dusk' });
@@ -1328,7 +1405,7 @@ async function main() {
     assert.strictEqual(st.settings().look, 'rainforest', 'news about an older pick is ignored');
     st.engineReport({ events: [{ type: 'look-changed', lookAt: st.settings().lookAt }] });
     assert.strictEqual(st.settings().look, '');
-    assert.deepStrictEqual(Object.keys(st.screenData()), ['looks', 'on', 'music', 'follow', 'followPaused']);
+    assert.deepStrictEqual(Object.keys(st.screenData()), ['looks', 'on', 'music', 'follow', 'followPaused', 'parts']);
   });
 
   await check('store: saved presets kept in data/lights-looks.json; built-in names protected; forget', () => {
@@ -1460,6 +1537,40 @@ async function main() {
     assert.strictEqual((await h.api('POST', '/api/lights/looks', { forget: 'octane' })).status, 400);
     await api('POST', '/api/lights/looks', { forget: 'my-pink-evening' });
     assert.strictEqual((await api('GET', '/api/lights')).settings.look, '');
+  });
+
+  await check('server: Vibes parts through /api/lights/part, the screens\' /lights/part, Home Assistant\'s command, ./hub and the mailbox words', async () => {
+    await api('POST', '/api/lights', { look: 'octane' });
+    await new Promise((r) => setTimeout(r, 1300));   // the screens' rate limit
+    const tv = await scr('POST', '/lights/part', { part: 'bar1', on: false });
+    assert.strictEqual(tv.status, 200, JSON.stringify(tv.body));
+    assert.strictEqual(tv.body.lightlooks.on, 'parts');
+    assert.strictEqual(tv.body.parts.active, true);
+    assert.deepStrictEqual(tv.body.parts.items.map((x) => x.on), [true, false, true]);
+    const st = await api('GET', '/api/lights');
+    assert.strictEqual(st.settings.look, 'parts');
+    assert.ok(!st.looks.some((l) => l.id === 'parts'), 'never listed as a preset');
+    assert.strictEqual((await scr('POST', '/lights/part', { part: 'bar9', on: true })).status, 400);
+    const ha = await api('POST', '/api/command', { type: 'part', data: { part: 'bar2', color: [42, 44, 255], level: 60 } });
+    assert.strictEqual(ha.parts.items[2].color, 'blue');
+    assert.strictEqual(ha.parts.items[2].level, 60);
+    assert.strictEqual((await h.api('POST', '/api/command', { type: 'part', data: { part: 'bar2' } })).status, 400);
+    const got = await api('GET', '/api/lights/part');
+    const lines = hubctl.lightsPartsLines(got.parts);
+    assert.strictEqual(lines[0], 'The floor lamp and bars are set part by part (Custom):');
+    assert.ok(lines.indexOf('  bar1  Bar 1: off') >= 0, lines.join(' | '));
+    assert.ok(lines.indexOf('  bar2  Bar 2: on, blue, 60%') >= 0, lines.join(' | '));
+    assert.strictEqual(hubctl.lightsPartText(got.parts, 'bar2'), 'Bar 2: on, blue, 60%.');
+    assert.deepStrictEqual(hubctl.partArgs(['bar1', '40%']), { part: 'bar1', level: 40 });
+    assert.deepStrictEqual(hubctl.partArgs(['lamp', 'off']), { part: 'lamp', on: false });
+    assert.deepStrictEqual(hubctl.partArgs(['bar2', 'Teal']), { part: 'bar2', color: 'teal' });
+    // The Now line names it Custom; another preset ends it (on/off then not known).
+    const now = await api('GET', '/api/vibes/now');
+    assert.strictEqual(now.lamps.kind, 'parts');
+    assert.deepStrictEqual([now.lamps.name, now.lamps.es], ['Custom', 'Personalizado']);
+    await api('POST', '/api/lights', { look: 'octane' });
+    assert.strictEqual((await api('GET', '/api/lights/part')).parts.active, false);
+    await api('POST', '/api/lights', { look: 'off' });
   });
 
   await check('server: the Now Playing Lights follow switch (/lights/follow) sets follow and music lights together, and the resource says so', async () => {
