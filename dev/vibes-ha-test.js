@@ -72,7 +72,9 @@ check('parts package: sensor.vibes_parts and three template lights (floor lamp, 
   assert.strictEqual((y.match(/action: rest_command\.hub_command/g) || []).length, 12);
   assert.strictEqual((y.match(/entity_id: sensor\.vibes_parts/g) || []).length, 12);
   assert.ok(y.indexOf('data: {"part": "bar1", "on": false}') >= 0);
-  assert.ok(y.indexOf('data: {"part": "bar2", "level": "{{ [1, brightness_pct | int(1)] | max }}"}') >= 0);
+  // set_level gets brightness (0-255), not brightness_pct.
+  assert.ok(y.indexOf('data: {"part": "bar2", "level": "{{ [1, ((brightness | int(0)) / 2.55) | round(0) | int] | max }}"}') >= 0);
+  assert.ok(y.indexOf('brightness_pct') < 0);
   // The hub's own check takes what these send.
   const parts = require('../pi/lights/parts');
   assert.deepStrictEqual(parts.checkChange({ part: 'bar2', level: '40' }).level, 40);

@@ -216,7 +216,7 @@ function partsPackageYaml(opt) {
     out.push('        turn_off:');
     out.push.apply(out, partCall(p.id, '{"part": "' + p.id + '", "on": false}'));
     out.push('        set_level:');
-    out.push.apply(out, partCall(p.id, '{"part": "' + p.id + '", "level": "{{ [1, brightness_pct | int(1)] | max }}"}'));
+    out.push.apply(out, partCall(p.id, '{"part": "' + p.id + '", "level": "{{ [1, ((brightness | int(0)) / 2.55) | round(0) | int] | max }}"}'));
     out.push('        set_rgb:');
     out.push.apply(out, partCall(p.id, '{"part": "' + p.id + '", "color": "{{ \'#%02x%02x%02x\' | format(r | int, g | int, b | int) }}"}'));
   });

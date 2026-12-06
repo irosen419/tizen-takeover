@@ -890,7 +890,7 @@
         else if (r && r.lightlooks) looks = r.lightlooks;
         redraw();
       }));
-    }, dir || pick ? SEND_MS : 0);
+    }, dir || pick ? SEND_MS : 150);   // OK too, briefly: quick presses go as one
   }
 
   function partHint(id) {

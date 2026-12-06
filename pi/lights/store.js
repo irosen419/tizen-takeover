@@ -173,7 +173,15 @@ function createStore(opt) {
   // and are painted as the look "parts": music lights stop and Lights follow
   // pauses, as with any preset a person picks. Resolves status(); a bad
   // change rejects with a 400.
-  async function setPart(body, by) {
+  // One at a time: a second change waits for the first (and its read of the bars).
+  let partQueue = Promise.resolve();
+  function setPart(body, by) {
+    const run = partQueue.then(() => setPartNow(body, by));
+    partQueue = run.catch(() => {});
+    return run;
+  }
+
+  async function setPartNow(body, by) {
     const c = partsLib.checkChange(body);
     let base = parts;
     if (s.look !== partsLib.ID || s.on) {
@@ -215,7 +223,8 @@ function createStore(opt) {
     if (!was && s.on) onRev = s.rev;
     if (c.follow !== undefined && one) { log('music lights: follow Spotify switched ' + (s.follow ? 'on' : 'off')); return status(); }
     if (c.wall !== undefined && one) { log('music lights: wall sync switched ' + (s.wall ? 'on' : 'off')); return status(); }
-    if (c.look && c.look !== partsLib.ID) log('music lights: preset picked' + (was ? ', music lights off' : ''));
+    if (c.look === partsLib.ID) return status();   // setPart says what changed
+    if (c.look) log('music lights: preset picked' + (was ? ', music lights off' : ''));
     else if (c.look === '') log('music lights: preset cleared');
     else if (was !== s.on) log('music lights: switched ' + (s.on ? 'on' : 'off'));
     else log('music lights: settings changed');

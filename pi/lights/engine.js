@@ -518,7 +518,11 @@ function createEngine(o) {
       if (withLook && lookDef && settings.look === lookDef.id && !session.isOn()) {
         paintLook();
         log('music lights: preset painted again');
-        return 0;
+        // A light the preset leaves as it is (a Vibes parts look) is put back
+        // from its saved state, else switched off: never left on a music frame.
+        const kept = keys.filter((k) => lookDef[k] && lookDef[k].keep);
+        kept.filter((k) => !saved[k]).forEach((k) => o.send(k, govee.turn(false)));
+        return Promise.all(kept.filter((k) => saved[k]).map((k) => ha.restore(k, saved[k]))).then(() => 0);
       }
       const list = putBack.filter((k) => saved[k]);
       const missing = putBack.filter((k) => !saved[k]);
@@ -570,7 +574,8 @@ function createEngine(o) {
         });
         return;
       }
-      o.send(k, govee.colorwc(first[k].colors[0]));   // leaves any scene or music mode
+      // Leaves any scene or music mode (a lit section, not a bar shown dark).
+      o.send(k, govee.colorwc(first[k].colors.find((c) => Math.max(c[0], c[1], c[2]) > 0) || first[k].colors[0]));
       o.send(k, govee.brightness(first[k].brightness));
     });
   }

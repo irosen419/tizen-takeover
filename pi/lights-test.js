@@ -942,6 +942,20 @@ async function main() {
     assert.strictEqual(g2.sent.filter((x) => x.k === 'lamp').length, 0);
   });
 
+  await check('engine: a part changed while music lights play: the bars painted, the lamp (left as it is) put back from its saved state, not left on a music frame', async () => {
+    const g = rig();
+    hubLook(g, { on: true });
+    await g.feed(clickTrack(120, 3));
+    const def = partsLib.toLook(partsLib.apply(partsLib.seed(null, null, null), { part: 'bar1', color: 'teal' }));
+    assert.deepStrictEqual(def.lamp, { keep: true });
+    hubLook(g, { on: false, offReason: 'look', look: 'parts' }, def);
+    await g.e.settled();
+    await tick(g, 1200);
+    assert.ok(g.ha.calls.some((c) => c.k === 'lamp'), 'the lamp put back: ' + JSON.stringify(g.ha.calls));
+    assert.ok(!g.ha.calls.some((c) => c.k === 'bars'), 'the bars are the look\'s');
+    assert.deepStrictEqual(shown(ptReals(g, 'bars', g.t.now - 1200), 12)[0], [0, 200, 170]);
+  });
+
   await check('engine: a preset paints both lights (power, brightness, then section colors twice), nothing put back', async () => {
     const g = rig();
     hubLook(g, { look: 'magenta-dusk' });

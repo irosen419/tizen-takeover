@@ -136,14 +136,15 @@ function seed(r, prev, bars) {
   if (r) {
     const lamp = r.lamp || {};
     const b = r.bars || {};
-    if (lamp.keep) out.lamp.on = null;
+    // A Govee app scene (colors not known here) is left as it is too.
+    if (lamp.keep || (!lamp.off && !Array.isArray(lamp.colors))) out.lamp.on = null;
     else {
       out.lamp.on = !lamp.off;
       if (Array.isArray(lamp.colors)) out.lamp.colors = lamp.colors.map((c) => c.map(byte));
       if (Number.isInteger(lamp.brightness)) out.lamp.level = clampLevel(lamp.brightness);
     }
     ['bar1', 'bar2'].forEach((id) => {
-      if (b.keep) { out[id].on = null; return; }
+      if (b.keep || (!b.off && !Array.isArray(b.colors))) { out[id].on = null; return; }
       if (b.off) { out[id].on = false; return; }
       const cs = Array.isArray(b.colors) ? SECTIONS[id].map((s) => b.colors[s]) : null;
       // A bar shown dark by the parts look itself was switched off there.
