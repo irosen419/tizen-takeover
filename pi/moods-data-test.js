@@ -389,9 +389,9 @@ check('zones inside 0 to 161, no overlap between vases, drops, runs and tails; 1
   assert.deepStrictEqual(catalogLib.zoneBulbs(wall, 'nope'), []);
 });
 
-check('sure flags: halos sure, vases, drops, runs, sides and menorah not', () => {
+check('sure flags: halos and halo sides sure (confirmed live 2026-12-05), vases, drops, runs and menorah not', () => {
   Object.keys(wall.zones).forEach((z) => assert.strictEqual(wall.zones[z].sure, /^halo\./.test(z), z));
-  Object.keys(wall.sides).forEach((z) => assert.strictEqual(wall.sides[z].sure, false, z));
+  Object.keys(wall.sides).forEach((z) => assert.strictEqual(wall.sides[z].sure, true, z));
   assert.strictEqual(wall.menorah.sure, false);
 });
 

@@ -23,13 +23,13 @@
   },
   "sides": {
     "halo.guitar": {
-      "sure": false,
+      "sure": true,
       "inside": "right",
       "s": [["inside", 29, 33], ["top", 34, 38], ["outside", 39, 45], ["bottom", 46, 49]]
     },
-    "halo.drum": { "sure": false, "s": [["bottom", 50, 63], ["left", 64, 80], ["top", 81, 94], ["right", 95, 111]] },
+    "halo.drum": { "sure": true, "s": [["bottom", 50, 63], ["left", 64, 80], ["top", 81, 94], ["right", 95, 111]] },
     "halo.mic": {
-      "sure": false,
+      "sure": true,
       "inside": "left",
       "s": [["inside", 141, 145], ["top", 146, 150], ["outside", 151, 157], ["bottom", 158, 161]]
     }

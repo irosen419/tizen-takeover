@@ -133,13 +133,27 @@ function horizon(q, wall, p) {
   return start + (h.hi + e + 0.01 - start) * u;
 }
 
+// Neighbouring segments that differ only in their bulbs, as one: every vase
+// is tinted the same, so a frame's sides (sure in wall.json) are all one
+// colour and need not cost the rise its spare segments.
+function joinSame(segs) {
+  const key = (s) => JSON.stringify(Object.assign({}, s, { id: 0, start: 0, stop: 0 }));
+  const out = [];
+  segs.forEach((s) => {
+    const last = out[out.length - 1];
+    if (last && last.stop === s.start && key(last) === key(s)) { last.stop = s.stop; return; }
+    out.push(Object.assign({}, s));
+  });
+  return out;
+}
+
 // A rising frame's segments: the compiled body's lit segments cut to the
 // bulbs under the horizon, in runs of the same segment and band.
 function riseSegs(q, body, wall, p, withEdge, withDawn, withSky) {
   const h = heights(wall);
   const H = horizon(q, wall, p);
   const e = withEdge ? q.rise.edge : 0;
-  const lit = body.seg.filter((s) => Array.isArray(s.col) && s.stop !== 0 && Number.isInteger(s.start));
+  const lit = joinSame(body.seg.filter((s) => Array.isArray(s.col) && s.stop !== 0 && Number.isInteger(s.start)));
   const edgeCol = rgbOf(q.colors[0][1]);
   const sky = withSky && q.rise.sky ? rgbOf(q.rise.sky) : null;
   const dawn = withDawn && q.rise.dawn ? rgbOf(q.rise.dawn) : null;
