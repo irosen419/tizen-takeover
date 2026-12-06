@@ -243,10 +243,29 @@ async function swipeSideways(page, cdp, reg) {
     const lr = w.last.getBoundingClientRect();
     return { y: r.top + Math.min(r.height / 2, 40), x0: r.left + r.width * 0.8, dx: r.width * 0.6, right: Math.round(r.right), lastRight: Math.round(lr.right), left: w.n.scrollLeft };
   }, [FIND_WIDE, reg]);
-  // From the start, as a fresh look would (the small panel may have left it scrolled).
-  await page.evaluate(([f, rg]) => { const w = eval(f)(rg); if (w) w.n.scrollLeft = 0; }, [FIND_WIDE, reg]);
+  // From the start, as a fresh look would (the small panel may have left it
+  // scrolled), and brought into view up or down first, as a finger would
+  // scroll the panel to reach a rail below its bottom edge (Vibes' looks
+  // rail sits under the Now pane on a short screen).
+  await page.evaluate(([f, rg]) => {
+    const w = eval(f)(rg);
+    if (!w) return;
+    w.n.scrollLeft = 0;
+    for (let a = w.n.parentElement; a && a !== document.body; a = a.parentElement) {
+      if (!/auto|scroll/.test(getComputedStyle(a).overflowY) || a.scrollHeight <= a.clientHeight) continue;
+      const r = w.n.getBoundingClientRect();
+      const b = a.getBoundingClientRect();
+      if (r.bottom > b.bottom) a.scrollTop += Math.min(r.bottom - b.bottom, r.top - b.top);
+      else if (r.top < b.top) a.scrollTop -= b.top - r.top;
+      break;
+    }
+  }, [FIND_WIDE, reg]);
   await H.sleep(100);
   let at = await where();
+  // The finger must land on the rail itself, not on what covers or clips it.
+  if (at && !(await page.evaluate(([f, rg, x, y]) => eval(f)(rg).n.contains(document.elementFromPoint(x, y)), [FIND_WIDE, reg, at.x0, at.y]))) {
+    return Object.assign(at, { unreachable: true });
+  }
   for (let k = 0; at && k < 40 && at.lastRight > at.right + 2; k++) {
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: at.x0, y: at.y }] });
     for (let i = 1; i <= 8; i++) {
@@ -268,6 +287,7 @@ async function checkMode(page, cdp, label, problems) {
     const name = label + ' .' + reg.cls + '[' + reg.nth + '] (' + reg.cw + '/' + reg.sw + ', ' + reg.ox + ')';
     const s = await swipeSideways(page, cdp, reg);
     if (!s) { problems.push(name + ' sideways: gone after a redraw'); continue; }
+    if (s.unreachable) { problems.push(name + ' sideways: a finger cannot reach it (covered or clipped): ' + JSON.stringify(s)); continue; }
     if (s.lastRight > s.right + 2) { problems.push(name + ' sideways: last card still hidden: ' + JSON.stringify(s)); continue; }
     if (reg.cls !== 'md-rail') continue;
     // A tap on a whole card there (it sends, and the answer redraws the
