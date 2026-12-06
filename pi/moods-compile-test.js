@@ -292,9 +292,11 @@ check('mic fallback swaps designs when the probe says the mic effects are missin
   assert.ok(r.approx.indexOf('mic-fallback') >= 0);
 });
 
-check('unsure sides give one blended colour per frame and the "sides" tag', () => {
+check('unsure sides give one blended colour per frame and the "sides" tag; sure sides one segment each', () => {
   const m = mood('match-the-art');
-  const r = W.compileWled(m, ctx0());
+  // The repo wall map has sure sides (confirmed live 2026-12-05); a Pi-only fix can mark them unsure again.
+  const unsure = catalogLib.mergeWall(wall, { sides: Object.keys(wall.sides).reduce((o, k) => { o[k] = Object.assign({}, wall.sides[k], { sure: false }); return o; }, {}) });
+  const r = W.compileWled(m, { catalog, wall: unsure });
   assert.deepStrictEqual(r.approx, ['sides']);
   const halos = lit(r.bodies[0]).filter((s) => s.id >= 4);
   assert.strictEqual(halos.length, 3);
@@ -306,17 +308,16 @@ check('unsure sides give one blended colour per frame and the "sides" tag', () =
   const c = m.vases.c.map(catalogLib.hexToRgb);
   const g = [0, 1, 2].map((k) => Math.round((c[0][k] * 10 + c[1][k] * 11) / 21));
   assert.deepStrictEqual(halos[0].col[0], g);
-  // Sure sides (a Pi-only fix of the wall map): one segment per side, no tag.
-  const sure = catalogLib.mergeWall(wall, { sides: Object.keys(wall.sides).reduce((o, k) => { o[k] = Object.assign({}, wall.sides[k], { sure: true }); return o; }, {}) });
-  const r2 = W.compileWled(m, { catalog, wall: sure });
+  // Sure sides (the repo map): one segment per side, no tag.
+  const r2 = W.compileWled(m, ctx0());
   assert.deepStrictEqual(r2.approx, []);
   const side = lit(r2.bodies[0]).filter((s) => s.id >= 4);
   assert.strictEqual(side.length, 12);
   assert.deepStrictEqual(side.map((s) => s.id), [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
-  assert.deepStrictEqual(W.compileWled(m, ctx0({ sides: 'force' })).bodies, r2.bodies);
+  assert.deepStrictEqual(W.compileWled(m, { catalog, wall: unsure, sides: 'force' }).bodies, r2.bodies);
   // Preview follows what is sent.
-  assert.deepStrictEqual(P.previewOf(m, ctx0()).z['halo.guitar'], [W.hex(g)]);
-  assert.strictEqual(P.previewOf(m, { catalog, wall: sure }).z['halo.drum'].length, 4);
+  assert.deepStrictEqual(P.previewOf(m, { catalog, wall: unsure }).z['halo.guitar'], [W.hex(g)]);
+  assert.strictEqual(P.previewOf(m, ctx0()).z['halo.drum'].length, 4);
 });
 
 check('candles: Menorah nights, the shamash, and the "candles" tag', () => {
