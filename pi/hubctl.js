@@ -86,6 +86,9 @@
  *   ./hub lights forget <id>         forget a saved preset
  *   ./hub lights add <file.json|->   save a whole preset (pi/lights/looks.js shape; Govee snapshots too)
  *   ./hub lights snapshots           the Snapshots saved in the Govee app, per light
+ *   ./hub lights parts               the Vibes parts: floor lamp, Bar 1, Bar 2 (on/off, color, level)
+ *   ./hub lights part bar1 on|off|<color>|<1-100>%   one part by itself (lamp, bar1, bar2; colors from
+ *                                    ./hub lights parts, or #rrggbb); music lights stop, as with a preset
  *   ./hub lights wall on|off         wall sync: the plant wall's sound moods follow the Pi's music
  *   ./hub lights follow on|off       music lights switch on when Spotify starts on the Pi's speaker (Home Hub)
  *   ./hub guest-pin status           is a Guest mode PIN set (never the PIN itself)
@@ -1855,6 +1858,43 @@ function lightsLookText(st, id) {
   return t;
 }
 
+// ./hub lights part bar1 off | on | teal | #ff8800 | 40%  ->  { part, on?, color?, level? }
+function partArgs(a) {
+  const part = String(a[0] || '').toLowerCase();
+  const what = String(a[1] || '').toLowerCase();
+  if (['lamp', 'bar1', 'bar2'].indexOf(part) < 0 || !what) stop('Say which part and what: ./hub lights part bar1 off (parts: lamp, bar1, bar2; on, off, a color from ./hub lights parts, #rrggbb, or a level like 40%).');
+  if (what === 'on' || what === 'off') return { part: part, on: what === 'on' };
+  const m = /^(\d{1,3})%$/.exec(what);
+  if (m) {
+    const n = Number(m[1]);
+    if (n < 1 || n > 100) stop('A level is 1% to 100%.');
+    return { part: part, level: n };
+  }
+  return { part: part, color: what };
+}
+
+function partWords(p, colors) {
+  if (p.on === null) return 'not set by the hub';
+  if (!p.on) return 'off';
+  const c = (colors || []).find((x) => x.id === p.color);
+  return 'on, ' + (c ? c.name.toLowerCase() : 'preset colors') + ', ' + p.level + '%';
+}
+
+// ./hub lights parts: one line per part, then the colors.
+function lightsPartsLines(v) {
+  const out = [v && v.active ? 'The floor lamp and bars are set part by part (Custom):' : 'No part set now; last known colors:'];
+  ((v && v.items) || []).forEach((p) => out.push('  ' + p.id + '  ' + p.name + ': ' + partWords(p, v.colors)));
+  out.push('Colors: ' + ((v && v.colors) || []).map((c) => c.id).join(', ') + ', or #rrggbb.');
+  return out;
+}
+
+// After ./hub lights part: "Bar 1: off." / "Bar 1: on, teal, 40%."
+function lightsPartText(v, id) {
+  const p = ((v && v.items) || []).find((x) => x.id === id);
+  if (!p) return 'Sent.';
+  return p.name + ': ' + partWords(p, v.colors) + '.';
+}
+
 // A preset file for ./hub lights add (or - for standard input).
 function readJsonArg(name) {
   let text;
@@ -1919,7 +1959,7 @@ async function lightsCommand(args) {
   const sub = (args[0] || 'status').toLowerCase();
   const use = 'Use one of: lights status, lights on, lights off, lights chill|groove|party, ' +
     'lights set --palette <id> --vibrancy low|medium|high --beat low|medium|high --quiet <minutes>|never, lights palettes, ' +
-    'lights presets, lights preset <id>|off, lights save "Name", lights add <file.json|->, lights forget <id>, lights snapshots, lights wall on|off, lights follow on|off.';
+    'lights presets, lights preset <id>|off, lights save "Name", lights add <file.json|->, lights forget <id>, lights snapshots, lights parts, lights part lamp|bar1|bar2 on|off|<color>|<level>%, lights wall on|off, lights follow on|off.';
   const change = async (body) => say(lightsChangeText(await call('POST', '/api/lights', body), body));
   if (sub === 'status') { lightsStatusLines(await call('GET', '/api/lights')).forEach(say); return; }
   if (sub === 'palettes') { lightsPaletteLines(await call('GET', '/api/lights')).forEach(say); return; }
@@ -1936,6 +1976,12 @@ async function lightsCommand(args) {
     return say(lightsSavedText(await call('POST', '/api/lights/looks', { save: name })));
   }
   if (sub === 'snapshots') { lightsSnapshotLines(await call('GET', '/api/lights')).forEach(say); return; }
+  if (sub === 'parts') { lightsPartsLines((await call('GET', '/api/lights/part')).parts).forEach(say); return; }
+  if (sub === 'part') {
+    const body = partArgs(args.slice(1));
+    const r = await call('POST', '/api/lights/part', body);
+    return say(lightsPartText(r.parts, body.part));
+  }
   if (sub === 'add') {
     if (!args[1]) stop('Give a preset file: ./hub lights add chill.json (or - to read it from input).');
     const look = readJsonArg(args[1]);
@@ -2500,6 +2546,9 @@ module.exports = {
   lightsChangeText: lightsChangeText,
   lightsLookLines: lightsLookLines,
   lightsLookText: lightsLookText,
+  lightsPartsLines: lightsPartsLines,
+  lightsPartText: lightsPartText,
+  partArgs: partArgs,
   lightsSavedText: lightsSavedText,
   lightsSnapshotLines: lightsSnapshotLines,
   lightsPaletteLines: lightsPaletteLines

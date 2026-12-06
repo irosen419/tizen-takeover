@@ -54,11 +54,41 @@ check('no address, token, entity id or IP in what it writes', () => {
   assert.ok(!/\d+\.\d+\.\d+\.\d+|https?:\/\/|light\.|switch\.|Bearer/.test(t));
 });
 
-check('--out writes both files', () => {
+check('--out writes all four files', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vibes-ha-'));
   cp.execFileSync(process.execPath, [path.join(__dirname, 'vibes-ha.js'), '--out', dir]);
   assert.ok(fs.existsSync(path.join(dir, ha.FILE)) && fs.existsSync(path.join(dir, ha.CARD)));
+  assert.ok(fs.existsSync(path.join(dir, ha.PARTS_FILE)) && fs.existsSync(path.join(dir, ha.PARTS_CARD)));
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+check('parts package: sensor.vibes_parts and three template lights (floor lamp, Bar 1, Bar 2) calling hub_command with type part', () => {
+  const y = ha.partsPackageYaml({});
+  assert.ok(y.indexOf('  - resource: HUB_BASE/api/lights/part\n') >= 0);
+  assert.strictEqual((y.match(/!secret hub_lights_auth/g) || []).length, 1);
+  assert.ok(!/^rest_command:/m.test(y), 'no new rest_command');
+  ['vibes_floor_lamp', 'vibes_bar_1', 'vibes_bar_2'].forEach((id) => assert.ok(y.indexOf('        unique_id: ' + id + '\n') >= 0, id));
+  // Four calls per light (on, off, level, color), each followed by a fresh read.
+  assert.strictEqual((y.match(/action: rest_command\.hub_command/g) || []).length, 12);
+  assert.strictEqual((y.match(/entity_id: sensor\.vibes_parts/g) || []).length, 12);
+  assert.ok(y.indexOf('data: {"part": "bar1", "on": false}') >= 0);
+  // set_level gets brightness (0-255), not brightness_pct.
+  assert.ok(y.indexOf('data: {"part": "bar2", "level": "{{ [1, ((brightness | int(0)) / 2.55) | round(0) | int] | max }}"}') >= 0);
+  assert.ok(y.indexOf('brightness_pct') < 0);
+  // The hub's own check takes what these send.
+  const parts = require('../pi/lights/parts');
+  assert.deepStrictEqual(parts.checkChange({ part: 'bar2', level: '40' }).level, 40);
+  assert.deepStrictEqual(parts.checkChange({ part: 'lamp', color: '#2a2cff' }).color, [42, 44, 255]);
+  // Items read by index: the order the hub sends them in.
+  assert.deepStrictEqual(ha.PARTS.map((p) => p.id), parts.IDS);
+});
+
+check('parts card: stock tile cards for the three lights; nothing private in either file', () => {
+  const c = ha.partsCardYaml();
+  (c.match(/type: ([a-z-]+)/g) || []).forEach((t) => assert.ok(['type: grid', 'type: tile', 'type: light-brightness'].indexOf(t) >= 0, t));
+  ['light.vibes_floor_lamp', 'light.vibes_bar_1', 'light.vibes_bar_2'].forEach((e) => assert.ok(c.indexOf('entity: ' + e) >= 0, e));
+  const t = ha.partsPackageYaml({}) + c;
+  assert.ok(!/\d+\.\d+\.\d+\.\d+|https?:\/\/|switch\.|Bearer/.test(t));
 });
 
 console.log('\n' + passed + ' passed, ' + failed + ' failed');
