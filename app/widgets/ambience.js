@@ -804,7 +804,7 @@
       var dot = el('span', 'am-dot am-lcard-dot is-on', val);
       dot.style.backgroundColor = rgbOf(rgb);
     }
-    el('span', 'am-lcard-num', val, it.on === true ? (c ? lookName(c) : T('partMixed', 'Preset colors')) : it.on === false ? T('off', 'Off') : T('partFree', 'Not set'));
+    el('span', 'am-lcard-num', val, it.on === true ? (c ? lookName(c) : T('partMixed', 'From preset')) : it.on === false ? T('off', 'Off') : T('partFree', 'Not set'));
     el('div', 'am-lcard-name', card, lookName(it));
     // The colors to step through; the one on now ringed. A tablet's finger taps one.
     var dots = el('div', 'am-part-dots', card);

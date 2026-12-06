@@ -614,14 +614,9 @@ body.tablet .am-part-dot { width: 1.1rem; height: 1.1rem; margin-right: 0.5rem; 
 .am-page.is-full.has-looks .am-look-bar { height: 1.8rem; }
 .am-page.is-full.has-looks .am-lcard, .am-page.is-full.has-looks .am-pcard { padding-top: 0.5rem; padding-bottom: 0.45rem; }
 .am-page.is-full.has-looks .am-chips { padding-bottom: 0.4rem; }
-/* The parts row joins in full screen: each part on one line (its color, its
-   name, the color dots on the right), and the scene cards and labels a
-   little shorter, so every section still fits on one screen. The name gives
-   way with an ellipsis before the dots do; the value never wraps. */
-.am-page.is-full.has-looks .am-label { margin-top: 0.2rem; margin-bottom: 0.25rem; }
-.am-page.is-full.has-looks .am-card { height: 5.4rem; padding-top: 0.55rem; }
-.am-page.is-full.has-looks .am-card-icon { width: 1.7rem; height: 1.7rem; }
-.am-page.is-full.has-looks .am-card-name { margin-top: 0.3rem; font-size: 1.3rem; }
+/* The parts in full screen: each on one line (its color, its name, the
+   color dots on the right), so the row costs as little height as it can.
+   The name gives way with an ellipsis before the dots do. */
 .am-page.is-full .am-parts { margin-top: 0.35rem; }
 .am-page.is-full .am-pcard { min-height: 0; padding: 0.4rem 7.4rem 0.4rem 0.9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .am-page.is-full .am-pcard .am-lcard-val { display: inline; font-size: 1.15rem; font-weight: 400; }

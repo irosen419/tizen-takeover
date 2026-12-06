@@ -413,7 +413,7 @@ async function main() {
     await until(async () => (await request(env.pi.port, 'GET', '/api/lights')).body.settings.look === 'parts', 4000, 'the Pi did not take it');
     let p = (await request(env.pi.port, 'GET', '/api/lights/part')).body.parts;
     assert(JSON.stringify(p.items.map((x) => x.on)) === '[true,false,true]', 'on/off ' + JSON.stringify(p.items.map((x) => x.on)));
-    await until(() => page.evaluate(() => document.querySelector('#panel .am-pcard[data-part="bar2"] .am-lcard-num').textContent === 'Preset colors'), 4000, 'Bar 2 keeps the preset\'s colors');
+    await until(() => page.evaluate(() => document.querySelector('#panel .am-pcard[data-part="bar2"] .am-lcard-num').textContent === 'From preset'), 4000, 'Bar 2 keeps the preset\'s colors');
     assert(await focused(page) === 'part:bar1', 'focus stays on Bar 1');
     await page.keyboard.press('ArrowRight');
     await sleep(60);
@@ -553,10 +553,12 @@ async function main() {
       full: !!document.querySelector('#panel .am-page.is-full'),
       secs: document.querySelectorAll('#panel .am-sec').length,
       card: document.querySelector('#panel .am-card').getBoundingClientRect().width,
-      chips: document.querySelector('#panel .am-chips').getBoundingClientRect().bottom <= window.innerHeight,
-      over: document.querySelector('#panel .am-chips').getBoundingClientRect().bottom - window.innerHeight
+      parts: document.querySelector('#panel .am-pcard').getBoundingClientRect().height,
+      lights: document.querySelector('#panel .am-lcard').getBoundingClientRect().bottom <= window.innerHeight
     }));
-    assert(r.full && r.secs === 5 && r.card > 180 && r.chips, 'the sections, the moods on one screen: ' + JSON.stringify(r));
+    // The parts take one line each here; the plant wall's chips may sit
+    // below the fold (the panel scrolls with focus).
+    assert(r.full && r.secs === 5 && r.card > 180 && r.lights && r.parts < 80, 'the sections, the room lights on the first screen, one-line parts: ' + JSON.stringify(r));
     await key(page, 'ArrowDown');
     assert(await focused(page) === 'vibes:off', 'Down from the button: Everything off: ' + await focused(page));
     await key(page, 'ArrowDown');
@@ -890,6 +892,24 @@ async function main() {
         await until(async () => (await lightsNow()).follow === false, 4000, 'not off by tap');
         assert(!pg.ctx.errors.length, 'console: ' + pg.ctx.errors.join(' | '));
       } finally { await pg.ctx.close(); }
+    });
+
+    await check('parts on a tablet: a finger on a color dot sets that color (not an on/off); a tap on the card turns it off', async () => {
+      await request(fp.port, 'POST', '/api/lights', { look: 'octane' });
+      const pg = await open({ pi: fp, lang: 'es', grow: true, viewport: { width: 1280, height: 800 }, touch: true, query: '&as=tablet' });
+      try {
+        await pg.evaluate(() => window.HUB_TEST.openPanel('ambience'));
+        await until(() => pg.evaluate(() => window.HUB_TEST.open() === 'ambience' && !window.HUB_TEST.busy() && !!document.querySelector('#panel .am-pcard[data-part="bar2"]')), 5000, 'no parts');
+        await rest();
+        await pg.evaluate(() => document.querySelector('#panel .am-pcard[data-part="bar2"]').scrollIntoView({ block: 'center' }));
+        await pg.tap('#panel .am-pcard[data-part="bar2"] .am-part-dot[data-part-color="teal"]');
+        await until(async () => { const p = (await request(fp.port, 'GET', '/api/lights/part')).body.parts; return p.active && p.items[2].color === 'teal' && p.items[2].on === true; }, 5000, 'the dot did not set teal');
+        await rest();
+        await pg.tap('#panel .am-pcard[data-part="bar2"] .am-lcard-name');
+        await until(async () => (await request(fp.port, 'GET', '/api/lights/part')).body.parts.items[2].on === false, 5000, 'a tap on the card did not turn it off');
+        assert(!pg.ctx.errors.length, 'console: ' + pg.ctx.errors.join(' | '));
+      } finally { await pg.ctx.close(); }
+      await request(fp.port, 'POST', '/api/lights', { look: 'off' });
     });
 
     await check('an older Pi (no follow in "lightlooks"): no Follow music section, nothing posted', async () => {

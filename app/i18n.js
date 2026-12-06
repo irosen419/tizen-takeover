@@ -293,7 +293,7 @@
     'ambience.looksApp': 'Escena de Govee',
     'ambience.looksMoving': 'Se mueve despacio',
     'ambience.lookOn': '{name} en la lámpara de pie y las barras',
-    'ambience.partMixed': 'Colores del preset',
+    'ambience.partMixed': 'Del preset',
     'ambience.partFree': 'Sin fijar',
     'ambience.hintPart': 'OK enciende o apaga {name}. ◀ ▶ cambian su color.',
     'ambience.hintLook': 'OK cambia la lámpara de pie y las barras a la vez (se apagan las luces con música)',
