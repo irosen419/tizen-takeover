@@ -16,14 +16,16 @@
  *                       each calling rest_command.hub_command with type "part"
  *   vibes-parts-card.yaml     three stock tile cards for those lights
  *   vibes-room-package.yaml   the whole-room looks (pi/roomlooks.js): sensor.vibes_room
- *                       (GET /api/vibes/looks), script.vibes_night_light (the look on
- *                       every part switched on) and four template switches,
+ *                       (GET /api/vibes/looks), one script per look in the Looks
+ *                       catalog, script.vibes_<id> (script.vibes_night_light,
+ *                       script.vibes_rainforest, ...: the look on every part
+ *                       switched on), generated from the catalog, and four template switches,
  *                       switch.vibes_room_wall, _lamp, _bars, _kitchen, which are the
  *                       hub's own (the TV, phone and Home Assistant share them); each
  *                       calls rest_command.hub_command with type "roomlook".
  *                       It replaces Home Assistant's own room_looks.yaml (its
  *                       input_boolean.room_look_include_* and script.room_night_light).
- *   vibes-room-card.yaml      Night light and the four switches
+ *   vibes-room-card.yaml      a button per look (a grid) and the four switches
  *
  *   node dev/vibes-ha.js --out <dir>
  *
@@ -281,8 +283,9 @@ function roomPackageYaml(opt) {
       'Adds sensor.vibes_room ("Vibes whole room"), read every ' + scan + ' s from the hub\'s GET /api/vibes/looks:',
       'state "on" while at least one part is switched on, else "off"; attributes looks, parts, include,',
       'can (set up on the hub), last (the last look: id, result, parts).',
-      'One script per look (' + roomLooks.LOOKS.map((l) => 'script.vibes_' + l.id.replace(/-/g, '_')).join(', ') + '): the look on every part',
-      'switched on; a part switched off is left as it is. Four template switches, the hub\'s own',
+      'One script per look in the hub\'s Looks catalog (' + roomLooks.LOOKS.length + ', script.vibes_<id>, from pi/roomlooks.js):',
+      'the look on every part switched on; a part switched off is left as it is.',
+      'Four template switches, the hub\'s own',
       'Wall / Lamp / Bars / Kitchen switches (the TV and phone show the same ones):',
       roomLooks.PARTS.map((p) => 'switch.vibes_room_' + p).join(', ') + '.',
       'All call the existing rest_command.hub_command with type "roomlook": no new rest_command.',
@@ -314,8 +317,8 @@ function roomPackageYaml(opt) {
   roomLooks.LOOKS.forEach((l) => {
     out.push(
       '  vibes_' + l.id.replace(/-/g, '_') + ':',
-      '    alias: "Vibes: ' + l.name + ' (whole room)"',
-      '    icon: mdi:weather-night',
+      '    alias: "Vibes: ' + l.name.replace(/"/g, '') + ' (whole room)"',
+      '    icon: ' + l.icon,
       '    mode: single',
       '    sequence:'
     );
@@ -347,15 +350,19 @@ function roomCardYaml() {
       'Paste into a dashboard in raw configuration mode. Stock cards only.'
     ]),
     'type: vertical-stack',
-    'cards:'
+    'cards:',
+    '  - type: grid',
+    '    columns: 3',
+    '    square: false',
+    '    cards:'
   ];
   roomLooks.LOOKS.forEach((l) => out.push(
-    '  - type: button',
-    '    name: ' + l.name,
-    '    icon: mdi:weather-night',
-    '    tap_action:',
-    '      action: perform-action',
-    '      perform_action: script.vibes_' + l.id.replace(/-/g, '_')
+    '      - type: button',
+    '        name: "' + l.name.replace(/"/g, '') + '"',
+    '        icon: ' + l.icon,
+    '        tap_action:',
+    '          action: perform-action',
+    '          perform_action: script.vibes_' + l.id.replace(/-/g, '_')
   ));
   out.push('  - type: grid', '    columns: 4', '    square: false', '    cards:');
   roomLooks.PARTS.forEach((p) => out.push(

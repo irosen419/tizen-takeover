@@ -70,6 +70,7 @@
  *   ./hub room                       the room readout (room.js): wanted, seen, holder, match per device
  *   ./hub vibes [off|undo]           Vibes' Now (vibes.js); off: Everything off; undo: put it back (15 s)
  *   ./hub vibes look night-light     a whole-room look (roomlooks.js) on the parts switched on
+ *   ./hub vibes looks                every look in the catalog, with its kitchen colours
  *   ./hub vibes include kitchen off  which parts a look changes (wall, lamp, bars, kitchen)
  *   ./hub moods                      plant wall moods: what is on, in one line (./hub ambiance too)
  *   ./hub moods list | set <id> [--bri 60] [--night 3] [--no-pair] [--sound] [--dry-run] | off |
@@ -1055,6 +1056,11 @@ async function echoCommand(args) {
 async function vibesCmd(args) {
   const what = args[0] || 'now';
   // Whole-room looks (roomlooks.js): ./hub vibes look night-light; ./hub vibes include kitchen off.
+  if (what === 'looks' && args.length === 1) {
+    const r = await call('GET', '/api/vibes/looks');
+    roomLooksLib.catalogLines(r.roomLooks).forEach(say);
+    return;
+  }
   if (what === 'look' || what === 'include') {
     const body = what === 'look' ? { look: args[1] } : { part: args[1], on: args[2] === 'on' ? true : args[2] === 'off' ? false : args[2] };
     if ((what === 'look' && args.length !== 2) || (what === 'include' && (args.length !== 3 || typeof body.on !== 'boolean'))) {
@@ -1065,7 +1071,7 @@ async function vibesCmd(args) {
     roomLooksLib.lines(r.roomLooks).forEach(say);
     return;
   }
-  if (args.length > 1 || ['now', 'status', 'off', 'undo'].indexOf(what) < 0) stop('Use: ./hub vibes, ./hub vibes off, ./hub vibes undo, ./hub vibes look night-light or ./hub vibes include kitchen off. Run ./hub help for examples.');
+  if (args.length > 1 || ['now', 'status', 'off', 'undo'].indexOf(what) < 0) stop('Use: ./hub vibes, ./hub vibes off, ./hub vibes undo, ./hub vibes looks, ./hub vibes look night-light or ./hub vibes include kitchen off. Run ./hub help for examples.');
   if (what === 'off' || what === 'undo') {
     const r = await call('POST', '/api/vibes/' + what, {});
     say(what === 'off' ? (r.result === 'ok' ? 'Everything is off. ./hub vibes undo puts it back within 15 seconds.' : 'Everything off: ' + r.result + '.')
@@ -2118,7 +2124,7 @@ const HELP = [
   '                              Pi speaker, Spotify) what the hub wants, what it saw, who holds it, match',
   '  ./hub vibes                Vibes\' Now: the wall, floor lamp and bars, room lights, sound, Follow music',
   '  ./hub vibes off            Everything off (wall, lamp, bars, room lights, mood sound, Follow music); ./hub vibes undo',
-  '  ./hub vibes look night-light   whole-room look on the parts switched on; ./hub vibes include kitchen off',
+  '  ./hub vibes look night-light   whole-room look on the parts switched on; ./hub vibes include kitchen off; ./hub vibes looks lists them',
   '  ./hub moods                the plant wall\'s mood now, in one line (./hub ambiance works too)',
   '  ./hub moods list           the moods, with ids; ./hub moods set christmas --bri 60 (--no-pair, --night 3, --dry-run)',
   '  ./hub moods off            the wall back to how it was before the first mood',

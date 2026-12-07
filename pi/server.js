@@ -245,7 +245,7 @@ const prefs = require('./prefs');
 const screenreport = require('./screenreport');
 const moodsLib = require('./moods/controller');
 
-const SERVER_VERSION = '0.82.0';
+const SERVER_VERSION = '0.83.0';
 const PROTOCOL = 1;
 
 const DEFAULT_PORT = 8097;
@@ -1168,8 +1168,9 @@ function start(options) {
     // Vibes parts with no preset on: Home Assistant's read of the bars, so the
     // other bar keeps its color when one bar changes.
     readBars: () => (lightsHa.configured && lightsHa.has('bars') ? lightsHa.snapshot('bars') : Promise.resolve(null)),
-    // Moods' own lamp and bars looks: found by id, never listed (the Ambience row stays as it is).
-    extraLooks: () => (moods ? moods.looks() : []),
+    // Moods' own lamp and bars looks and the whole-room looks' (roomlooks.js):
+    // found by id, never listed (the Ambience row stays as it is).
+    extraLooks: () => (moods ? moods.looks() : []).concat(roomLooksLib.LIGHT_LOOKS),
     // Crescendo's wall map for the engine (only while Lights follow's Crescendo is on).
     meterMap: () => (moods ? moods.meterMap() : null),
     // The song's own tempo (vibe.js), only while Spotify plays.
@@ -2658,7 +2659,7 @@ function start(options) {
         if (route === '/api/room/now') return reply(200, roomNow());
         if (route === '/api/vibes/now') return reply(200, Object.assign({ ok: true }, vibesSafe() || {}));
         if (route === '/api/vibes/looks') {
-          if (method === 'GET') return reply(200, { ok: true, roomLooks: roomLooks.view() });
+          if (method === 'GET') return reply(200, { ok: true, roomLooks: roomLooks.view({ catalog: true }) });
           roomLookCall(body, 'the control API').then((a) => reply(a.status, a.body, a.note));
           return undefined;
         }
