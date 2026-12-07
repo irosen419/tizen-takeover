@@ -7,7 +7,9 @@
  * Kitchen 1). A light fired as a Govee app snapshot says so (its colours are
  * the app's). English only; dark rounded cards (DESIGN.md, docs/design-tokens.css).
  *
- *   node dev/looks-sheet.js [--out <file.png>] [--html <file.html>]
+ *   node dev/looks-sheet.js [--out <file.png>] [--html <file.html>] [--fx]
+ *   --fx: only the wall effect and board preset looks (their wall chips are
+ *   the effect's colours; the board draws the motion).
  *
  * Default out: /mnt/project-files/looks-catalog/looks-sheet.png.
  * Needs Playwright (require('playwright')).
@@ -36,6 +38,7 @@ function card(l) {
   const k = p.kitchen;
   const tags = [];
   if (l.preset) tags.push('preset ' + l.preset);
+  if (l.kind) tags.push(l.kind === 'preset' ? 'board preset' : 'wall effect');
   if (p.motion && p.motion !== 'still') tags.push(p.motion);
   return '<div class="card">' +
     '<div class="head"><span class="name">' + esc(l.name) + '</span><span class="id">' + esc(l.id) + (tags.length ? ' · ' + esc(tags.join(' · ')) : '') + '</span></div>' +
@@ -45,8 +48,9 @@ function card(l) {
     '</div>';
 }
 
-function html() {
-  const list = roomLooks.catalog();
+// only 'fx': the wall effect and board preset looks alone.
+function html(only) {
+  const list = roomLooks.catalog().filter((l) => only !== 'fx' || !!l.kind);
   return '<!DOCTYPE html><html><head><meta charset="utf-8"><style>' +
     'body{margin:0;background:#050506;color:#f4f5f7;font-family:"Helvetica Neue",Arial,sans-serif;padding:28px;width:' + (COLS * 440 + (COLS - 1) * 16) + 'px}' +
     'h1{font-size:26px;font-weight:500;margin:0 0 6px}' +
@@ -63,8 +67,8 @@ function html() {
     '.note{color:#6c7180;font-size:13px;vertical-align:middle}' +
     '.pct{color:#6c7180;font-size:12px;margin-left:6px;vertical-align:middle}' +
     '</style></head><body>' +
-    '<h1>Looks catalog: ' + list.length + ' looks</h1>' +
-    '<p class="sub">Each look\'s parts: wall swatches, floor lamp, Bar 1, Bar 2 (sections in order, a run of one colour shown once) and the kitchen bulbs. Percent is brightness; a wall with no percent keeps the mood\'s own.</p>' +
+    '<h1>' + (only === 'fx' ? 'Wall effects and board presets as looks: ' : 'Looks catalog: ') + list.length + ' looks</h1>' +
+    '<p class="sub">Each look\'s parts: wall swatches, floor lamp, Bar 1, Bar 2 (sections in order, a run of one colour shown once) and the kitchen bulbs. Percent is brightness; a wall with no percent keeps the mood\'s or effect\'s own.</p>' +
     '<div class="grid">' + list.map(card).join('') + '</div></body></html>';
 }
 
@@ -72,7 +76,7 @@ async function main(argv) {
   const oi = argv.indexOf('--out');
   const out = oi >= 0 ? argv[oi + 1] : DEFAULT_OUT;
   const hi = argv.indexOf('--html');
-  const page = html();
+  const page = html(argv.indexOf('--fx') >= 0 ? 'fx' : '');
   if (hi >= 0) fs.writeFileSync(argv[hi + 1], page);
   fs.mkdirSync(path.dirname(out), { recursive: true });
   const { chromium } = require('playwright');

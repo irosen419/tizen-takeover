@@ -19,8 +19,22 @@
  *            swatches (a tie: the one listed first) goes on Kitchen 2 (the
  *            main bulb), the next distinct one on Kitchen 1, both at 50%.
  *            One colour: both bulbs the same.
+ * Every wall effect and board preset in moods/effects.json is a look too
+ * (fxBuild), after the moods:
+ *   wall     the effect or saved preset itself (Moods controller fx(); its own
+ *            colour set, speed, strength and brightness from the file)
+ *   lamp     a gradient of the effect's three colours (its colour set; the
+ *   bars     swatch for an effect with its own colours and a saved preset), at
+ *            FX_BRI (sound effects a little brighter). Motion follows the
+ *            wall's: drift and moving -> drift, twinkle, chase and breathe ->
+ *            wave, flicker and the sound effects (beat) -> still (the sound
+ *            ones move only with Lights follow).
+ *   kitchen  kitchenPick on the same three colours, 50%.
+ *   An effect id a mood already uses gets FX_IDS' id and name instead
+ *   (the Aurora effect is "Aurora curtains", aurora-curtains).
  * HAND holds Ian's own values over that (Night light: wall at 30%, lamp and
- * bars ember orange at 2%, both kitchen bulbs 255,115,22 at 5%).
+ * bars ember orange at 2%, both kitchen bulbs 255,115,22 at 5%), for a mood
+ * look or an effect look alike.
  *
  * The lamp and bars go through the music lights store (lights/store.js
  * change({ look })) as presets that are found by id but never listed
@@ -35,7 +49,7 @@
  * Nothing here runs by itself: a look is applied only when someone picks it
  * (a screen, Home Assistant's script, ./hub vibes look). Only SCREEN looks
  * (Night light) are in view().looks, the TV's Whole room row; view().catalog
- * lists every look with its parts and kitchen colours.
+ * lists every look (42 moods, then 16 wall effects and 4 board presets) with its parts and kitchen colours.
  *
  * Home Assistant's side: node dev/vibes-ha.js (script.vibes_<id> per look,
  * the four switches).
@@ -59,6 +73,7 @@ const fs = require('fs');
 const path = require('path');
 const looksLib = require('./lights/looks');
 const MOODS = require('./moods/moods.json');
+const FX = require('./moods/effects');
 
 const FILE = 'room-looks.json';
 const PARTS = ['wall', 'lamp', 'bars', 'kitchen'];
@@ -156,7 +171,52 @@ function build(m) {
   };
 }
 
-const LOOKS = MOODS.moods.filter((m) => SKIP.indexOf(m.id) < 0).map(build);
+const MOOD_LOOKS = MOODS.moods.filter((m) => SKIP.indexOf(m.id) < 0).map(build);
+
+// Wall effects and board presets as looks.
+const FX_BRI = { sound: 45, calm: 35, saved: 35 };
+const FX_MOTION = { drift: 'drift', moving: 'drift', twinkle: 'wave', chase: 'wave', breathe: 'wave', flicker: 'still', beat: 'still', still: 'still' };
+// An effect id a mood already holds: the look's own id and name.
+const FX_IDS = { aurora: { id: 'aurora-curtains', name: 'Aurora curtains', es: 'Cortinas de aurora' } };
+const FX_DATA = FX.load().data;
+if (!FX_DATA) throw new Error('room looks: moods/effects.json could not be read');
+
+function fxBuild(e, kind) {
+  const ren = FX_IDS[e.id] || {};
+  const id = ren.id || e.id;
+  const hand = HAND[id] || {};
+  const sw = kind === 'preset' || e.via === 'own' ? e.swatch.map((h) => h.toLowerCase()) : FX.colorSetOf(FX_DATA, e.colors).col.map((h) => h.toLowerCase());
+  const group = kind === 'preset' ? 'saved' : e.group;
+  const bri = FX_BRI[group];
+  const grad = sw.map(rgbOf);
+  const lamp = hand.lamp || { brightness: bri, gradient: grad };
+  const bars = hand.bars || { brightness: bri, gradient: grad.slice() };
+  const motion = hand.motion || FX_MOTION[(e.facts && e.facts.motion) || 'still'] || 'still';
+  return {
+    id: id, name: ren.name || e.name, es: ren.es || e.es,
+    desc: hand.desc || e.desc, descEs: hand.descEs || e.descEs,
+    color: hand.color || sw[0],
+    icon: e.icon || 'mdi:palette',
+    sw: sw,
+    preset: '',
+    sunrise: false,
+    kind: kind,
+    group: group,
+    wall: Object.assign({ fx: e.id }, hand.wall || {}),
+    lamp: copy(lamp),
+    bars: copy(bars),
+    motion: motion,
+    pairId: '',
+    kitchen: hand.kitchen ? copy(hand.kitchen) : { colors: kitchenPick(sw), pct: KITCHEN_PCT }
+  };
+}
+
+const FX_LOOKS = FX_DATA.effects.map((e) => fxBuild(e, 'effect')).concat(FX_DATA.presets.map((e) => fxBuild(e, 'preset')));
+const LOOKS = MOOD_LOOKS.concat(FX_LOOKS);
+(function unique() {
+  const seen = {};
+  LOOKS.forEach((l) => { if (seen[l.id]) throw new Error('room looks: look id ' + l.id + ' repeats'); seen[l.id] = true; });
+})();
 
 // The lamp and bars presets the store finds by id (never listed).
 const KEEP = { keep: true };
@@ -203,7 +263,7 @@ function partsOf(look) {
   const full = look.bars && !look.bars.snapshot ? looksLib.resolve({ lamp: KEEP, bars: look.bars, motion: 'still' }, 0).bars.colors.map(hexOf) : null;
   const half = (a, b) => bars ? Object.assign({}, bars, full ? { colors: squeeze(full.slice(a, b)) } : {}) : null;
   return {
-    wall: { mood: look.wall.mood, bri: look.wall.bri || null, swatches: look.sw.slice() },
+    wall: Object.assign(look.wall.fx ? { fx: look.wall.fx, kind: look.kind } : { mood: look.wall.mood }, { bri: look.wall.bri || null, swatches: look.sw.slice() }),
     lamp: lightView(look.lamp, 'lamp'),
     bar1: half(0, 6),
     bar2: half(6, 12),
@@ -213,7 +273,7 @@ function partsOf(look) {
 }
 
 function catalog() {
-  return LOOKS.map((l) => Object.assign({ id: l.id, name: l.name, es: l.es, color: l.color }, l.preset ? { preset: l.preset } : {}, { parts: partsOf(l) }));
+  return LOOKS.map((l) => Object.assign({ id: l.id, name: l.name, es: l.es, color: l.color }, l.preset ? { preset: l.preset } : {}, l.kind ? { kind: l.kind, group: l.group } : {}, { parts: partsOf(l) }));
 }
 
 const CATALOG = catalog();
@@ -305,7 +365,7 @@ function createRoomLooks(deps) {
     };
   }
 
-  // opts.catalog: add the 42-look catalog (GET /api/vibes/looks only; not in the live push).
+  // opts.catalog: add the whole Looks catalog (GET /api/vibes/looks only; not in the live push).
   function view(opts) {
     const o = {
       // The TV's Whole room row (unchanged); every look is in catalog.
@@ -359,6 +419,13 @@ function createRoomLooks(deps) {
         // look is not paired in, so the Lamp and Bars switches decide those.
         parts.wall = await safe(async () => {
           // keepPair: the person's own "pair lamp and bars" choice for moods stays as it is.
+          if (look.wall.fx) {
+            // A wall effect or a saved board preset: the lamp and bars are left alone by fx().
+            const fo = {};
+            if (look.wall.bri) fo.bri = look.wall.bri;
+            const fr = await d.moods.fx(look.wall.fx, fo);
+            return fr && (fr.result === 'ok' || fr.result === 'partial') ? fr.result : 'failed';
+          }
           const o = { pair: climb, keepPair: true };
           if (look.wall.bri) o.bri = look.wall.bri;
           const r = await d.moods.set(look.wall.mood, o);
@@ -429,9 +496,11 @@ function catalogLines(v) {
   return v.catalog.map((l) => {
     const p = l.parts || {};
     const k = p.kitchen || {};
+    const w = p.wall || {};
     return l.id + ': ' + l.name + (l.preset ? ' (with the ' + l.preset + ' lamp and bars preset)' : '') +
+      (w.fx ? (w.kind === 'preset' ? ' (the board\'s saved preset ' + w.fx + ')' : ' (the wall effect ' + w.fx + ')') : '') +
       '; kitchen ' + k.kitchen2 + (k.kitchen1 && k.kitchen1 !== k.kitchen2 ? ' and ' + k.kitchen1 : '') + ' at ' + k.pct + '%';
   });
 }
 
-module.exports = { FILE, PARTS, LABELS, LOOKS, LIGHT_LOOKS, SCREEN, NEAR, KITCHEN_PCT, lookById, lightsIdFor, kitchenPick, catalog, defaults, cleanInclude, kitchenFromEnv, checkCommand, kitchenColors, createRoomLooks, lines, catalogLines };
+module.exports = { FILE, PARTS, LABELS, LOOKS, MOOD_LOOKS, FX_LOOKS, FX_IDS, LIGHT_LOOKS, SCREEN, NEAR, KITCHEN_PCT, lookById, lightsIdFor, kitchenPick, catalog, defaults, cleanInclude, kitchenFromEnv, checkCommand, kitchenColors, createRoomLooks, lines, catalogLines };
