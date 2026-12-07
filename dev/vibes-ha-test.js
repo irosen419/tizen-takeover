@@ -102,10 +102,22 @@ check('whole room package: sensor.vibes_room, script.vibes_night_light and the h
     assert.ok(y.indexOf('        unique_id: vibes_room_' + p + '\n') >= 0, p);
     assert.ok(y.indexOf('data: {"part": "' + p + '", "on": true}') >= 0 && y.indexOf('data: {"part": "' + p + '", "on": false}') >= 0, p);
   });
-  // One look plus on and off per switch, each followed by a fresh read.
-  assert.strictEqual((y.match(/action: rest_command\.hub_command/g) || []).length, 9);
-  assert.strictEqual((y.match(/entity_id: sensor\.vibes_room/g) || []).length, 9);
-  assert.strictEqual((y.match(/type: roomlook/g) || []).length, 9);
+  // One script per look in the catalog (from pi/roomlooks.js), plus on and off per switch, each followed by a fresh read.
+  const rl0 = require('../pi/roomlooks');
+  const n = rl0.LOOKS.length + 8;
+  assert.strictEqual(rl0.LOOKS.length, 42);
+  assert.strictEqual((y.match(/action: rest_command\.hub_command/g) || []).length, n);
+  assert.strictEqual((y.match(/entity_id: sensor\.vibes_room/g) || []).length, n);
+  assert.strictEqual((y.match(/type: roomlook/g) || []).length, n);
+  rl0.LOOKS.forEach((l) => {
+    const key = 'vibes_' + l.id.replace(/-/g, '_');
+    assert.strictEqual((y.match(new RegExp('^  ' + key + ':$', 'gm')) || []).length, 1, key);
+    assert.ok(y.indexOf('data: {"look": "' + l.id + '"}') >= 0, l.id);
+    assert.deepStrictEqual(rl0.checkCommand({ look: l.id }), { look: l.id });
+  });
+  assert.ok(y.indexOf('  vibes_rainforest:\n    alias: "Vibes: Rainforest (whole room)"\n    icon: mdi:forest\n') >= 0);
+  // Script ids never clash with the hub's other Vibes scripts.
+  ['vibes_everything_off', 'vibes_undo'].forEach((k) => assert.ok(!rl0.LOOKS.some((l) => 'vibes_' + l.id.replace(/-/g, '_') === k), k));
   // The hub's own check takes what these send.
   const rl = require('../pi/roomlooks');
   assert.deepStrictEqual(rl.checkCommand(JSON.parse('{"look": "night-light"}')), { look: 'night-light' });
@@ -118,6 +130,7 @@ check('whole room card: stock cards, the script and the four switches; nothing p
   const c = ha.roomCardYaml();
   (c.match(/type: ([a-z-]+)/g) || []).forEach((t) => assert.ok(['type: vertical-stack', 'type: button', 'type: grid', 'type: tile'].indexOf(t) >= 0, t));
   assert.ok(c.indexOf('perform_action: script.vibes_night_light') >= 0);
+  require('../pi/roomlooks').LOOKS.forEach((l) => assert.ok(c.indexOf('perform_action: script.vibes_' + l.id.replace(/-/g, '_') + '\n') >= 0, l.id));
   ['wall', 'lamp', 'bars', 'kitchen'].forEach((p) => assert.ok(c.indexOf('entity: switch.vibes_room_' + p) >= 0, p));
   const t = ha.roomPackageYaml({}) + c;
   assert.ok(!/\d+\.\d+\.\d+\.\d+|https?:\/\/|light\.|Bearer/.test(t));
