@@ -181,7 +181,7 @@ function createRoomLooks(deps) {
   function apply(id, by) {
     const look = lookById(id);
     if (!look) return Promise.reject(bad('look must be one of ' + LOOKS.map((l) => l.id).join(', ')));
-    if (running) return running.then(() => ({ ok: true, result: 'busy' }));
+    if (running) return Promise.resolve({ ok: true, result: 'busy', parts: {} });
     const c = can();
     const todo = PARTS.filter((p) => include[p] && c[p]);
     if (!todo.length) {
@@ -197,7 +197,8 @@ function createRoomLooks(deps) {
         // The mood alone: its own lamp and bars look is not paired in, so
         // the Lamp and Bars switches decide those.
         parts.wall = await safe(async () => {
-          const r = await d.moods.set(look.wall.mood, { bri: look.wall.bri, pair: false });
+          // keepPair: the person's own "pair lamp and bars" choice for moods stays as it is.
+          const r = await d.moods.set(look.wall.mood, { bri: look.wall.bri, pair: false, keepPair: true });
           return r && (r.result === 'ok' || r.result === 'partial') ? r.result : 'failed';
         });
       }

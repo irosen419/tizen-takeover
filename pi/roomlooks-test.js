@@ -82,7 +82,7 @@ check('every part on: the wall mood alone (not paired), lamp, both bars, both ki
   assert.deepStrictEqual(r, { ok: true, result: 'ok', parts: { wall: 'ok', lamp: 'ok', bars: 'ok', kitchen: 'ok' } });
   const did = f.calls.filter((c) => !/^log|^changed/.test(c));
   assert.deepStrictEqual(did, [
-    'mood night-light {"bri":30,"pair":false}',
+    'mood night-light {"bri":30,"pair":false,"keepPair":true}',
     'part {"part":"lamp","on":true,"color":"#ff6a14","level":2} a screen',
     'part {"part":"bar1","on":true,"color":"#ff6a14","level":2} a screen',
     'part {"part":"bar2","on":true,"color":"#ff6a14","level":2} a screen',

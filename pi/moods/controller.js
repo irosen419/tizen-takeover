@@ -1471,7 +1471,8 @@ function createController(opts) {
     } else if (gWord === 'music') {
       log('moods: lamp and bars left alone, music lights are on');
     }
-    if (typeof x.pair === 'boolean') st.pair = x.pair;
+    // keepPair: a one-off pairing (Vibes' Whole room looks) that leaves the saved choice as it is.
+    if (typeof x.pair === 'boolean' && x.keepPair !== true) st.pair = x.pair;
     if (Number.isInteger(x.bri)) st.briByMood[mood.id] = x.bri;
     if (Number.isInteger(x.night)) st.nightPicked = { n: x.night, date: dayKey(today()), key: nightKey(mood) };
 
