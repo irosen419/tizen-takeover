@@ -2659,7 +2659,7 @@ function start(options) {
         if (route === '/api/room/now') return reply(200, roomNow());
         if (route === '/api/vibes/now') return reply(200, Object.assign({ ok: true }, vibesSafe() || {}));
         if (route === '/api/vibes/looks') {
-          if (method === 'GET') return reply(200, { ok: true, roomLooks: roomLooks.view() });
+          if (method === 'GET') return reply(200, { ok: true, roomLooks: roomLooks.view({ catalog: true }) });
           roomLookCall(body, 'the control API').then((a) => reply(a.status, a.body, a.note));
           return undefined;
         }

@@ -253,7 +253,8 @@ check('view and lines: names in both languages, the switches, the last look', as
   const a = rl.createRoomLooks(f.d);
   a.setInclude('bars', false);
   await a.apply('night-light');
-  const v = a.view();
+  const v = a.view({ catalog: true });
+  assert.strictEqual(a.view().catalog, undefined);
   assert.deepStrictEqual(v.parts.map((p) => p.es), ['Pared', 'Lámpara', 'Barras', 'Cocina']);
   assert.deepStrictEqual([v.looks[0].id, v.looks[0].es, v.last.id, v.last.result, v.busy], ['night-light', 'Luz nocturna', 'night-light', 'ok', false]);
   assert.deepStrictEqual([v.looks.length, v.catalog.length], [1, 42]);

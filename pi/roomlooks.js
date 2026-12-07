@@ -305,17 +305,20 @@ function createRoomLooks(deps) {
     };
   }
 
-  function view() {
-    return {
+  // opts.catalog: add the 42-look catalog (GET /api/vibes/looks only; not in the live push).
+  function view(opts) {
+    const o = {
       // The TV's Whole room row (unchanged); every look is in catalog.
       looks: LOOKS.filter((l) => SCREEN.indexOf(l.id) >= 0).map((l) => ({ id: l.id, name: l.name, es: l.es, desc: l.desc, descEs: l.descEs, color: l.color })),
-      catalog: CATALOG,
       parts: PARTS.map((p) => ({ id: p, name: LABELS[p].name, es: LABELS[p].es })),
       include: Object.assign({}, include),
       can: can(),
       last: last ? Object.assign({}, last, { parts: Object.assign({}, last.parts) }) : null,
-      busy: !!running
+      busy: !!running,
+      total: CATALOG.length
     };
+    if (opts && opts.catalog) o.catalog = CATALOG;
+    return o;
   }
 
   function setInclude(part, on) {
@@ -350,6 +353,7 @@ function createRoomLooks(deps) {
       const barsOn = todo.indexOf('bars') >= 0;
       // Sunrise with Wall, Lamp and Bars: the mood climbs the lamp and bars with the wall.
       const climb = look.sunrise && todo.indexOf('wall') >= 0 && lampOn && barsOn && !!look.pairId;
+      let govee = '';
       if (todo.indexOf('wall') >= 0) {
         // The mood alone (except a climbing Sunrise): its own lamp and bars
         // look is not paired in, so the Lamp and Bars switches decide those.
@@ -358,12 +362,15 @@ function createRoomLooks(deps) {
           const o = { pair: climb, keepPair: true };
           if (look.wall.bri) o.bri = look.wall.bri;
           const r = await d.moods.set(look.wall.mood, o);
+          govee = r && r.govee;
           return r && (r.result === 'ok' || r.result === 'partial') ? r.result : 'failed';
         });
       }
       if (climb) {
-        parts.lamp = parts.wall;
-        parts.bars = parts.wall;
+        // The mood's own pairing decides how the lamp and bars went.
+        const gw = govee === 'music' ? 'skipped' : govee === 'failed' ? 'failed' : parts.wall;
+        parts.lamp = gw;
+        parts.bars = gw;
       } else if (lampOn || barsOn) {
         // One preset through the music lights store; a part switched off is kept as it is.
         const lid = lightsIdFor(look, lampOn, barsOn);
@@ -407,7 +414,7 @@ function lines(v) {
   const inc = isObj(v.include) ? v.include : {};
   const cn = isObj(v.can) ? v.can : {};
   const on = PARTS.filter((p) => inc[p]).map((p) => LABELS[p].name + (cn[p] === false ? ' (not set up)' : ''));
-  const more = Array.isArray(v.catalog) ? v.catalog.length - v.looks.length : 0;
+  const more = typeof v.total === 'number' ? v.total - v.looks.length : 0;
   const out = ['Whole-room looks: ' + v.looks.map((l) => l.name).join(', ') + (more > 0 ? ' and ' + more + ' more' : '') + '. They change: ' + (on.length ? on.join(', ') : 'nothing (every part switched off)') + '.'];
   if (isObj(v.last)) {
     const l = lookById(v.last.id);
