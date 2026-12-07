@@ -3326,6 +3326,45 @@
      "children": []
     },
     {
+     "id": "pi.roomlooks",
+     "title": "Looks catalog (whole-room looks)",
+     "kind": "component",
+     "status": "unverified",
+     "summary": "pi/roomlooks.js: every mood is a whole-room look (42): wall mood, lamp and bars, and two kitchen bulb colours picked from the mood's swatches, with Wall, Lamp, Bars and Kitchen switches.",
+     "details": [
+      "Rainforest, Thunderstorm and Chill are one look each (the mood plus the preset's lamp and bars where there is one). Night light keeps Ian's own values; Kitchen 2 gets the main swatch colour, Kitchen 1 the next, 50%.",
+      "A part switched off is left alone. The wall goes through Moods, the lamp and bars through the music lights store as unlisted presets (room-<id>, -lamp, -bars), the kitchen through Home Assistant light.turn_on (KITCHEN_HA_LIGHTS). POST /vibes/look, /api/vibes/looks, /api/command type roomlook, ./hub vibes look|looks|include; the vibes resource carries roomLooks (catalog with every look's parts).",
+      "Home Assistant: dev/vibes-ha.js writes a script per look and the four switches; dev/looks-sheet.js draws the catalog as a picture."
+     ],
+     "files": [
+      "pi/roomlooks.js",
+      "pi/roomlooks-test.js",
+      "dev/vibes-ha.js",
+      "dev/looks-sheet.js"
+     ],
+     "talksTo": [
+      {
+       "to": "pi.moods",
+       "label": "the wall mood (never paired, except Sunrise's climb)",
+       "dir": "out"
+      },
+      {
+       "to": "pi.lights",
+       "label": "lamp and bars as a preset",
+       "dir": "out"
+      },
+      {
+       "to": "pi.ambience",
+       "label": "kitchen bulbs through Home Assistant",
+       "dir": "out"
+      }
+     ],
+     "notes": [
+      "Not yet run against the real room beyond Night light. The Home Assistant scripts are generated but not installed."
+     ],
+     "children": []
+    },
+    {
      "id": "pi.lights",
      "title": "Music lights engine",
      "kind": "service",
