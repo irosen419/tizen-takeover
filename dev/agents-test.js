@@ -639,7 +639,9 @@ async function onLayout(pi, layout, widget, kind, wantFromLeft, wantSmall) {
     await sleep(200);
     const list = await figsNow(page);
     const rc = await rects(page, widget);
-    const r = { left: list[0].rect[0], top: list[0].rect[1], right: list[0].rect[0] + list[0].rect[2], bottom: list[0].rect[1] + list[0].rect[3] };
+    // Her figure on this tile (another tile may have its own arrival meanwhile).
+    const mine = list.filter((x) => x.widget === widget)[0] || list[0];
+    const r = { left: mine.rect[0], top: mine.rect[1], right: mine.rect[0] + mine.rect[2], bottom: mine.rect[1] + mine.rect[3] };
     const W = await page.evaluate(() => window.innerWidth);
     assert(f.fromLeft === wantFromLeft, widget + ': fromLeft ' + f.fromLeft);
     assert(f.small === wantSmall, widget + ': small ' + f.small + ' ' + JSON.stringify(f.tile));
