@@ -165,6 +165,10 @@
  *   POST /api/lights/engine   the engine's once-a-second report (never logged when fine)
  *   GET  /api/lights/part     the Vibes parts (floor lamp, Bar 1, Bar 2); POST one change,
  *                        as /lights/part; POST /api/command { type: "part" } is the same (Home Assistant)
+ *   GET  /api/vibes/looks     whole-room looks (roomlooks.js): the looks and the Wall/Lamp/Bars/Kitchen
+ *                        switches; POST { look } applies one, { part, on } flips a switch;
+ *                        POST /api/command { type: "roomlook" } is the same (Home Assistant);
+ *                        screens use POST /vibes/look { id } and /vibes/include { part, on }
  *   GET  /health         no token, just "is it running", and app: the BUILD of the
  *                        hub.js it serves (server 0.32.0; app/appver.js compares it
  *                        with its own, so the tablet and phone reload after a pull)
@@ -216,6 +220,7 @@ const tvlaunch = require('./tvlaunch');
 const ambience = require('./ambience');
 const room = require('./room');
 const vibesLib = require('./vibes');
+const roomLooksLib = require('./roomlooks');
 const musicLightsLib = require('./lights/store');
 const crescendoLib = require('./lights/crescendo');
 const CRESCENDO = crescendoLib.CHOICE.id;   // Lights follow's own wall bar
@@ -240,7 +245,7 @@ const prefs = require('./prefs');
 const screenreport = require('./screenreport');
 const moodsLib = require('./moods/controller');
 
-const SERVER_VERSION = '0.81.0';
+const SERVER_VERSION = '0.82.0';
 const PROTOCOL = 1;
 
 const DEFAULT_PORT = 8097;
@@ -665,6 +670,8 @@ function normalizeCommand(body) {
   }
   // Home Assistant's Vibes parts: { part: lamp|bar1|bar2, on?, color?, level? } (lights/parts.js).
   if (type === 'part') return { type: type, data: partsLib.checkChange(data) };
+  // Home Assistant's whole-room looks: { look: "night-light" } or { part: wall|lamp|bars|kitchen, on } (roomlooks.js).
+  if (type === 'roomlook') return { type: type, data: roomLooksLib.checkCommand(data) };
   // Home Assistant's Vibes: { off: true } (Everything off) or { undo: true } (put it back).
   if (type === 'vibes') {
     const keys = Object.keys(data);
@@ -683,7 +690,7 @@ function normalizeCommand(body) {
     if (typeof data.name !== 'string' || !screenreport.SCENE_RE.test(data.name)) throw bad('"scene" needs an animation id, like fetch or band');
     return { type: type, data: { name: data.name, screen: screen } };
   }
-  throw bad('unknown command type (use show, home, say, play, stop, reload, layout, scene, visualizer, mood, follow, part or vibes)');
+  throw bad('unknown command type (use show, home, say, play, stop, reload, layout, scene, visualizer, mood, follow, part, roomlook or vibes)');
 }
 
 // { id } | { id: "off" } | { bri } | { night } (the Menorah mood on now) | { event, n? }, with pair, night, bri and sound beside an id.
@@ -1485,7 +1492,7 @@ function start(options) {
       wallSeen: w ? { reachable: w.reachable === true, on: w.on === true } : null, chip: chip ? { name: chip.name } : null,
       lamps: musicLights.roomView(), looks: musicLights.screenData().looks, parts: musicLights.partsView(),
       room: am, sound: { mood: !!moods.nowFlat().sound }, spotify: soloist ? soloist.state() : null,
-      undoUntil: vibes ? vibes.undoUntil() : 0
+      undoUntil: vibes ? vibes.undoUntil() : 0, roomLooks: roomLooks.view()
     });
   }
   // For a reply: never throws (a reply that throws would hang the request).
@@ -1502,6 +1509,20 @@ function start(options) {
     try { d = vibesNow(); } catch (e) { log('vibes: the Now line could not be made'); return; }
     if (JSON.stringify(d) === JSON.stringify(state.resources.vibes.data)) return;
     try { changeResource('vibes', d); } catch (e) { /* changeResource already logged it */ }
+  }
+  // Whole-room looks (roomlooks.js): one look for the wall, lamp, bars and
+  // kitchen, with a switch per part. Shown in Vibes (the live "vibes" resource).
+  const roomLooks = roomLooksLib.createRoomLooks({
+    dataDir: dataDir, log: log, moods: moods, musicLights: musicLights, ha: lightsHa,
+    kitchen: roomLooksLib.kitchenFromEnv(opt.ambienceEnv || {}), onChange: () => vibesSoon()
+  });
+  // { look } applies a look, { part, on } flips a switch: { status, body, note } for any door.
+  function roomLookCall(body, by) {
+    return Promise.resolve().then(() => {
+      const c = roomLooksLib.checkCommand(body);
+      if (c.part) return { status: 200, body: { ok: true, roomLooks: roomLooks.setInclude(c.part, c.on), vibes: vibesSafe() }, note: 'room look ' + c.part + (c.on ? ' on' : ' off') };
+      return roomLooks.apply(c.look, by).then((r) => ({ status: 200, body: Object.assign({ roomLooks: roomLooks.view(), vibes: vibesSafe() }, r), note: 'room look, ' + r.result }));
+    }).catch((e) => ({ status: e && e.status ? e.status : 500, body: { ok: false, error: e && e.status ? e.message : 'the server had a problem' }, note: 'room look refused' }));
   }
   const vibes = vibesLib.createVibes({
     log: log, moods: moods, musicLights: musicLights, lights: lights, lightsHa: lightsHa,
@@ -2455,6 +2476,7 @@ function start(options) {
     '/api/vibes/now': ['GET'],
     '/api/vibes/off': ['POST'],
     '/api/vibes/undo': ['POST'],
+    '/api/vibes/looks': ['GET', 'POST'],
     '/api/moods/sound': ['GET', 'POST'],
     '/api/moods/sound/report': ['POST'],
     '/api/speaker': ['POST'],
@@ -2635,6 +2657,11 @@ function start(options) {
         }
         if (route === '/api/room/now') return reply(200, roomNow());
         if (route === '/api/vibes/now') return reply(200, Object.assign({ ok: true }, vibesSafe() || {}));
+        if (route === '/api/vibes/looks') {
+          if (method === 'GET') return reply(200, { ok: true, roomLooks: roomLooks.view() });
+          roomLookCall(body, 'the control API').then((a) => reply(a.status, a.body, a.note));
+          return undefined;
+        }
         if (route === '/api/vibes/off' || route === '/api/vibes/undo') {
           const off = route === '/api/vibes/off';
           (off ? vibes.allOff('the control API') : vibes.undo('the control API')).then((r) => reply(200, Object.assign({ vibes: vibesSafe() }, r), (off ? 'off, ' : 'undo, ') + r.result));
@@ -2809,6 +2836,10 @@ function start(options) {
           }
           if (cmd.type === 'vibes') {
             (cmd.data.off ? vibes.allOff('Home Assistant') : vibes.undo('Home Assistant')).then((r) => reply(200, Object.assign({ vibes: vibesSafe() }, r), 'vibes ' + (cmd.data.off ? 'off' : 'undo') + ', ' + r.result));
+            return undefined;
+          }
+          if (cmd.type === 'roomlook') {
+            roomLookCall(cmd.data, 'Home Assistant').then((a) => reply(a.status, a.body, a.note));
             return undefined;
           }
           if (cmd.type === 'part') {
@@ -3189,7 +3220,7 @@ function start(options) {
       return res.end();
     }
     if (route === '/spotify/callback' && req.method === 'GET') return spotifyCallback(res, query);
-    const want = route === '/todo/ops' || route === '/translate' || route === '/linktests' || route === '/tvremote/run' || route === '/tv/launch' || route === '/echo/run' || route === '/awws/resync' || route === '/budget/goal' || route === '/budget/planned' || route === '/budget/split' || route === '/prefs' || route === '/shows/watched' || route === '/shows/unwatch' || route === '/shows/upto' || route === '/shows/caughtup' || route === '/guest/pin' || route === '/lights/look' || route === '/lights/part' || route === '/lights/follow' || route === '/vibes/off' || route === '/vibes/undo' || route === '/screen/report' || route.indexOf('/ambience/') === 0 ? 'POST' : 'GET';
+    const want = route === '/todo/ops' || route === '/translate' || route === '/linktests' || route === '/tvremote/run' || route === '/tv/launch' || route === '/echo/run' || route === '/awws/resync' || route === '/budget/goal' || route === '/budget/planned' || route === '/budget/split' || route === '/prefs' || route === '/shows/watched' || route === '/shows/unwatch' || route === '/shows/upto' || route === '/shows/caughtup' || route === '/guest/pin' || route === '/lights/look' || route === '/lights/part' || route === '/lights/follow' || route === '/vibes/off' || route === '/vibes/undo' || route === '/vibes/look' || route === '/vibes/include' || route === '/screen/report' || route.indexOf('/ambience/') === 0 ? 'POST' : 'GET';
     if (req.method !== want) {
       return sendJson(res, 405, { ok: false, error: 'use ' + want + ' for ' + route }, Object.assign({ Allow: want }, cors));
     }
@@ -3447,6 +3478,19 @@ function start(options) {
       });
       return undefined;
     }
+    if (route === '/vibes/look' || route === '/vibes/include') {
+      // A whole-room look ({ id }) or one of its part switches ({ part, on }) from a screen. Rate-limited like Ambience.
+      if (!lights.screenAllowed()) {
+        req.resume();
+        return sendJson(res, 429, { ok: false, error: 'slow down' }, cors);
+      }
+      readBody(req, res, (body) => {
+        const b = isObj(body) ? body : {};
+        const ask = route === '/vibes/look' ? { look: b.id } : { part: b.part, on: b.on };
+        roomLookCall(ask, 'a screen').then((a) => sendJson(res, a.status, a.body, cors));
+      });
+      return undefined;
+    }
     if (route === '/vibes/off' || route === '/vibes/undo') {
       // Everything off and its Undo from the TV, a tablet or the phone (no body). Rate-limited like Ambience.
       if (!lights.screenAllowed()) {
@@ -3510,7 +3554,7 @@ function start(options) {
   const SCREEN_ROUTES = {
     '/live/state': 1, '/live/events': 1, '/live/poll': 1, '/todo/ops': 1, '/translate': 1, '/linktests': 1, '/tvremote/run': 1, '/tv/launch': 1, '/awws/resync': 1, '/budget/goal': 1, '/budget/planned': 1, '/budget/split': 1, '/prefs': 1, '/shows/watched': 1, '/shows/unwatch': 1, '/shows/upto': 1, '/shows/caughtup': 1, '/shows/episodes': 1, '/spotify/callback': 1,
     '/ambience/scene': 1, '/ambience/light': 1, '/ambience/mood': 1,
-    '/echo/run': 1, '/guest/pin': 1, '/lights/look': 1, '/lights/part': 1, '/lights/follow': 1, '/vibes/off': 1, '/vibes/undo': 1, '/screen/report': 1
+    '/echo/run': 1, '/guest/pin': 1, '/lights/look': 1, '/lights/part': 1, '/lights/follow': 1, '/vibes/off': 1, '/vibes/undo': 1, '/vibes/look': 1, '/vibes/include': 1, '/screen/report': 1
   };
 
   // POST /moods/set is a touch route only, so the TV, the tablet and the phone

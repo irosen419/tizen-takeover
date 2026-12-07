@@ -875,5 +875,103 @@ body.tablet .am-part-dot { width: 1.1rem; height: 1.1rem; margin-right: 0.5rem; 
   .am-off { -webkit-flex-basis: 100%; flex-basis: 100%; max-width: none; margin: 0.3rem 0 0; }
 }
 
-.css-end { top: 0; }
+/* Whole room (pi/roomlooks.js): one look card (a glowing ember swatch, the
+   name, what it will change) and a switch per part. Switched-off parts look
+   empty and dim; a part the Pi has not set up is dashed. Names wrap rather
+   than clip (Spanish runs longer); line-height leaves room for accents. */
+.am-room { display: flex; flex-wrap: wrap; align-items: stretch; }
+.am-rlook {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  width: 15rem;
+  min-height: 3.6rem;
+  margin: 0 1rem 0.4rem 0;
+  padding: 0.5rem 0.9rem 0.5rem 0.8rem;
+  border-radius: 1rem;
+  border: var(--edge) solid rgba(255, 150, 80, 0.32);
+  background: rgba(255, 120, 40, 0.07);
+  -webkit-box-sizing: border-box;
+  box-sizing: border-box;
+}
+.am-rlook-sw {
+  flex: 0 0 auto;
+  width: 1.5rem;
+  height: 1.5rem;
+  margin-right: 0.85rem;
+  border-radius: 50%;
+}
+.am-rlook-words { display: block; min-width: 0; flex: 1 1 auto; }
+.am-rlook-name {
+  display: block;
+  font-size: 1.05rem;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--text);
+  max-height: 2.8rem;
+  overflow: hidden;
+}
+.am-rlook-how { display: block; font-size: 0.8rem; line-height: 1.35; color: var(--text-3); max-height: 2.2rem; overflow: hidden; }
+.am-rlook.is-focused { border-color: var(--focus); background: rgba(255, 120, 40, 0.14); }
+.am-rlook.is-pending { opacity: 0.7; }
+.am-rtogs { display: flex; flex-wrap: wrap; align-items: center; flex: 1 1 18rem; min-width: 0; }
+.am-rtog {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  max-width: 12rem;
+  margin: 0 0.6rem 0.4rem 0;
+  padding: 0.4rem 1rem 0.45rem 0.6rem;
+  border-radius: 2rem;
+  border: var(--edge) solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.03);
+}
+.am-rtog-box {
+  position: relative;
+  flex: 0 0 auto;
+  width: 1.05rem;
+  height: 1.05rem;
+  margin-right: 0.5rem;
+  border-radius: 0.35rem;
+  border: 0.12rem solid rgba(255, 255, 255, 0.4);
+  -webkit-box-sizing: border-box;
+  box-sizing: border-box;
+}
+/* The tick: drawn with borders, faded in (opacity and transform only). */
+.am-rtog-box::after {
+  content: '';
+  position: absolute;
+  left: 0.27rem;
+  top: 0.06rem;
+  width: 0.28rem;
+  height: 0.55rem;
+  border: solid #1a1208;
+  border-width: 0 0.13rem 0.13rem 0;
+  opacity: 0;
+  -webkit-transform: rotate(45deg) scale(0.6);
+  transform: rotate(45deg) scale(0.6);
+  -webkit-transition: opacity 0.16s ease-out, -webkit-transform 0.16s ease-out;
+  transition: opacity 0.16s ease-out, transform 0.16s ease-out;
+}
+.am-rtog.is-on .am-rtog-box { background: #ffb067; border-color: #ffb067; }
+.am-rtog.is-on .am-rtog-box::after { opacity: 1; -webkit-transform: rotate(45deg) scale(1); transform: rotate(45deg) scale(1); }
+.am-rtog-tx { display: block; font-size: 1rem; line-height: 1.35; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.am-rtog.is-on { background: rgba(255, 150, 80, 0.12); border-color: rgba(255, 170, 100, 0.5); }
+.am-rtog.is-off .am-rtog-tx { color: var(--text-3); }
+.am-rtog.is-na { border-style: dashed; }
+.am-rtog.is-na .am-rtog-tx { color: var(--text-3); }
+.am-rtog.is-focused { border-color: var(--focus); background: var(--card-2); }
+.am-rtog.is-pending { opacity: 0.7; }
+.am-page.is-full .am-rlook { width: 17.5rem; min-height: 3rem; margin-bottom: 0; padding-top: 0.3rem; padding-bottom: 0.3rem; }
+/* Full screen: the label sits beside the row, so the room lights stay on the first screen. */
+.am-page.is-full .am-sec-room { display: flex; align-items: center; margin-top: 0.6rem; }
+.am-page.is-full .am-sec-room .am-label { flex: 0 0 auto; max-width: 12rem; margin: 0 1.4rem 0 0; white-space: normal; }
+.am-page.is-full .am-sec-room .am-room { flex: 1 1 auto; min-width: 0; }
+.am-page.is-full .am-rtogs .am-rtog { margin-bottom: 0; }
+.am-page.is-full .am-rlook-name { font-size: 1.15rem; line-height: 1.3; }
+.am-page.is-full .am-rlook-how { font-size: 0.9rem; line-height: 1.3; }
+.am-page.is-full .am-rtog { padding: 0.4rem 1.2rem 0.45rem 0.7rem; }
+.am-page.is-full .am-rtog-tx { font-size: 1.15rem; }
+body.tablet .am-rtog { padding-top: 0.6rem; padding-bottom: 0.65rem; }
 
+.css-end { top: 0; }

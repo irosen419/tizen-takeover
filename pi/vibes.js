@@ -34,6 +34,8 @@
  */
 'use strict';
 
+const roomLooksLib = require('./roomlooks');
+
 const UNDO_MS = 15000;          // the screens offer Undo for 10 s; the Pi waits a little longer
 const RESEND_MS = 1500;         // the lamp and bars get "off" once more after this
 const SECTIONS = { name: 'Wall sections', es: 'Secciones de la pared', motion: 'still', color: '#ffa957' };
@@ -145,7 +147,9 @@ function now(src) {
   const any = wall.state === 'on' || wall.state === 'outside' || ['on', 'music', 'follow', 'waiting', 'outside'].indexOf(lamps.state) >= 0 ||
     room.on > 0 || sound.state === 'mood' || follow;
   const until = Number.isFinite(s.undoUntil) && s.undoUntil > 0 ? s.undoUntil : 0;
-  return { wall, lamps, room, sound, follow, any, undo: until ? { until } : null };
+  // The whole-room looks (roomlooks.js view()), passed on as they are.
+  const roomLooks = isObj(s.roomLooks) ? s.roomLooks : null;
+  return { wall, lamps, room, sound, follow, any, undo: until ? { until } : null, roomLooks };
 }
 
 /* --- Everything off, and Undo --- */
@@ -380,12 +384,12 @@ function lines(n) {
     'Room lights: ' + r.on + ' of ' + r.of + ' on' + (r.gone ? ', ' + r.gone + ' not answering' : '') + (r.away ? ' (Home Assistant not answering)' : '') + '.',
     'Sound: ' + (s.state === 'mood' ? 'the mood\'s own sound' : s.state === 'spotify' ? 'Spotify on Home Hub' : 'quiet') + '.',
     'Follow music: ' + (n.follow ? 'on' : 'off') + '.'
-  ];
+  ].concat(roomLooksLib.lines(n.roomLooks));
 }
 
 // Before the server has read anything: nothing set up, nothing on.
 function emptyData() {
-  return { wall: { state: 'none' }, lamps: { state: 'idle' }, room: { on: 0, of: 0, gone: 0, away: false }, sound: { state: 'quiet' }, follow: false, any: false, undo: null };
+  return { wall: { state: 'none' }, lamps: { state: 'idle' }, room: { on: 0, of: 0, gone: 0, away: false }, sound: { state: 'quiet' }, follow: false, any: false, undo: null, roomLooks: null };
 }
 
 module.exports = { UNDO_MS, RESEND_MS, now, lines, emptyData, createVibes };

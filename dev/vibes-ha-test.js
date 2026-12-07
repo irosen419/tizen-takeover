@@ -54,11 +54,12 @@ check('no address, token, entity id or IP in what it writes', () => {
   assert.ok(!/\d+\.\d+\.\d+\.\d+|https?:\/\/|light\.|switch\.|Bearer/.test(t));
 });
 
-check('--out writes all four files', () => {
+check('--out writes all six files', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vibes-ha-'));
   cp.execFileSync(process.execPath, [path.join(__dirname, 'vibes-ha.js'), '--out', dir]);
   assert.ok(fs.existsSync(path.join(dir, ha.FILE)) && fs.existsSync(path.join(dir, ha.CARD)));
   assert.ok(fs.existsSync(path.join(dir, ha.PARTS_FILE)) && fs.existsSync(path.join(dir, ha.PARTS_CARD)));
+  assert.ok(fs.existsSync(path.join(dir, ha.ROOM_FILE)) && fs.existsSync(path.join(dir, ha.ROOM_CARD)));
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -89,6 +90,37 @@ check('parts card: stock tile cards for the three lights; nothing private in eit
   ['light.vibes_floor_lamp', 'light.vibes_bar_1', 'light.vibes_bar_2'].forEach((e) => assert.ok(c.indexOf('entity: ' + e) >= 0, e));
   const t = ha.partsPackageYaml({}) + c;
   assert.ok(!/\d+\.\d+\.\d+\.\d+|https?:\/\/|switch\.|Bearer/.test(t));
+});
+
+check('whole room package: sensor.vibes_room, script.vibes_night_light and the hub\'s four switches, all through hub_command type roomlook', () => {
+  const y = ha.roomPackageYaml({});
+  assert.ok(y.indexOf('  - resource: HUB_BASE/api/vibes/looks\n') >= 0);
+  assert.strictEqual((y.match(/!secret hub_lights_auth/g) || []).length, 1);
+  assert.ok(!/^rest_command:/m.test(y), 'no new rest_command');
+  assert.ok(y.indexOf('  vibes_night_light:\n') >= 0);
+  ['wall', 'lamp', 'bars', 'kitchen'].forEach((p) => {
+    assert.ok(y.indexOf('        unique_id: vibes_room_' + p + '\n') >= 0, p);
+    assert.ok(y.indexOf('data: {"part": "' + p + '", "on": true}') >= 0 && y.indexOf('data: {"part": "' + p + '", "on": false}') >= 0, p);
+  });
+  // One look plus on and off per switch, each followed by a fresh read.
+  assert.strictEqual((y.match(/action: rest_command\.hub_command/g) || []).length, 9);
+  assert.strictEqual((y.match(/entity_id: sensor\.vibes_room/g) || []).length, 9);
+  assert.strictEqual((y.match(/type: roomlook/g) || []).length, 9);
+  // The hub's own check takes what these send.
+  const rl = require('../pi/roomlooks');
+  assert.deepStrictEqual(rl.checkCommand(JSON.parse('{"look": "night-light"}')), { look: 'night-light' });
+  assert.deepStrictEqual(rl.checkCommand(JSON.parse('{"part": "kitchen", "on": false}')), { part: 'kitchen', on: false });
+  // It says it replaces Home Assistant's own room_looks.yaml.
+  assert.ok(/replaces[\s\S]*room_looks\.yaml/.test(y));
+});
+
+check('whole room card: stock cards, the script and the four switches; nothing private in either file', () => {
+  const c = ha.roomCardYaml();
+  (c.match(/type: ([a-z-]+)/g) || []).forEach((t) => assert.ok(['type: vertical-stack', 'type: button', 'type: grid', 'type: tile'].indexOf(t) >= 0, t));
+  assert.ok(c.indexOf('perform_action: script.vibes_night_light') >= 0);
+  ['wall', 'lamp', 'bars', 'kitchen'].forEach((p) => assert.ok(c.indexOf('entity: switch.vibes_room_' + p) >= 0, p));
+  const t = ha.roomPackageYaml({}) + c;
+  assert.ok(!/\d+\.\d+\.\d+\.\d+|https?:\/\/|light\.|Bearer/.test(t));
 });
 
 console.log('\n' + passed + ' passed, ' + failed + ' failed');

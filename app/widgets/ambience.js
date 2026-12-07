@@ -22,6 +22,9 @@
  * The panel opens on Now (see "Now and Everything off" below): a small
  * picture of the room, one cell each for the wall, the floor lamp and bars,
  * the room lights and the sound, and Everything off (then Undo for 10 s).
+ * Under it, Whole room: one card per look (Night light; OK sets it on every
+ * part switched on) and the Wall, Lamp, Bars and Kitchen switches (OK flips
+ * one; a part switched off is left alone; see "Whole room" below).
  * Then: Scenes (cards on a rail; Left/Right, OK applies), Floor lamp
  * and bars (paired presets for the Govee floor lamp and light bars, from the
  * Pi's resource "lightlooks", pi/lights/store.js; OK sets both lights and
@@ -591,7 +594,8 @@
     page = { root: root, v: v, full: full, cards: [], rows: [], chips: [] };
     page.looks = [];
     page.off = null;
-    if (v.kind === 'ready' || v.kind === 'notset') nowSection(root, v);
+    if (v.kind === 'ready' || v.kind === 'notset') { nowSection(root, v); roomSection(root); }
+    if (!page.room) page.room = [];
     if (v.kind !== 'ready') {
       var box = el('div', 'am-empty', root);
       glyph('bulb', 'am-empty-glyph', box);
@@ -954,6 +958,7 @@
     if (target && target.getAttribute) {
       if (target.getAttribute('data-vibes') === 'off') text = T('hintAllOff', 'OK turns off the wall, floor lamp, bars, room lights, mood sound and Follow music');
       else if (target.getAttribute('data-vibes') === 'undo') text = T('hintUndo', 'OK puts everything back as it was');
+      else if (target.getAttribute('data-room') || target.getAttribute('data-inc')) text = roomHint(target);
       else if (target.getAttribute('data-scene')) text = T('hintScene', 'OK sets the scene');
       else if (target.getAttribute('data-light')) {
         var l = find(lightsOf(data), target.getAttribute('data-light'));
@@ -1414,6 +1419,151 @@
     return true;
   }
 
+  /* ---------- Whole room: one look for every part (pi/roomlooks.js) ---------- */
+
+  // The Pi's vibes.roomLooks: { looks: [{ id, name, es, color }], parts:
+  // [{ id, name, es }] (Wall, Lamp, Bars, Kitchen), include: { part: true|false },
+  // can: { part: true|false } (set up on this Pi), last }. One card per look
+  // (OK posts /vibes/look { id }: the look on every part switched on), then
+  // one switch per part (role=switch; OK posts /vibes/include { part, on }).
+  // A part switched off is left exactly as it is. Nothing here runs by itself.
+  var roomAsk = null;       // { id, at } a look on its way
+  var incAsk = {};          // part -> { on, at } a switch on its way
+  var lastRoom = '';        // the data-key focused last in the row (for Up and Down back to it)
+
+  function roomOf() {
+    var r = vibes && vibes.roomLooks;
+    if (!r || typeof r !== 'object' || !isArr(r.looks) || !r.looks.length || !isArr(r.parts)) return null;
+    return r;
+  }
+
+  function incShown(r, id) {
+    var a = incAsk[id];
+    if (a && now() - a.at < PENDING_MS) return a.on;
+    return !!(r.include && r.include[id] === true);
+  }
+
+  function roomParts(r) {
+    var out = [];
+    for (var i = 0; i < r.parts.length && out.length < 6; i++) {
+      var p = r.parts[i];
+      if (p && typeof p.id === 'string') out.push({ id: p.id, name: str(p.name, 24), es: str(p.es, 24) || str(p.name, 24) });
+    }
+    return out;
+  }
+
+  // "Wall · Lamp · Kitchen": what a look changes now.
+  function roomWhat(r) {
+    var ps = roomParts(r), on = [];
+    for (var i = 0; i < ps.length; i++) if (incShown(r, ps[i].id)) on.push(lookName(ps[i]));
+    return on.length ? on.join(' · ') : T('roomNone', 'Switch on a part first');
+  }
+
+  function roomSection(root) {
+    var r = roomOf();
+    page.room = [];
+    if (!r) return false;
+    var sec = el('div', 'am-sec am-sec-room', root);
+    el('div', 'am-label', sec, T('room', 'Whole room'));
+    var row = el('div', 'am-room', sec);
+    for (var i = 0; i < r.looks.length && i < 4; i++) {
+      var l = r.looks[i];
+      if (!l || typeof l.id !== 'string') continue;
+      var lk = { id: l.id, name: str(l.name, 32), es: str(l.es, 32) || str(l.name, 32) };
+      var sending = !!roomAsk && roomAsk.id === l.id && now() - roomAsk.at < PENDING_MS;
+      var card = el('div', 'f am-rlook' + (sending ? ' is-pending' : ''), row);
+      card.setAttribute('role', 'button');
+      card.setAttribute('data-key', 'room:' + l.id);
+      card.setAttribute('data-room', l.id);
+      var sw = el('span', 'am-rlook-sw', card);
+      sw.style.backgroundColor = hexOr(l.color) || '#ff6a14';
+      sw.style.boxShadow = '0 0 0.9rem ' + rgba(hexOr(l.color) || '#ff6a14', 0.55);
+      var words = el('span', 'am-rlook-words', card);
+      el('span', 'am-rlook-name', words, lookName(lk));
+      el('span', 'am-rlook-how', words, sending ? T('sending', 'Sending…') : roomWhat(r));
+      page.room.push(card);
+    }
+    var tg = el('div', 'am-rtogs', row);
+    tg.setAttribute('role', 'group');
+    tg.setAttribute('aria-label', T('roomIncludes', 'What it changes'));
+    var ps = roomParts(r);
+    for (var j = 0; j < ps.length; j++) {
+      var on = incShown(r, ps[j].id);
+      var na = !!(r.can && r.can[ps[j].id] === false);
+      var pend = !!incAsk[ps[j].id] && now() - incAsk[ps[j].id].at < PENDING_MS;
+      var t = el('div', 'f am-rtog' + (on ? ' is-on' : ' is-off') + (na ? ' is-na' : '') + (pend ? ' is-pending' : ''), tg);
+      t.setAttribute('role', 'switch');
+      t.setAttribute('aria-checked', on ? 'true' : 'false');
+      t.setAttribute('data-key', 'inc:' + ps[j].id);
+      t.setAttribute('data-inc', ps[j].id);
+      el('i', 'am-rtog-box', t);
+      el('span', 'am-rtog-tx', t, lookName(ps[j]));
+      page.room.push(t);
+    }
+    el('div', 'am-lclear', row);
+    return true;
+  }
+
+  function roomBack() {
+    var rm = (page && page.room) || [];
+    for (var i = 0; i < rm.length; i++) if (rm[i].getAttribute('data-key') === lastRoom) return rm[i];
+    return rm[0] || null;
+  }
+
+  function roomHint(target) {
+    var r = roomOf();
+    if (!r) return '';
+    var id = target.getAttribute('data-inc');
+    if (id) {
+      var ps = roomParts(r), name = id;
+      for (var i = 0; i < ps.length; i++) if (ps[i].id === id) name = lookName(ps[i]);
+      if (r.can && r.can[id] === false) return T('hintIncNa', '{name} isn’t set up on the Pi yet, so a look skips it', { name: name });
+      return incShown(r, id) ? T('hintIncOn', 'OK leaves {name} out: a look won’t touch it', { name: name })
+        : T('hintIncOff', 'OK lets a look change {name} too', { name: name });
+    }
+    return T('hintRoom', 'OK sets the look on every part switched on below');
+  }
+
+  function applyRoom(id) {
+    var r = roomOf();
+    if (!r || (roomAsk && now() - roomAsk.at < PENDING_MS)) return;
+    var ps = roomParts(r), any = false, name = id;
+    for (var i = 0; i < ps.length; i++) if (incShown(r, ps[i].id)) any = true;
+    for (var k = 0; k < r.looks.length; k++) if (r.looks[k] && r.looks[k].id === id) name = lookName({ name: str(r.looks[k].name, 32), es: str(r.looks[k].es, 32) || str(r.looks[k].name, 32) });
+    if (!any) { setNote(T('roomNone', 'Switch on a part first'), 'warn'); return; }
+    var mine = { id: id, at: now() };
+    roomAsk = mine;
+    setNote(T('sending', 'Sending…'), 'ok');
+    redraw();
+    post('/vibes/look', { id: id }, safe(function (err, res, code) {
+      if (roomAsk !== mine) return;
+      roomAsk = null;
+      if (err || !res) setNote(failText(err, code), 'bad');
+      else {
+        if (res.vibes) takeVibes(res.vibes);
+        if (res.result === 'busy') setNote(T('nowBusy', 'Still working on it. Try again in a moment.'), 'warn');
+        else if (res.result === 'ok') setNote(T('roomOk', '{name} is on', { name: name }), 'ok');
+        else setNote(T('roomPart', '{name} is on, but some lights didn’t answer', { name: name }), 'warn');
+      }
+      redraw();
+    }));
+  }
+
+  function pressInc(id) {
+    var r = roomOf();
+    if (!r) return;
+    var mine = { on: !incShown(r, id), at: now() };
+    incAsk[id] = mine;
+    redraw();
+    post('/vibes/include', { part: id, on: mine.on }, safe(function (err, res, code) {
+      if (incAsk[id] !== mine) return;
+      delete incAsk[id];
+      if (err || !res) setNote(failText(err, code), 'bad');
+      else if (res.vibes) takeVibes(res.vibes);
+      redraw();
+    }));
+  }
+
   function pressVibes(what) {
     if (offAsk && now() - offAsk.at < PENDING_MS) return;
     var mine = { what: what, at: now() };
@@ -1751,7 +1901,7 @@
     return JSON.stringify([lang, v.kind, v.stale, v.big, v.meta, v.note, v.tone, v.active, v.lights, v.scenes, v.moods, data && data.wled,
       pendingScene && pendingScene.id, pendingMood && pendingMood.id, looks, pendingLook && pendingLook.id,
       follow, followSending() ? followAsk.on : null, followMsg, pick && [pick.sending, pick.effects.length],
-      vibes, undoShown(), offAsk && offAsk.what]);
+      vibes, undoShown(), offAsk && offAsk.what, roomAsk && roomAsk.id, incAsk]);
   }
 
   function redraw() {
@@ -1851,6 +2001,7 @@
         railTo(target);
       }
       if (target && target.getAttribute && target.getAttribute('data-look') && page.lookRail) railTo(target, page.lookRail);
+      if (target && target.getAttribute && (target.getAttribute('data-room') || target.getAttribute('data-inc'))) lastRoom = target.getAttribute('data-key');
       if (pick && target && target.getAttribute && target.getAttribute('data-fx')) pick.focus = target.getAttribute('data-fx');
       paintFoot(target);
     }),
@@ -1865,7 +2016,11 @@
       var fx = target.getAttribute('data-fx');
       var vb = target.getAttribute('data-vibes');
       var pt = target.getAttribute('data-part');
+      var rm = target.getAttribute('data-room');
+      var inc = target.getAttribute('data-inc');
       if (vb === 'off' || vb === 'undo') pressVibes(vb);
+      else if (rm) applyRoom(rm);
+      else if (inc) pressInc(inc);
       else if (pt) changePart(pt, 0);
       else if (fo === 'switch') pressFollow();
       else if (fo === 'change') pressChange();
@@ -1892,30 +2047,40 @@
         return cards[0] || null;
       };
       var off = page.off;
+      var rm = page.room || [];
+      var top = function () { return roomBack() || off || undefined; };
       if (from.getAttribute('data-vibes')) {
         if (dir === 'left' || dir === 'right') return true;
-        if (dir === 'down') return cardBack() || lookBack(lk) || rows[0] || chips[0] || fs || true;
+        if (dir === 'down') return roomBack() || cardBack() || lookBack(lk) || rows[0] || chips[0] || fs || true;
         return undefined;   // Up: the hub's Full screen button
+      }
+      if (from.getAttribute('data-room') || from.getAttribute('data-inc')) {
+        // Whole room: one row (the look, then its part switches); Left/Right along it.
+        at = rm.indexOf(from);
+        if (dir === 'left') return at > 0 ? rm[at - 1] : true;
+        if (dir === 'right') return at < rm.length - 1 ? rm[at + 1] : true;
+        if (dir === 'up') return off || undefined;
+        if (dir === 'down') return cardBack() || lookBack(lk) || rows[0] || chips[0] || fs || true;
       }
       if (from.getAttribute('data-scene')) {
         at = cards.indexOf(from);
         if (dir === 'left') return at > 0 ? cards[at - 1] : true;
         if (dir === 'right') return at < cards.length - 1 ? cards[at + 1] : true;
         if (dir === 'down') return lk[0] || rows[0] || chips[0] || fs || true;
-        return off || undefined;   // Up: Everything off, else the hub's Full screen button
+        return top();   // Up: Whole room, else Everything off, else the hub's Full screen button
       }
       if (from.getAttribute('data-look')) {
         at = lk.indexOf(from);
         if (dir === 'left') return at > 0 ? lk[at - 1] : true;
         if (dir === 'right') return at < lk.length - 1 ? lk[at + 1] : true;
-        if (dir === 'up') return cardBack() || off || undefined;
+        if (dir === 'up') return cardBack() || top();
         if (dir === 'down') return pts[0] || rows[0] || chips[0] || fs || true;
       }
       if (from.getAttribute('data-part')) {
         // Like a dimmable room light: Left/Right change it (its color), Up/Down go card by card.
         at = pts.indexOf(from);
         if (dir === 'left' || dir === 'right') { changePart(from.getAttribute('data-part'), dir === 'left' ? -1 : 1); return true; }
-        if (dir === 'up') return at > 0 ? pts[at - 1] : (lookBack(lk) || cardBack() || off || undefined);
+        if (dir === 'up') return at > 0 ? pts[at - 1] : (lookBack(lk) || cardBack() || top());
         if (dir === 'down') return at < pts.length - 1 ? pts[at + 1] : (rows[0] || chips[0] || fs || true);
       }
       if (from.getAttribute('data-light')) {
@@ -1931,17 +2096,17 @@
           changeLight(from.getAttribute('data-light'), dir === 'left' ? -1 : 1);
           return true;
         }
-        if (dir === 'up') return at > 0 ? rows[at - 1] : (pts[pts.length - 1] || lookBack(lk) || cardBack() || off || undefined);
+        if (dir === 'up') return at > 0 ? rows[at - 1] : (pts[pts.length - 1] || lookBack(lk) || cardBack() || top());
         if (dir === 'down') return at < rows.length - 1 ? rows[at + 1] : (chips[0] || fs || true);
       }
       if (from.getAttribute('data-mood')) {
         at = chips.indexOf(from);
         if (dir === 'left') return at > 0 ? chips[at - 1] : true;
         if (dir === 'right') return at < chips.length - 1 ? chips[at + 1] : true;
-        if (dir === 'up') return rows[rows.length - 1] || pts[pts.length - 1] || lookBack(lk) || cardBack() || undefined;
+        if (dir === 'up') return rows[rows.length - 1] || pts[pts.length - 1] || lookBack(lk) || cardBack() || roomBack() || undefined;
         if (dir === 'down') return fs || true;
       }
-      if (page.fl && inFollow(from)) return followMove(dir, from, chips[0] || rows[rows.length - 1] || pts[pts.length - 1] || lookBack(lk) || cardBack());
+      if (page.fl && inFollow(from)) return followMove(dir, from, chips[0] || rows[rows.length - 1] || pts[pts.length - 1] || lookBack(lk) || cardBack() || roomBack());
       // From the Full screen button: Down goes to Now's Everything off, else the scenes.
       if (dir === 'down') return off || cardBack() || lk[0] || rows[0] || chips[0] || fs || undefined;
       return undefined;

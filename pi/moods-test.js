@@ -254,6 +254,10 @@ async function main() {
     // A mood, then Wall off: the mood stops and nothing lights; no snapshot is kept.
     await api('POST', '/api/moods/set', { id: 'christmas', pair: true });
     assert.strictEqual((await lightsSt()).settings.look, 'mood-christmas');
+    // A one-off unpaired set (Vibes' Whole room looks, keepPair) leaves the saved pair choice on.
+    await h.moods.set('christmas', { pair: false, keepPair: true });
+    assert.strictEqual(stateFile().pair, true, 'keepPair: the saved pair choice is kept');
+    await api('POST', '/api/moods/set', { id: 'christmas', pair: true });
     assert.strictEqual((await nowOf()).wall, '', 'a mood clears the wall look');
     let k = wall.posts().length;
     r = await api('POST', '/api/moods/look', { wall: 'off' });
