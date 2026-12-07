@@ -49,7 +49,7 @@
  * Nothing here runs by itself: a look is applied only when someone picks it
  * (a screen, Home Assistant's script, ./hub vibes look). Only SCREEN looks
  * (Night light) are in view().looks, the TV's Whole room row; view().catalog
- * lists every look (42 moods, then 16 wall effects and 4 board presets) with its parts and kitchen colours.
+ * lists every look (the moods, then the wall effects and board presets) with its parts and kitchen colours.
  *
  * Home Assistant's side: node dev/vibes-ha.js (script.vibes_<id> per look,
  * the four switches).
@@ -178,8 +178,9 @@ const FX_BRI = { sound: 45, calm: 35, saved: 35 };
 const FX_MOTION = { drift: 'drift', moving: 'drift', twinkle: 'wave', chase: 'wave', breathe: 'wave', flicker: 'still', beat: 'still', still: 'still' };
 // An effect id a mood already holds: the look's own id and name.
 const FX_IDS = { aurora: { id: 'aurora-curtains', name: 'Aurora curtains', es: 'Cortinas de aurora' } };
+// A bad effects.json leaves the effect looks out (the Moods controller answers 503
+// for effects then too); the hub still starts.
 const FX_DATA = FX.load().data;
-if (!FX_DATA) throw new Error('room looks: moods/effects.json could not be read');
 
 function fxBuild(e, kind) {
   const ren = FX_IDS[e.id] || {};
@@ -191,7 +192,7 @@ function fxBuild(e, kind) {
   const grad = sw.map(rgbOf);
   const lamp = hand.lamp || { brightness: bri, gradient: grad };
   const bars = hand.bars || { brightness: bri, gradient: grad.slice() };
-  const motion = hand.motion || FX_MOTION[(e.facts && e.facts.motion) || 'still'] || 'still';
+  const motion = (hand.lamp || hand.bars) ? 'still' : FX_MOTION[(e.facts && e.facts.motion) || 'still'] || 'still';
   return {
     id: id, name: ren.name || e.name, es: ren.es || e.es,
     desc: hand.desc || e.desc, descEs: hand.descEs || e.descEs,
@@ -211,12 +212,12 @@ function fxBuild(e, kind) {
   };
 }
 
-const FX_LOOKS = FX_DATA.effects.map((e) => fxBuild(e, 'effect')).concat(FX_DATA.presets.map((e) => fxBuild(e, 'preset')));
+// An effect look whose id a mood already holds (and FX_IDS does not rename) is left out.
+const MOOD_IDS = {};
+MOOD_LOOKS.forEach((l) => { MOOD_IDS[l.id] = true; });
+const FX_LOOKS = !FX_DATA ? [] : FX_DATA.effects.map((e) => fxBuild(e, 'effect')).concat(FX_DATA.presets.map((e) => fxBuild(e, 'preset')))
+  .filter((l) => !MOOD_IDS[l.id] && l.id.length <= 30);
 const LOOKS = MOOD_LOOKS.concat(FX_LOOKS);
-(function unique() {
-  const seen = {};
-  LOOKS.forEach((l) => { if (seen[l.id]) throw new Error('room looks: look id ' + l.id + ' repeats'); seen[l.id] = true; });
-})();
 
 // The lamp and bars presets the store finds by id (never listed).
 const KEEP = { keep: true };
