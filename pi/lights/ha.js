@@ -167,7 +167,14 @@ function createHa(cfg, opt) {
     } catch (e) { return false; }
   }
 
-  return { configured: !!cfg.configured, watch: cfg.watch, has: has, snapshot: snapshot, restore: restore, refresh: refresh, notify: notify, fingerprint: (s) => fingerprint(s, cfg.watch) };
+  // Any Home Assistant service call (the whole-room looks' kitchen bulbs,
+  // pi/roomlooks.js). Resolves true when Home Assistant took it, else false.
+  async function service(domain, name, body) {
+    if (!cfg.configured || !/^[a-z_]{1,40}$/.test(domain) || !/^[a-z_]{1,40}$/.test(name)) return false;
+    try { await call('POST', '/api/services/' + domain + '/' + name, body || {}, 4000); return true; } catch (e) { return false; }
+  }
+
+  return { configured: !!cfg.configured, watch: cfg.watch, has: has, snapshot: snapshot, restore: restore, refresh: refresh, notify: notify, service: service, fingerprint: (s) => fingerprint(s, cfg.watch) };
 }
 
 module.exports = {

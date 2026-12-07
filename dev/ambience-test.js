@@ -332,7 +332,7 @@ async function main() {
     assert(r.cards.join(',') === 'chill,lights-on,reading,movie,all-off', 'cards ' + r.cards);
     assert(r.rows === 3 && r.chips === 3, r.rows + ' rows, ' + r.chips + ' chips');
     assert(r.active.join() === 'chill', 'active ' + r.active);
-    assert(r.labels.join('|') === 'Scenes|Floor lamp and bars|Room lights|Plant wall|Follow music', 'labels ' + r.labels);
+    assert(r.labels.join('|') === 'Whole room|Scenes|Floor lamp and bars|Room lights|Plant wall|Follow music', 'labels ' + r.labels);
     const head = await page.evaluate(() => (document.querySelector('#panel .panel-title') || {}).textContent);
     assert(head === 'Vibes', 'the panel is called ' + head);
     assert(await focused(page) === 'scene:chill', 'first focus ' + await focused(page));
@@ -554,15 +554,19 @@ async function main() {
       secs: document.querySelectorAll('#panel .am-sec').length,
       card: document.querySelector('#panel .am-card').getBoundingClientRect().width,
       parts: document.querySelector('#panel .am-pcard').getBoundingClientRect().height,
-      lights: document.querySelector('#panel .am-lcard').getBoundingClientRect().bottom <= window.innerHeight
+      lights: document.querySelector('#panel .am-sec-lights .am-label').getBoundingClientRect().bottom <= window.innerHeight,
+      room: document.querySelector('#panel .am-sec-room').getBoundingClientRect().height
     }));
-    // The parts take one line each here; the plant wall's chips may sit
-    // below the fold (the panel scrolls with focus).
-    assert(r.full && r.secs === 5 && r.card > 180 && r.lights && r.parts < 80, 'the sections, the room lights on the first screen, one-line parts: ' + JSON.stringify(r));
+    // The parts take one line each here; Whole room is one line (its label
+    // beside it). The room lights start on the first screen; their cards and
+    // the plant wall's chips may sit below the fold (the panel scrolls with focus).
+    assert(r.full && r.secs === 6 && r.card > 180 && r.lights && r.parts < 80 && r.room < 90, 'the sections, the room lights on the first screen, one-line parts and Whole room: ' + JSON.stringify(r));
     await key(page, 'ArrowDown');
     assert(await focused(page) === 'vibes:off', 'Down from the button: Everything off: ' + await focused(page));
     await key(page, 'ArrowDown');
-    assert(/^scene:/.test(await focused(page)), 'Down from Everything off: ' + await focused(page));
+    assert(await focused(page) === 'room:night-light', 'Down from Everything off: ' + await focused(page));
+    await key(page, 'ArrowDown');
+    assert(/^scene:/.test(await focused(page)), 'Down from Whole room: ' + await focused(page));
     await key(page, 'Escape');
     await key(page, 'Escape');
   });
@@ -651,9 +655,11 @@ async function main() {
     assert(/^\d of 3 on$/.test(r.vals[2]) && r.vals[3] === 'Quiet', 'values ' + r.vals);
     assert(r.panels === 3 && r.bulbs === 3 && r.lit >= 1, 'the picture ' + JSON.stringify(r));
     assert(r.btn === 'Everything off', 'button ' + r.btn);
-    // Up from the scene on: Everything off; its hint says what it ends.
+    // Up from the scene on: Whole room, then Everything off; its hint says what it ends.
     await key(page, 'ArrowUp');
-    assert(await focused(page) === 'vibes:off', 'Up from the scenes: ' + await focused(page));
+    assert(await focused(page) === 'room:night-light', 'Up from the scenes: ' + await focused(page));
+    await key(page, 'ArrowUp');
+    assert(await focused(page) === 'vibes:off', 'Up from Whole room: ' + await focused(page));
     await until(async () => /^OK turns off the wall, floor lamp, bars, room lights, mood sound and Follow music$/.test((await sub(page)).text), 7000, 'the hint for Everything off');
     const before = (await request(env.pi.port, 'GET', '/api/ambience')).body.ambience.lights.filter((l) => l.on).map((l) => l.id).sort();
     assert(before.length >= 1, 'a light on before');
@@ -705,6 +711,86 @@ async function main() {
     assert(!bad.length, bad.join('; '));
     const lab = await p.evaluate(() => [].map.call(document.querySelectorAll('#panel .am-now-lab'), (x) => x.textContent).join('|'));
     assert(/Pared/.test(lab) && /Sonido/.test(lab), 'Spanish labels ' + lab);
+    assert(!p.ctx.errors.length, 'console: ' + p.ctx.errors.join(' | '));
+    await p.ctx.close();
+  });
+
+  await check('Whole room: Night light and Wall/Lamp/Bars/Kitchen switches under Now; OK on a switch leaves that part out; OK on the look sets the rest', async () => {
+    await openPanel(page);
+    await until(() => page.evaluate(() => !!document.querySelector('#panel .am-sec-room .am-rlook')), 4000, 'no Whole room row');
+    const r = await page.evaluate(() => {
+      const sec = document.querySelector('#panel .am-sec-room');
+      const now = document.querySelector('#panel .am-now');
+      return {
+        afterNow: now && now.nextElementSibling === sec,
+        label: sec.querySelector('.am-label').textContent,
+        look: sec.querySelector('.am-rlook-name').textContent,
+        how: sec.querySelector('.am-rlook-how').textContent,
+        togs: [].map.call(sec.querySelectorAll('.am-rtog'), (t) => t.textContent + ':' + t.getAttribute('aria-checked') + (/is-na/.test(t.className) ? ':na' : '')),
+        roles: [].map.call(sec.querySelectorAll('.am-rtog'), (t) => t.getAttribute('role')).join()
+      };
+    });
+    assert(r.afterNow, 'Whole room sits right under Now');
+    assert(r.label === 'Whole room' && r.look === 'Night light', JSON.stringify(r));
+    assert(r.how === 'Wall · Lamp · Bars · Kitchen', 'what it changes: ' + r.how);
+    // This Pi has no kitchen bulbs (KITCHEN_HA_LIGHTS): Kitchen dashed; Wall as the Pi says.
+    const can = (await request(env.pi.port, 'GET', '/api/vibes/looks')).body.roomLooks.can;
+    assert(r.togs.join('|') === 'Wall:true' + (can.wall ? '' : ':na') + '|Lamp:true|Bars:true|Kitchen:true:na', 'switches ' + r.togs.join('|'));
+    assert(r.roles === 'switch,switch,switch,switch', 'roles ' + r.roles);
+    // Down from Everything off: the look; Right along the switches.
+    await key(page, 'ArrowUp', 6);
+    let f = await focused(page);
+    if (f !== 'vibes:off') { await key(page, 'ArrowDown'); f = await focused(page); }
+    assert(f === 'vibes:off', 'start on Everything off: ' + f);
+    await key(page, 'ArrowDown');
+    assert(await focused(page) === 'room:night-light', 'Down from Everything off: ' + await focused(page));
+    await until(async () => /^OK sets the look on every part switched on below$/.test((await sub(page)).text), 7000, 'the hint for the look');
+    await key(page, 'ArrowRight', 2);
+    assert(await focused(page) === 'inc:lamp', 'Right twice: ' + await focused(page));
+    await until(async () => /^OK leaves Lamp out: a look won’t touch it$/.test((await sub(page)).text), 7000, 'the hint for a switch: ' + (await sub(page)).text);
+    await key(page, 'Enter');
+    await until(() => page.evaluate(() => document.querySelector('#panel [data-inc="lamp"]').getAttribute('aria-checked') === 'false'), 4000, 'the Lamp switch did not flip');
+    assert(await focused(page) === 'inc:lamp', 'focus stays on the switch: ' + await focused(page));
+    await until(async () => (await request(env.pi.port, 'GET', '/api/vibes/looks')).body.roomLooks.include.lamp === false, 4000, 'the Pi kept lamp on');
+    await until(() => page.evaluate(() => document.querySelector('#panel .am-rlook-how').textContent === 'Wall · Bars · Kitchen'), 4000, 'the card did not follow');
+    // Up: Everything off; Down comes back to the switch focused last.
+    await key(page, 'ArrowUp');
+    assert(await focused(page) === 'vibes:off', 'Up from the row: ' + await focused(page));
+    await key(page, 'ArrowDown');
+    assert(await focused(page) === 'inc:lamp', 'Down back to the last switch: ' + await focused(page));
+    await sleep(1600);   // the screens' rate limit
+    await key(page, 'ArrowLeft', 2);
+    assert(await focused(page) === 'room:night-light', 'Left back to the look: ' + await focused(page));
+    await key(page, 'Enter');
+    await until(async () => /^Night light is on$/.test((await sub(page)).text), 8000, 'no result note: ' + (await sub(page)).text);
+    const v = (await request(env.pi.port, 'GET', '/api/vibes/looks')).body.roomLooks;
+    assert(v.last && v.last.id === 'night-light' && v.last.parts.lamp === 'left' && v.last.parts.bars === 'ok' && v.last.parts.kitchen === 'skipped' && v.last.parts.wall === (can.wall ? 'ok' : 'skipped'), JSON.stringify(v.last));
+    // Back as it was for the checks after this one.
+    await request(env.pi.port, 'POST', '/api/vibes/looks', { part: 'lamp', on: true });
+    await request(env.pi.port, 'POST', '/api/lights', { look: '' });
+    await key(page, 'Escape');
+  });
+
+  await check('Whole room in Spanish +25%: "Toda la sala", "Luz nocturna", every switch name whole, nothing clipped or outside the pane', async () => {
+    const p = await open({ lang: 'es', grow: true });
+    await openPanel(p);
+    await until(() => p.evaluate(() => !!document.querySelector('#panel .am-sec-room .am-rtog')), 4000, 'no Whole room row');
+    const r = await p.evaluate(() => {
+      const out = [];
+      const sec = document.querySelector('#panel .am-sec-room');
+      const pane = document.querySelector('#panel .am-page').getBoundingClientRect();
+      [].forEach.call(sec.querySelectorAll('.am-rlook, .am-rtog'), (el) => {
+        const b = el.getBoundingClientRect();
+        if (b.right > pane.right + 1 || b.left < pane.left - 1) out.push('outside: ' + el.textContent.slice(0, 30));
+      });
+      [].forEach.call(sec.querySelectorAll('.am-rtog-tx, .am-rlook-name, .am-rlook-how, .am-label'), (el) => {
+        if (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1) out.push('clipped: ' + el.textContent);
+      });
+      return { bad: out, label: sec.querySelector('.am-label').textContent, look: sec.querySelector('.am-rlook-name').textContent,
+        togs: [].map.call(sec.querySelectorAll('.am-rtog-tx'), (t) => t.textContent).join('|') };
+    });
+    assert(!r.bad.length, r.bad.join('; '));
+    assert(/^Toda la sala/.test(r.label) && /^Luz nocturna/.test(r.look) && /^Pared/.test(r.togs) && /Cocina/.test(r.togs), JSON.stringify(r));
     assert(!p.ctx.errors.length, 'console: ' + p.ctx.errors.join(' | '));
     await p.ctx.close();
   });
@@ -963,8 +1049,8 @@ async function main() {
     assert(am.length >= 5, 'only ' + am.length + ' lines');
     const bad = [];
     env.lines.forEach((l) => {
-      // "moods:" lines are the plant wall moods' own (pi/moods/controller.js, checked in pi/moods-test.js); "vibes:" Everything off's (pi/vibes-test.js).
-      if (am.indexOf(l) >= 0 && !/^(ambience|music lights|moods|vibes): /.test(l)) bad.push('no prefix: ' + l);
+      // "moods:" lines are the plant wall moods' own (pi/moods/controller.js, checked in pi/moods-test.js); "vibes:" Everything off's (pi/vibes-test.js); "room looks:" Whole room's (pi/roomlooks-test.js).
+      if (am.indexOf(l) >= 0 && !/^(ambience|music lights|moods|vibes|room looks): /.test(l)) bad.push('no prefix: ' + l);
       if (l.indexOf(env.mock.token) >= 0 || /light\.example|switch\.example/.test(l)) bad.push('a secret or an entity id: ' + l);
       if ((am.indexOf(l) >= 0 || /^control .*ambience/.test(l)) && /127\.0\.0\.1|localhost|:\d{4,5}\b/.test(l)) bad.push('an address: ' + l);
       if (/^(ambience|music lights|moods): /.test(l) && names.some((n) => l.indexOf(n) >= 0)) bad.push('a name: ' + l);

@@ -316,6 +316,15 @@ The top of the Vibes panel is **Now**: a small picture of the room and four cell
 - Home Assistant: `node dev/vibes-ha.js --out <dir>` writes a package (`sensor.vibes_now`, scripts "Vibes everything off" and "Vibes undo", which call the hub through `rest_command.hub_command`) and a card. Installing it needs the owner's OK.
 - Log lines: `vibes: everything off (ok; music ok, wall ok, lamp and bars ok, room lights ok, 2 switched off) from a screen` and `vibes: undo (ok; room lights ok, wall ok, lamp and bars ok) from a screen` (`partial`, `skipped` or `failed` when a part did not answer). Never a light's name or an entity id.
 
+### Whole room looks (Vibes)
+
+Under Now, **Whole room** holds one card per look (first: **Night light**) and four switches, **Wall**, **Lamp**, **Bars** and **Kitchen** (`pi/roomlooks.js`). OK on the look sets it on every part switched on; a part switched off is left exactly as it is. Night light: the wall's Night light mood at 30% (the mood alone, its own lamp and bars look not paired in), the floor lamp and both bars ember orange `#ff6a14` at 2% (as Vibes parts: music lights stop, Lights follow pauses), and the kitchen bulbs RGB 255, 115, 22 at 5% through Home Assistant. A one-colour look gives every kitchen bulb the same colour. The switches are app-wide (`data/room-looks.json`). Nothing runs by itself.
+
+- Kitchen bulbs: `KITCHEN_HA_LIGHTS` in `pi/.env`, the light entity ids, comma separated, main bulb first. Without it the Kitchen switch shows dashed ("not set up") and a look skips the kitchen.
+- `./hub vibes look night-light`; `./hub vibes include kitchen off`. `GET /api/vibes/looks` (token) lists the looks and switches; `POST` `{ "look": "night-light" }` or `{ "part": "kitchen", "on": false }`; `/api/command` type `roomlook` with the same; screens post `/vibes/look { id }` and `/vibes/include { part, on }`. The live resource `vibes` carries them as `roomLooks`, and `./hub vibes` / mailbox `vibes.status` print them.
+- Home Assistant: `node dev/vibes-ha.js --out <dir>` also writes `vibes-room-package.yaml` (`sensor.vibes_room`, `script.vibes_night_light`, `switch.vibes_room_wall|lamp|bars|kitchen`, the hub's own switches) and a card. It replaces Home Assistant's own `room_looks.yaml`. Installing it needs the owner's OK.
+- Log lines: `room looks: kitchen left out` and `room looks: night light (ok; wall ok, lamp ok, bars ok, kitchen ok) from a screen` (`left` for a part switched off, `skipped` when not set up, `partial` or `failed` when a part did not answer). Never an entity id.
+
 ### If it says something else
 
 | What you see | What it means | What to do |
