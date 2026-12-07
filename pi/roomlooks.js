@@ -1,28 +1,53 @@
 /*
- * Whole-room looks in Vibes (first: Night light). One look sets the plant
- * wall (a mood), the floor lamp and both bars (Vibes parts, lights/parts.js)
- * and the two kitchen bulbs (Home Assistant), all at once. Four switches,
- * Wall, Lamp, Bars and Kitchen, choose which parts a look changes; a part
- * that is switched off is left exactly as it is. The switches are app-wide
- * (data/room-looks.json), so the TV, the phone, a tablet and Home Assistant
- * all see the same four.
+ * Whole-room looks in Vibes: the Looks catalog. One look sets the plant wall
+ * (a mood), the floor lamp, both bars and the two kitchen bulbs (Home
+ * Assistant), all at once. Four switches, Wall, Lamp, Bars and Kitchen,
+ * choose which parts a look changes; a part that is switched off is left
+ * exactly as it is. The switches are app-wide (data/room-looks.json), so the
+ * TV, the phone, a tablet and Home Assistant all see the same four.
+ *
+ * The catalog: every mood in moods/moods.json (not "check") is a look, with
+ *   wall     the mood itself (Moods controller; never paired there, keepPair)
+ *   lamp     the mood's own lamp and bars look (govee), or the lamp and bars
+ *   bars     preset it names (ref): Rainforest, Thunderstorm and Rainforest
+ *            storm use the Rainforest and Thunderstorm presets, so each of
+ *            those is one look (the mood and the preset share the id, and
+ *            ./hub lights preset rainforest still works). Chill and Chill
+ *            moving keep their Govee app snapshots, as the moods do.
+ *   kitchen  two colours from the mood's four swatches (kitchenPick): near
+ *            identical swatches count as one; the colour that fills most
+ *            swatches (a tie: the one listed first) goes on Kitchen 2 (the
+ *            main bulb), the next distinct one on Kitchen 1, both at 50%.
+ *            One colour: both bulbs the same.
+ * HAND holds Ian's own values over that (Night light: wall at 30%, lamp and
+ * bars ember orange at 2%, both kitchen bulbs 255,115,22 at 5%).
+ *
+ * The lamp and bars go through the music lights store (lights/store.js
+ * change({ look })) as presets that are found by id but never listed
+ * (LIGHT_LOOKS, the store's extraLooks): "room-<id>" both, "room-<id>-lamp"
+ * (bars kept as they are) and "room-<id>-bars" (lamp kept). With both
+ * switched on and the mood's own lamp and bars, the id the mood pairs with is
+ * used ("mood-<id>" or the preset's id), so the screens show the same preset
+ * on as after the mood. Sunrise with Wall, Lamp and Bars all on climbs the
+ * lamp and bars with the wall (the mood pairs them); otherwise its lamp and
+ * bars get the end of the climb.
  *
  * Nothing here runs by itself: a look is applied only when someone picks it
- * (a screen, Home Assistant's script, ./hub vibes look).
+ * (a screen, Home Assistant's script, ./hub vibes look). Only SCREEN looks
+ * (Night light) are in view().looks, the TV's Whole room row; view().catalog
+ * lists every look with its parts and kitchen colours.
  *
- * Home Assistant's side mirrors this (packages/room_looks.yaml there:
- * script.room_night_light and input_boolean.room_look_include_*).
+ * Home Assistant's side: node dev/vibes-ha.js (script.vibes_<id> per look,
+ * the four switches).
  *
  * The kitchen bulbs: KITCHEN_HA_LIGHTS in pi/.env, the Home Assistant entity
- * ids, comma separated, the main bulb first (Kitchen 2, then Kitchen 1). A
- * one-colour look gives both bulbs the same colour; a look with two colours
- * gives the first bulb the first and the next bulb the second. Without the
- * setting the Kitchen switch says "not set up" and the kitchen is skipped.
- * Entity ids never appear in a log line or in the repo.
+ * ids, comma separated, the main bulb first (Kitchen 2, then Kitchen 1).
+ * Without the setting the Kitchen switch says "not set up" and the kitchen is
+ * skipped. Entity ids never appear in a log line or in the repo.
  *
  * createRoomLooks(deps) -> { view(), setInclude(part, on, by), apply(id, by), busy() }
  *   deps: { dataDir, log, moods (controller: roomView, set), musicLights
- *           (store: setPart), ha ({ configured, service(domain, name, body) }),
+ *           (store: change), ha ({ configured, service(domain, name, body) }),
  *           kitchen ([entity ids]), onChange (), now () }
  * Log lines start "room looks:" and hold fixed words only.
  *
@@ -32,6 +57,8 @@
 
 const fs = require('fs');
 const path = require('path');
+const looksLib = require('./lights/looks');
+const MOODS = require('./moods/moods.json');
 
 const FILE = 'room-looks.json';
 const PARTS = ['wall', 'lamp', 'bars', 'kitchen'];
@@ -43,24 +70,28 @@ const LABELS = {
 };
 const ENTITY_RE = /^light\.[a-z0-9_]{1,80}$/;
 const MAX_KITCHEN = 4;
+const SKIP = ['check'];             // test patterns, not looks
+const SCREEN = ['night-light'];     // the TV's Whole room row (unchanged)
+const KITCHEN_PCT = 50;
+const NEAR = 30;                    // swatches this close (RGB distance) are one colour
 
-// The looks. Colours as Ian set them on 2026-12-06 (Night light: wall ember
-// orange 255,106,20 at 30%; lamp and bars the same orange at 2%; both
-// kitchen bulbs 255,115,22 at 5%).
-const LOOKS = [
-  {
-    id: 'night-light', name: 'Night light', es: 'Luz nocturna',
+// Ian's own values (2026-12-06), over what the mood gives.
+const HAND = {
+  'night-light': {
     desc: 'Dim ember orange, just enough to find your way.',
     descEs: 'Naranja brasa tenue, lo justo para orientarse.',
     color: '#ff6a14',
-    wall: { mood: 'night-light', bri: 30 },
-    lamp: { color: '#ff6a14', level: 2 },
-    bars: { color: '#ff6a14', level: 2 },
+    wall: { bri: 30 },
+    lamp: { brightness: 2, color: [255, 106, 20] },
+    bars: { brightness: 2, color: [255, 106, 20] },
     kitchen: { colors: [[255, 115, 22]], pct: 5 }
-  }
-];
+  },
+  // Blue on the main bulb, purple on the other (the same as the swatches give).
+  'chill-moving': { kitchen: { colors: [[42, 44, 255], [150, 40, 210]], pct: KITCHEN_PCT } }
+};
 
 const isObj = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
+const copy = (x) => JSON.parse(JSON.stringify(x));
 
 function bad(message) {
   const e = new Error(message);
@@ -68,7 +99,127 @@ function bad(message) {
   return e;
 }
 
+function rgbOf(hex) {
+  const h = String(hex).replace('#', '');
+  return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+}
+function hexOf(c) { return '#' + c.map((v) => ('0' + Math.round(v).toString(16)).slice(-2)).join(''); }
+function dist(a, b) { return Math.sqrt((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2])); }
+
+// The kitchen's colours from a look's swatches: [main (Kitchen 2), next
+// (Kitchen 1)], or [main] when they are all one colour. A swatch joins the
+// first group whose first swatch is within NEAR of it; the group that holds
+// most swatches is the main (a tie: the one listed first), the next most the
+// second (a tie: the one listed first). Each group keeps its first swatch.
+function kitchenPick(sw) {
+  const groups = [];
+  (Array.isArray(sw) ? sw : []).forEach((h) => {
+    if (typeof h !== 'string' || !/^#[0-9a-f]{6}$/i.test(h)) return;
+    const c = rgbOf(h);
+    const g = groups.find((x) => dist(x.c, c) <= NEAR);
+    if (g) g.n++;
+    else groups.push({ c: c, n: 1, i: groups.length });
+  });
+  if (!groups.length) return [[255, 255, 255]];
+  const order = groups.slice().sort((a, b) => b.n - a.n || a.i - b.i);
+  return order.slice(0, 2).map((g) => g.c.slice());
+}
+
+const PRESETS = {};
+looksLib.BUILT_IN.forEach((l) => { PRESETS[l.id] = l; });
+
+function build(m) {
+  const hand = HAND[m.id] || {};
+  const g = m.govee || {};
+  const preset = g.ref ? PRESETS[g.ref] : null;
+  const own = preset || (isObj(g.look) ? g.look : null);
+  const lamp = hand.lamp || (own && own.lamp) || null;
+  const bars = hand.bars || (own && own.bars) || null;
+  const motion = (hand.lamp || hand.bars) ? 'still' : (own && own.motion) || 'still';
+  // The lights store id the mood itself pairs with, when the look uses it as is.
+  const pairId = hand.lamp || hand.bars ? '' : g.ref ? g.ref : own ? 'mood-' + m.id : '';
+  const sw = (m.sw || []).slice();
+  return {
+    id: m.id, name: m.name, es: m.es || m.name,
+    desc: hand.desc || m.desc || '', descEs: hand.descEs || m.descEs || '',
+    color: hand.color || sw[0] || '#ffffff',
+    icon: (m.ha && m.ha.icon) || 'mdi:palette',
+    sw: sw,
+    preset: preset ? preset.id : '',
+    sunrise: !!(m.sequence && m.sequence.kind === 'sunrise'),
+    wall: Object.assign({ mood: m.id }, hand.wall || {}),
+    lamp: lamp ? copy(lamp) : null,
+    bars: bars ? copy(bars) : null,
+    motion: motion,
+    pairId: pairId,
+    kitchen: hand.kitchen ? copy(hand.kitchen) : { colors: kitchenPick(sw), pct: KITCHEN_PCT }
+  };
+}
+
+const LOOKS = MOODS.moods.filter((m) => SKIP.indexOf(m.id) < 0).map(build);
+
+// The lamp and bars presets the store finds by id (never listed).
+const KEEP = { keep: true };
+function lightLook(look, which) {
+  const id = 'room-' + look.id + (which === 'both' ? '' : '-' + which);
+  return looksLib.check({
+    id: id, name: look.name, es: look.es, motion: look.motion,
+    lamp: which === 'bars' ? KEEP : look.lamp,
+    bars: which === 'lamp' ? KEEP : look.bars
+  }, 'room look');
+}
+const LIGHT_LOOKS = [];
+LOOKS.forEach((l) => {
+  if (!l.lamp || !l.bars) return;
+  ['both', 'lamp', 'bars'].forEach((w) => LIGHT_LOOKS.push(lightLook(l, w)));
+});
+
+// Which lights store look a pick uses: both parts, the lamp only or the bars only.
+function lightsIdFor(look, lamp, bars) {
+  if (!look.lamp || !look.bars || (!lamp && !bars)) return '';
+  if (lamp && bars) return look.pairId || 'room-' + look.id;
+  return 'room-' + look.id + (lamp ? '-lamp' : '-bars');
+}
+
+// Runs of one colour said once: a solid light is one colour.
+function squeeze(a) { return a.filter((c, i) => i === 0 || c !== a[i - 1]); }
+
+// Colours a light shows, for screens and the picture sheet: { brightness,
+// colors: ['#rrggbb', ...] in section order, a run of one colour said once, snapshot: true (Govee app scene,
+// colours not known) }.
+function lightView(L, key) {
+  if (!L) return null;
+  const look = { lamp: key === 'lamp' ? L : KEEP, bars: key === 'bars' ? L : KEEP, motion: 'still' };
+  const r = looksLib.resolve(look, 0)[key];
+  const out = { brightness: r.brightness };
+  if (L.snapshot) out.snapshot = true;
+  else out.colors = squeeze((r.colors || []).map(hexOf));
+  return out;
+}
+
+// One look's parts as the catalog lists them.
+function partsOf(look) {
+  const bars = lightView(look.bars, 'bars');
+  const full = look.bars && !look.bars.snapshot ? looksLib.resolve({ lamp: KEEP, bars: look.bars, motion: 'still' }, 0).bars.colors.map(hexOf) : null;
+  const half = (a, b) => bars ? Object.assign({}, bars, full ? { colors: squeeze(full.slice(a, b)) } : {}) : null;
+  return {
+    wall: { mood: look.wall.mood, bri: look.wall.bri || null, swatches: look.sw.slice() },
+    lamp: lightView(look.lamp, 'lamp'),
+    bar1: half(0, 6),
+    bar2: half(6, 12),
+    motion: look.motion,
+    kitchen: { kitchen2: hexOf(look.kitchen.colors[0]), kitchen1: hexOf(look.kitchen.colors[1 % look.kitchen.colors.length]), pct: look.kitchen.pct }
+  };
+}
+
+function catalog() {
+  return LOOKS.map((l) => Object.assign({ id: l.id, name: l.name, es: l.es, color: l.color }, l.preset ? { preset: l.preset } : {}, { parts: partsOf(l) }));
+}
+
+const CATALOG = catalog();
+
 function lookById(id) { return LOOKS.find((l) => l.id === id) || null; }
+const NO_LOOK = 'look must be a look id, such as night-light (./hub vibes looks lists them)';
 
 function defaults() { return { wall: true, lamp: true, bars: true, kitchen: true }; }
 
@@ -89,7 +240,7 @@ function checkCommand(body) {
   if (!isObj(body)) throw bad('send { "look": "night-light" } or { "part": "kitchen", "on": false }');
   const keys = Object.keys(body);
   if (keys.length === 1 && keys[0] === 'look') {
-    if (typeof body.look !== 'string' || !lookById(body.look)) throw bad('look must be one of ' + LOOKS.map((l) => l.id).join(', '));
+    if (typeof body.look !== 'string' || !lookById(body.look)) throw bad(NO_LOOK);
     return { look: body.look };
   }
   if (keys.length === 2 && keys.indexOf('part') >= 0 && keys.indexOf('on') >= 0) {
@@ -145,7 +296,7 @@ function createRoomLooks(deps) {
   // Which parts this Pi can change at all.
   function can() {
     const w = d.moods && d.moods.roomView ? d.moods.roomView() : null;
-    const lights = !!(d.musicLights && d.musicLights.setPart);
+    const lights = !!(d.musicLights && d.musicLights.change);
     return {
       wall: !!(w && w.configured),
       lamp: lights,
@@ -156,7 +307,9 @@ function createRoomLooks(deps) {
 
   function view() {
     return {
-      looks: LOOKS.map((l) => ({ id: l.id, name: l.name, es: l.es, desc: l.desc, descEs: l.descEs, color: l.color })),
+      // The TV's Whole room row (unchanged); every look is in catalog.
+      looks: LOOKS.filter((l) => SCREEN.indexOf(l.id) >= 0).map((l) => ({ id: l.id, name: l.name, es: l.es, desc: l.desc, descEs: l.descEs, color: l.color })),
+      catalog: CATALOG,
       parts: PARTS.map((p) => ({ id: p, name: LABELS[p].name, es: LABELS[p].es })),
       include: Object.assign({}, include),
       can: can(),
@@ -180,7 +333,7 @@ function createRoomLooks(deps) {
 
   function apply(id, by) {
     const look = lookById(id);
-    if (!look) return Promise.reject(bad('look must be one of ' + LOOKS.map((l) => l.id).join(', ')));
+    if (!look) return Promise.reject(bad(NO_LOOK));
     if (running) return Promise.resolve({ ok: true, result: 'busy', parts: {} });
     const c = can();
     const todo = PARTS.filter((p) => include[p] && c[p]);
@@ -193,27 +346,33 @@ function createRoomLooks(deps) {
       onChange();
       // Parts switched off (or not set up) are left exactly as they are.
       PARTS.forEach((p) => { if (!include[p]) parts[p] = 'left'; else if (!c[p]) parts[p] = 'skipped'; });
+      const lampOn = todo.indexOf('lamp') >= 0;
+      const barsOn = todo.indexOf('bars') >= 0;
+      // Sunrise with Wall, Lamp and Bars: the mood climbs the lamp and bars with the wall.
+      const climb = look.sunrise && todo.indexOf('wall') >= 0 && lampOn && barsOn && !!look.pairId;
       if (todo.indexOf('wall') >= 0) {
-        // The mood alone: its own lamp and bars look is not paired in, so
-        // the Lamp and Bars switches decide those.
+        // The mood alone (except a climbing Sunrise): its own lamp and bars
+        // look is not paired in, so the Lamp and Bars switches decide those.
         parts.wall = await safe(async () => {
           // keepPair: the person's own "pair lamp and bars" choice for moods stays as it is.
-          const r = await d.moods.set(look.wall.mood, { bri: look.wall.bri, pair: false, keepPair: true });
+          const o = { pair: climb, keepPair: true };
+          if (look.wall.bri) o.bri = look.wall.bri;
+          const r = await d.moods.set(look.wall.mood, o);
           return r && (r.result === 'ok' || r.result === 'partial') ? r.result : 'failed';
         });
       }
-      if (todo.indexOf('lamp') >= 0) {
-        parts.lamp = await safe(async () => {
-          await d.musicLights.setPart({ part: 'lamp', on: true, color: look.lamp.color, level: look.lamp.level }, by || 'you');
+      if (climb) {
+        parts.lamp = parts.wall;
+        parts.bars = parts.wall;
+      } else if (lampOn || barsOn) {
+        // One preset through the music lights store; a part switched off is kept as it is.
+        const lid = lightsIdFor(look, lampOn, barsOn);
+        const r = !lid ? 'skipped' : await safe(async () => {
+          d.musicLights.change({ look: lid }, by || 'you');
           return 'ok';
         });
-      }
-      if (todo.indexOf('bars') >= 0) {
-        parts.bars = await safe(async () => {
-          await d.musicLights.setPart({ part: 'bar1', on: true, color: look.bars.color, level: look.bars.level }, by || 'you');
-          await d.musicLights.setPart({ part: 'bar2', on: true, color: look.bars.color, level: look.bars.level }, by || 'you');
-          return 'ok';
-        });
+        if (lampOn) parts.lamp = r;
+        if (barsOn) parts.bars = r;
       }
       if (todo.indexOf('kitchen') >= 0) {
         parts.kitchen = await safe(async () => {
@@ -248,7 +407,8 @@ function lines(v) {
   const inc = isObj(v.include) ? v.include : {};
   const cn = isObj(v.can) ? v.can : {};
   const on = PARTS.filter((p) => inc[p]).map((p) => LABELS[p].name + (cn[p] === false ? ' (not set up)' : ''));
-  const out = ['Whole-room looks: ' + v.looks.map((l) => l.name).join(', ') + '. They change: ' + (on.length ? on.join(', ') : 'nothing (every part switched off)') + '.'];
+  const more = Array.isArray(v.catalog) ? v.catalog.length - v.looks.length : 0;
+  const out = ['Whole-room looks: ' + v.looks.map((l) => l.name).join(', ') + (more > 0 ? ' and ' + more + ' more' : '') + '. They change: ' + (on.length ? on.join(', ') : 'nothing (every part switched off)') + '.'];
   if (isObj(v.last)) {
     const l = lookById(v.last.id);
     out.push('Last look: ' + (l ? l.name : v.last.id) + ' (' + v.last.result + ').');
@@ -256,4 +416,15 @@ function lines(v) {
   return out;
 }
 
-module.exports = { FILE, PARTS, LABELS, LOOKS, lookById, defaults, cleanInclude, kitchenFromEnv, checkCommand, kitchenColors, createRoomLooks, lines };
+// ./hub vibes looks: one line per look in the catalog.
+function catalogLines(v) {
+  if (!isObj(v) || !Array.isArray(v.catalog)) return [];
+  return v.catalog.map((l) => {
+    const p = l.parts || {};
+    const k = p.kitchen || {};
+    return l.id + ': ' + l.name + (l.preset ? ' (with the ' + l.preset + ' lamp and bars preset)' : '') +
+      '; kitchen ' + k.kitchen2 + (k.kitchen1 && k.kitchen1 !== k.kitchen2 ? ' and ' + k.kitchen1 : '') + ' at ' + k.pct + '%';
+  });
+}
+
+module.exports = { FILE, PARTS, LABELS, LOOKS, LIGHT_LOOKS, SCREEN, NEAR, KITCHEN_PCT, lookById, lightsIdFor, kitchenPick, catalog, defaults, cleanInclude, kitchenFromEnv, checkCommand, kitchenColors, createRoomLooks, lines, catalogLines };

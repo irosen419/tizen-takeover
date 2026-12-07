@@ -1168,8 +1168,9 @@ function start(options) {
     // Vibes parts with no preset on: Home Assistant's read of the bars, so the
     // other bar keeps its color when one bar changes.
     readBars: () => (lightsHa.configured && lightsHa.has('bars') ? lightsHa.snapshot('bars') : Promise.resolve(null)),
-    // Moods' own lamp and bars looks: found by id, never listed (the Ambience row stays as it is).
-    extraLooks: () => (moods ? moods.looks() : []),
+    // Moods' own lamp and bars looks and the whole-room looks' (roomlooks.js):
+    // found by id, never listed (the Ambience row stays as it is).
+    extraLooks: () => (moods ? moods.looks() : []).concat(roomLooksLib.LIGHT_LOOKS),
     // Crescendo's wall map for the engine (only while Lights follow's Crescendo is on).
     meterMap: () => (moods ? moods.meterMap() : null),
     // The song's own tempo (vibe.js), only while Spotify plays.
