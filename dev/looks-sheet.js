@@ -46,7 +46,7 @@ function card(l) {
     '<div class="head"><span class="name">' + esc(l.name) + '</span><span class="id">' + esc(l.id) + (tags.length ? ' · ' + esc(tags.join(' · ')) : '') + '</span></div>' +
     '<div class="row"><b>Wall</b>' + chips(p.wall.swatches) + '<span class="pct">' + (p.wall.bri ? p.wall.bri + '%' : '') + '</span></div>' +
     lightRow('Lamp', p.lamp) + lightRow('Bar 1', p.bar1) + lightRow('Bar 2', p.bar2) +
-    '<div class="row"><b>Kitchen 2</b>' + chips([k.kitchen2]) + '<b class="k1">Kitchen 1</b>' + chips([k.kitchen1]) + '<span class="pct">' + k.pct + '%</span></div>' +
+    '<div class="row"><b>Kitchen 2</b>' + chips([k.kitchen2]) + '<b class="k1">Kitchen 1</b>' + chips([k.kitchen1]) + '<span class="pct">' + (k.pct2 != null && k.pct1 !== k.pct2 ? k.pct2 + '% / ' + k.pct1 : k.pct) + '%</span></div>' +
     '</div>';
 }
 

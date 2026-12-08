@@ -658,6 +658,18 @@ check('Menorah moods, Pi-drawn form: the shamash is drawn above the candles on e
   assert.ok(R.compileRender(mood('menorah'), ctx0({ night: 8 })), 'Menorah keeps its Pi-drawn form');
 });
 
+check('Dinner party candle flicker runs at half speed (render.candleSlow 2); other candle layers keep their times', () => {
+  const sp = (id) => R.compileRender(mood(id), ctx0()).layers.filter((l) => l.kind === 'sparkle' && l.density === 0.5);
+  const dp = sp('dinner-party');
+  assert.ok(dp.length > 0);
+  dp.forEach((l) => assert.deepStrictEqual([l.rise, l.hold, l.fall], [0.16, [0.1, 0.6], 0.4]));
+  // The same layer without the setting: the old times.
+  const plain = Object.assign({}, mood('dinner-party'), { render: Object.assign({}, mood('dinner-party').render, { candleSlow: undefined }) });
+  R.compileRender(plain, ctx0()).layers.filter((l) => l.kind === 'sparkle' && l.density === 0.5)
+    .forEach((l) => assert.deepStrictEqual([l.rise, l.hold, l.fall], [0.08, [0.05, 0.3], 0.2]));
+  catalog.moods.filter((m) => m.id !== 'dinner-party').forEach((m) => assert.strictEqual(m.render.candleSlow, undefined, m.id));
+});
+
 check('preview zones for every mood', () => {
   const zones = Object.keys(wall.zones);
   ALL.forEach((m) => {

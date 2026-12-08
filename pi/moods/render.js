@@ -166,12 +166,14 @@ function mapLayer(L, ranges, lvl, t, ctx, sx) {
     if (cs.length) {
       out.push({ kind: 'solid', ranges, color: cs[0], level: round(lv) });
       const dim = cs[cs.length - 1];
-      // L.flicker: the dip's own timing (a calmer candle); else Dinner party's quick one.
+      // L.flicker: the dip's own timing (a calmer candle); else Dinner party's quick one,
+      // its times stretched by render.candleSlow (Dinner party: 2, Ian 12-08).
       const f = L.flicker || {};
+      const k = ctx.candleSlow || 1;
       out.push({
         kind: 'sparkle', ranges, color: dim, level: round(clamp(lv * (L.low == null ? 0.35 : L.low), 0, 1)),
-        density: f.density != null ? f.density : 0.5, rise: f.rise != null ? f.rise : 0.08,
-        hold: f.hold ? f.hold.slice() : [0.05, 0.3], fall: f.fall != null ? f.fall : 0.2,
+        density: f.density != null ? f.density : 0.5, rise: f.rise != null ? f.rise : round(0.08 * k, 3),
+        hold: f.hold ? f.hold.slice() : [round(0.05 * k, 3), round(0.3 * k, 3)], fall: f.fall != null ? f.fall : round(0.2 * k, 3),
       });
       // L.lift: now and then a bulb brightens a little toward its own colour (the flame rising).
       const u = L.lift;
@@ -275,6 +277,7 @@ function mergeLayers(layers) {
 
 function generalPlan(mood, ctx) {
   const r = mood.render;
+  if (r.candleSlow) ctx = Object.assign({}, ctx, { candleSlow: r.candleSlow });
   const wall = ctx.wall;
   const night = W.nightOf(mood, ctx);
   const sx = mood.vases ? mood.vases.sx : 128;
