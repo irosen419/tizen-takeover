@@ -648,7 +648,11 @@ async function onLayout(pi, layout, widget, kind, wantFromLeft, wantSmall) {
     assert(r.left >= 0 && r.right <= W && r.right <= rc.tile.right + 1 && r.left >= rc.tile.left - 1 && r.bottom <= rc.tile.bottom + 1, widget + ': off the tile or screen: ' + JSON.stringify([r, rc, W]));
     assert(!rc.chip, widget + ': a chip beside her');
     // Facing her way: mirrored when she came from the right.
-    assert(/is-mirrored/.test(await page.evaluate(() => document.querySelector('.ag-flip').className)) === !wantFromLeft, widget + ': facing the wrong way');
+    const flip = await page.evaluate((x) => {
+      const n = Array.prototype.filter.call(document.querySelectorAll('.ag-fig'), (f) => Math.round(f.querySelector('.ag-ride').getBoundingClientRect().left) === x)[0] || document.querySelector('.ag-fig');
+      return n.querySelector('.ag-flip').className;
+    }, mine.rect[0]);
+    assert(/is-mirrored/.test(flip) === !wantFromLeft, widget + ': facing the wrong way');
     await say(pi, 'hub:working ' + kind + ' done');
     await noneOn(page, widget, 2500, widget + ': she stayed');   // (a New song arrival may bring her to Now Playing meanwhile)
     const ph = (await phasesOf(page, widget)).join();

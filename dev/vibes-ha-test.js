@@ -63,6 +63,29 @@ check('--out writes all six files', () => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+check('every sensor a file names is one a package makes: Home Assistant ids a REST sensor from its name', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vibes-ha-'));
+  cp.execFileSync(process.execPath, [path.join(__dirname, 'vibes-ha.js'), '--out', dir]);
+  const files = fs.readdirSync(dir).map((f) => fs.readFileSync(path.join(dir, f), 'utf8'));
+  fs.rmSync(dir, { recursive: true, force: true });
+  // A REST sensor's entity id is its name, lower case, every run of other characters one underscore.
+  const made = {};
+  files.forEach((y) => {
+    const re = /^ {4}sensor:\n((?: {6}.*\n|\s*\n)*)/gm;
+    let m;
+    while ((m = re.exec(y))) {
+      (m[1].match(/^ {6}- name: "([^"]+)"$/gm) || []).forEach((l) => {
+        const name = /"([^"]+)"/.exec(l)[1];
+        made['sensor.' + name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '')] = true;
+      });
+    }
+  });
+  assert.deepStrictEqual(Object.keys(made).sort(), ['sensor.vibes_now', 'sensor.vibes_parts', 'sensor.vibes_room']);
+  const used = {};
+  files.forEach((y) => (y.match(/sensor\.[a-z0-9_]+/g) || []).forEach((id) => { used[id] = true; }));
+  Object.keys(used).forEach((id) => assert.ok(made[id], id + ' is named but no package makes it'));
+});
+
 check('parts package: sensor.vibes_parts and three template lights (floor lamp, Bar 1, Bar 2) calling hub_command with type part', () => {
   const y = ha.partsPackageYaml({});
   assert.ok(y.indexOf('  - resource: HUB_BASE/api/lights/part\n') >= 0);
