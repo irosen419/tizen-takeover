@@ -113,7 +113,11 @@ const HAND = {
     kitchen: { colors: [[255, 115, 22]], pct: 5 }
   },
   // Blue on the main bulb, purple on the other (the same as the swatches give).
-  'chill-moving': { kitchen: { colors: [[42, 44, 255], [150, 40, 210]], pct: KITCHEN_PCT } }
+  'chill-moving': { kitchen: { colors: [[42, 44, 255], [150, 40, 210]], pct: KITCHEN_PCT } },
+  // Kitchen 1 matches the floor lamp's amber #ff9600 (Ian 12-07); the wall's
+  // candle golds (#ffc45a, #ffa53c) look pale and green next to the lamp.
+  'menorah-lighting': { kitchen: { colors: [[29, 79, 224], [255, 150, 0]], pct: KITCHEN_PCT } },
+  'menorah-glow': { kitchen: { colors: [[29, 79, 224], [255, 150, 0]], pct: KITCHEN_PCT } }
 };
 
 const isObj = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
