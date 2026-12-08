@@ -8,6 +8,8 @@
     { "id": "candle", "name": "Candle", "es": "Vela", "col": ["#ff9b3d", "#ffb866", "#c9641c"], "pick": true },
     { "id": "aurora", "name": "Aurora", "es": "Aurora", "col": ["#3fd08a", "#3a7bd5", "#7b4bd1"], "pick": false },
     { "id": "lime-night", "name": "Lime night", "es": "Noche lima", "col": ["#c8ff14", "#146e32", "#0a3a1c"], "pick": false },
+    { "id": "octane", "name": "Octane", "es": "Octane", "col": ["#5aff00", "#007814", "#ff9600"], "pick": false },
+    { "id": "warm-drift", "name": "Warm drift", "es": "Deriva cálida", "col": ["#dc781e", "#964187", "#14826e"], "pick": false },
     { "id": "lantern", "name": "Lantern", "es": "Farol", "col": ["#ffd9a0", "#f4f5f7", "#6c7180"], "pick": false }
   ],
   "effects": [

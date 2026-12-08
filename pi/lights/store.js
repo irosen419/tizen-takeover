@@ -65,6 +65,14 @@ function createStore(opt) {
   const savedFile = path.join(o.dataDir, looksLib.SAVED_FILE);
   let saved = [];
   try { saved = looksLib.checkList(JSON.parse(fs.readFileSync(savedFile, 'utf8')).looks, 'saved look').map((l) => Object.assign(l, { saved: true })); } catch (e) { saved = []; }
+  // A saved preset with a built-in preset's id (Chill and Chill moving, saved on
+  // the Pi before they were built in, 2026-12-08) gives way to the built-in one:
+  // one preset per id. The file is left as it is until the next save or forget.
+  const shadowed = saved.filter((l) => looksLib.BUILT_IN.some((b) => b.id === l.id)).length;
+  if (shadowed) {
+    saved = saved.filter((l) => !looksLib.BUILT_IN.some((b) => b.id === l.id));
+    log('music lights: ' + shadowed + ' saved preset' + (shadowed === 1 ? '' : 's') + ' replaced by the built-in one' + (shadowed === 1 ? '' : 's'));
+  }
 
   // Vibes parts (parts.js): the floor lamp, Bar 1 and Bar 2 each by itself,
   // painted as the still look "parts". Kept in data/lights-parts.json.

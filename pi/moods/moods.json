@@ -1227,12 +1227,7 @@
       "render": { "type": "pi-drawn", "engine": "mood", "fps": 30, "maxMa": 800 },
       "needs": { "mic": false, "sides": true, "candles": false, "song": null },
       "param": null,
-      "govee": {
-        "look": {
-          "lamp": { "snapshot": "Chill magenta and blue", "brightness": 48 },
-          "bars": { "snapshot": "Chill purple and blue", "brightness": 48 }
-        }
-      },
+      "govee": { "ref": "chill" },
       "sound": null,
       "ha": { "expose": true, "icon": "mdi:sofa" },
       "facts": { "motion": "still", "music": false, "sound": 0, "lights": ["wall", "lamp", "bars"] }
@@ -1916,12 +1911,7 @@
       "render": { "type": "pi-drawn", "engine": "mood", "fps": 40, "maxMa": 800 },
       "needs": { "mic": false, "sides": false, "candles": false, "song": null },
       "param": null,
-      "govee": {
-        "look": {
-          "lamp": { "snapshot": "Chill magenta and blue", "brightness": 48 },
-          "bars": { "snapshot": "Chill purple and blue", "brightness": 48 }
-        }
-      },
+      "govee": { "ref": "chill-moving" },
       "sound": null,
       "ha": { "expose": true, "icon": "mdi:sofa-outline" },
       "facts": { "motion": "drift", "music": false, "sound": 0, "lights": ["wall", "lamp", "bars"] }

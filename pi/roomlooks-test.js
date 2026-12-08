@@ -58,7 +58,7 @@ check('Night light keeps Ian\'s colours', () => {
 check('the catalog: every mood but check is one look, ids unique, each with wall, lamp, bars and kitchen', () => {
   const moods = require('./moods/moods.json').moods;
   assert.strictEqual(rl.MOOD_LOOKS.length, 42);
-  assert.strictEqual(rl.LOOKS.length, 62);
+  assert.strictEqual(rl.LOOKS.length, 64);
   assert.deepStrictEqual(rl.MOOD_LOOKS.map((l) => l.id), moods.map((m) => m.id).filter((id) => id !== 'check'));
   assert.deepStrictEqual(rl.LOOKS.slice(0, 42), rl.MOOD_LOOKS);
   const ids = rl.catalog().map((l) => l.id);
@@ -77,7 +77,7 @@ check('wall effects and board presets: one look each after the moods, with lamp,
   const fx = require('./moods/effects.json');
   assert.strictEqual(rl.FX_LOOKS.length, 20);
   assert.deepStrictEqual(rl.FX_LOOKS.map((l) => l.wall.fx), fx.effects.map((e) => e.id).concat(fx.presets.map((e) => e.id)));
-  assert.deepStrictEqual(rl.LOOKS.slice(42), rl.FX_LOOKS);
+  assert.deepStrictEqual(rl.LOOKS.slice(42, 62), rl.FX_LOOKS);
   // The Aurora effect shares the Aurora mood's id: its look is Aurora curtains.
   const ac = rl.lookById('aurora-curtains');
   assert.deepStrictEqual([ac.name, ac.es, ac.wall, ac.kind], ['Aurora curtains', 'Cortinas de aurora', { fx: 'aurora' }, 'effect']);
@@ -150,12 +150,67 @@ check('Rainforest, Thunderstorm and Chill: one look each; the preset\'s lamp and
     assert.deepStrictEqual(rl.checkCommand({ look: id }), { look: id });
   });
   assert.strictEqual(rl.lookById('rainforest-storm').preset, 'rainforest');
-  // Chill and Chill moving keep their Govee app snapshots, as the moods do.
+  // Chill and Chill moving: built-in presets painted by the hub now (no Govee app snapshots), one look each.
   ['chill', 'chill-moving'].forEach((id) => {
     const l = rl.lookById(id);
-    assert.ok(l.lamp.snapshot && l.bars.snapshot, id);
-    assert.deepStrictEqual(rl.catalog().find((c) => c.id === id).parts.lamp.snapshot, true);
+    const p = pre.find((x) => x.id === id);
+    assert.deepStrictEqual([l.wall.mood, l.preset, l.lamp, l.bars, l.pairId, l.motion], [id, id, p.lamp, p.bars, id, p.motion]);
+    assert.ok(!l.lamp.snapshot && !l.bars.snapshot, id);
+    const c = rl.catalog().find((x) => x.id === id);
+    assert.ok(c.parts.lamp.colors.length > 1 && !c.parts.lamp.snapshot, id);
   });
+  assert.deepStrictEqual([rl.lookById('chill').motion, rl.lookById('chill-moving').motion], ['still', 'wave']);
+  // Chill: blue to magenta up the lamp, the left bar blue and the right bar purple (the wall's halves).
+  const ch = rl.catalog().find((x) => x.id === 'chill').parts;
+  assert.deepStrictEqual([ch.lamp.colors[0], ch.lamp.colors[6], ch.bar1.colors, ch.bar2.colors], ['#3c3cff', '#dc00dc', ['#3c3cff'], ['#9628d2']]);
+  // Chill moving: the Magenta dusk lamp Ian approved (magenta at the bottom, blue at the top).
+  assert.deepStrictEqual(pre.find((x) => x.id === 'chill-moving').lamp, { brightness: 48, gradient: [[255, 19, 200], [40, 70, 255]] });
+});
+
+check('lamp and bars presets no mood uses (Octane, Warm drift): one look each after the effects, a wall effect in their colours', () => {
+  const pre = require('./lights/looks').BUILT_IN;
+  assert.deepStrictEqual(rl.PRESET_LOOKS.map((l) => l.id), ['octane', 'warm-drift']);
+  assert.deepStrictEqual(rl.LOOKS.slice(62), rl.PRESET_LOOKS);
+  // Every built-in preset is a look: through a mood that uses it, or as its own.
+  pre.forEach((p) => assert.strictEqual(rl.LOOKS.filter((l) => l.preset === p.id && (l.id === p.id || l.wall.mood)).length >= 1, true, p.id));
+  pre.forEach((p) => assert.strictEqual(rl.catalog().filter((c) => c.id === p.id).length, 1, p.id));
+  const o = rl.lookById('octane');
+  const p = pre.find((x) => x.id === 'octane');
+  assert.deepStrictEqual([o.kind, o.group, o.preset, o.pairId, o.lamp, o.bars, o.motion], ['lights', 'lights', 'octane', 'octane', p.lamp, p.bars, 'still']);
+  assert.deepStrictEqual(o.wall, { fx: 'colorwaves', colors: 'octane', speed: 24 });
+  assert.deepStrictEqual(o.sw, ['#5aff00', '#007814', '#ff9600']);
+  assert.deepStrictEqual(o.kitchen, { colors: [[90, 255, 0], [0, 120, 20]], pct: 50 });
+  const w = rl.lookById('warm-drift');
+  assert.deepStrictEqual([w.wall, w.motion, w.lamp.palette], [{ fx: 'colorwaves', colors: 'warm-drift', speed: 40 }, 'drift', 'warm-drift']);
+  // Their colour sets are in the effects file but not offered in the wall's colour picker.
+  const sets = require('./moods/effects.json').colorSets;
+  ['octane', 'warm-drift'].forEach((id) => assert.strictEqual(sets.find((x) => x.id === id).pick, false, id));
+  const c = rl.catalog().find((x) => x.id === 'warm-drift');
+  assert.deepStrictEqual([c.preset, c.kind, c.parts.wall], ['warm-drift', 'lights', { fx: 'colorwaves', kind: 'lights', colors: 'warm-drift', bri: null, swatches: ['#dc781e', '#964187', '#14826e'] }]);
+  assert.strictEqual(rl.catalogLines({ catalog: rl.catalog() }).find((x) => /^octane:/.test(x)),
+    'octane: Octane (with the octane lamp and bars preset) (the wall effect colorwaves in the octane colors); kitchen #5aff00 and #007814 at 50%');
+});
+
+check('a lamp and bars preset look: the wall effect with its colours and speed, the preset itself on the lamp and bars', async () => {
+  const f = fakes();
+  f.d.moods.fx = async (id, opt) => { f.calls.push('fx ' + id + ' ' + JSON.stringify(opt)); return { ok: true, result: 'ok' }; };
+  const r = await rl.createRoomLooks(f.d).apply('octane', 'a screen');
+  assert.deepStrictEqual(r, { ok: true, result: 'ok', parts: { wall: 'ok', lamp: 'ok', bars: 'ok', kitchen: 'ok' } });
+  const did = f.calls.filter((c) => !/^(changed|log)/.test(c));
+  assert.deepStrictEqual(did, [
+    'fx colorwaves {"colors":"octane","speed":24}',
+    'lights {"look":"octane"} a screen',
+    'ha light.turn_on {"entity_id":"light.k2","rgb_color":[90,255,0],"brightness_pct":50}',
+    'ha light.turn_on {"entity_id":"light.k1","rgb_color":[0,120,20],"brightness_pct":50}'
+  ]);
+  assert.ok(f.calls.indexOf('log room looks: octane (ok; wall ok, lamp ok, bars ok, kitchen ok) from a screen') >= 0, f.calls.join('\n'));
+  // Bars only: the hidden room preset keeps the lamp.
+  const g = fakes();
+  g.d.moods.fx = async () => ({ result: 'ok' });
+  const b = rl.createRoomLooks(g.d);
+  b.setInclude('lamp', false);
+  await b.apply('warm-drift');
+  assert.ok(g.calls.indexOf('lights {"look":"room-warm-drift-bars"} you') >= 0, g.calls.join('\n'));
 });
 
 check('kitchen picker: the colour on most swatches to Kitchen 2, the next distinct to Kitchen 1', () => {
@@ -189,7 +244,7 @@ check('kitchen in the catalog: 50%; one-colour looks both bulbs the same; Night 
 
 check('lamp and bars presets for the store: all pass its check; both, lamp only (bars kept), bars only (lamp kept)', () => {
   const ids = rl.LIGHT_LOOKS.map((l) => l.id);
-  assert.strictEqual(ids.length, 62 * 3);
+  assert.strictEqual(ids.length, 64 * 3);
   assert.strictEqual(new Set(ids).size, ids.length);
   const lampOnly = rl.LIGHT_LOOKS.find((l) => l.id === 'room-aurora-lamp');
   assert.deepStrictEqual([lampOnly.bars, lampOnly.motion, lampOnly.lamp.palette], [{ keep: true }, 'drift', 'aurora']);
@@ -326,11 +381,11 @@ check('view and lines: names in both languages, the switches, the last look', as
   assert.strictEqual(a.view().catalog, undefined);
   assert.deepStrictEqual(v.parts.map((p) => p.es), ['Pared', 'Lámpara', 'Barras', 'Cocina']);
   assert.deepStrictEqual([v.looks[0].id, v.looks[0].es, v.last.id, v.last.result, v.busy], ['night-light', 'Luz nocturna', 'night-light', 'ok', false]);
-  assert.deepStrictEqual([v.looks.length, v.catalog.length, v.total], [1, 62, 62]);
-  assert.deepStrictEqual(rl.lines(v), ['Whole-room looks: Night light and 61 more. They change: Wall, Lamp, Kitchen.', 'Last look: Night light (ok).']);
-  assert.deepStrictEqual(rl.lines(rl.createRoomLooks(fakes({ kitchen: [] }).d).view()).slice(0, 1), ['Whole-room looks: Night light and 61 more. They change: Wall, Lamp, Bars, Kitchen (not set up).']);
+  assert.deepStrictEqual([v.looks.length, v.catalog.length, v.total], [1, 64, 64]);
+  assert.deepStrictEqual(rl.lines(v), ['Whole-room looks: Night light and 63 more. They change: Wall, Lamp, Kitchen.', 'Last look: Night light (ok).']);
+  assert.deepStrictEqual(rl.lines(rl.createRoomLooks(fakes({ kitchen: [] }).d).view()).slice(0, 1), ['Whole-room looks: Night light and 63 more. They change: Wall, Lamp, Bars, Kitchen (not set up).']);
   const cl = rl.catalogLines(v);
-  assert.strictEqual(cl.length, 62);
+  assert.strictEqual(cl.length, 64);
   assert.ok(cl.indexOf('aurora-curtains: Aurora curtains (the wall effect aurora); kitchen #3fd08a and #3a7bd5 at 50%') >= 0, cl.join('\n'));
   assert.ok(cl.indexOf('lake-1: Lake 1 (the board\'s saved preset lake-1); kitchen #2a6fb0 and #5fb7c9 at 50%') >= 0, cl.join('\n'));
   assert.ok(cl.indexOf('rainforest: Rainforest (with the rainforest lamp and bars preset); kitchen #2f9a52 and #8cc63f at 50%') >= 0, cl.join('\n'));
