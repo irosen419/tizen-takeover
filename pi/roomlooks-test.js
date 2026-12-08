@@ -57,11 +57,13 @@ check('Night light keeps Ian\'s colours', () => {
 
 check('the catalog: every mood but check is one look, ids unique, each with wall, lamp, bars and kitchen', () => {
   const moods = require('./moods/moods.json').moods;
-  assert.strictEqual(rl.LOOKS.length, 42);
-  assert.deepStrictEqual(rl.LOOKS.map((l) => l.id), moods.map((m) => m.id).filter((id) => id !== 'check'));
+  assert.strictEqual(rl.MOOD_LOOKS.length, 42);
+  assert.strictEqual(rl.LOOKS.length, 62);
+  assert.deepStrictEqual(rl.MOOD_LOOKS.map((l) => l.id), moods.map((m) => m.id).filter((id) => id !== 'check'));
+  assert.deepStrictEqual(rl.LOOKS.slice(0, 42), rl.MOOD_LOOKS);
   const ids = rl.catalog().map((l) => l.id);
   assert.strictEqual(new Set(ids).size, ids.length);
-  rl.LOOKS.forEach((l) => {
+  rl.MOOD_LOOKS.forEach((l) => {
     assert.ok(l.lamp && l.bars, l.id + ' lamp and bars');
     assert.strictEqual(l.wall.mood, l.id);
     assert.ok(l.kitchen.colors.length >= 1 && l.kitchen.colors.length <= 2, l.id);
@@ -69,6 +71,73 @@ check('the catalog: every mood but check is one look, ids unique, each with wall
   rl.catalog().forEach((c) => ['wall', 'lamp', 'bar1', 'bar2', 'kitchen'].forEach((p) => assert.ok(c.parts[p], c.id + ' ' + p)));
   // The Whole room row on the TV is unchanged: Night light only.
   assert.deepStrictEqual(rl.SCREEN, ['night-light']);
+});
+
+check('wall effects and board presets: one look each after the moods, with lamp, bars and kitchen from their colours', () => {
+  const fx = require('./moods/effects.json');
+  assert.strictEqual(rl.FX_LOOKS.length, 20);
+  assert.deepStrictEqual(rl.FX_LOOKS.map((l) => l.wall.fx), fx.effects.map((e) => e.id).concat(fx.presets.map((e) => e.id)));
+  assert.deepStrictEqual(rl.LOOKS.slice(42), rl.FX_LOOKS);
+  // The Aurora effect shares the Aurora mood's id: its look is Aurora curtains.
+  const ac = rl.lookById('aurora-curtains');
+  assert.deepStrictEqual([ac.name, ac.es, ac.wall, ac.kind], ['Aurora curtains', 'Cortinas de aurora', { fx: 'aurora' }, 'effect']);
+  assert.strictEqual(rl.lookById('aurora').wall.mood, 'aurora');
+  rl.FX_LOOKS.forEach((l) => {
+    assert.ok(!l.wall.mood && l.wall.fx, l.id);
+    assert.strictEqual(l.sw.length, 3, l.id);
+    assert.deepStrictEqual(l.lamp.gradient.map((c) => '#' + c.map((v) => ('0' + v.toString(16)).slice(-2)).join('')), l.sw, l.id);
+    assert.deepStrictEqual(l.bars.gradient, l.lamp.gradient, l.id);
+    assert.strictEqual(l.lamp.brightness, l.group === 'sound' ? 45 : 35, l.id);
+    assert.strictEqual(l.pairId, '', l.id);
+    assert.deepStrictEqual(l.kitchen, { colors: rl.kitchenPick(l.sw), pct: 50 }, l.id);
+  });
+  // Ripple Peak: the effect's color set (ember and ash), still (sound effects move only with Lights follow).
+  const rp = rl.lookById('ripple-peak');
+  assert.deepStrictEqual([rp.kind, rp.group, rp.motion, rp.sw], ['effect', 'sound', 'still', ['#e2452f', '#f08a2c', '#8d9099']]);
+  assert.deepStrictEqual(rp.kitchen.colors, [[226, 69, 47], [240, 138, 44]]);
+  // Pacifica keeps its own blues (its swatch); motion follows the wall's.
+  assert.deepStrictEqual([rl.lookById('pacifica').sw[0], rl.lookById('pacifica').motion], ['#0c6fa8', 'drift']);
+  assert.deepStrictEqual(['twinklefox', 'lighthouse', 'breathe', 'candle'].map((id) => rl.lookById(id).motion), ['wave', 'wave', 'wave', 'still']);
+  // A saved preset: its swatch, drift for a moving lake.
+  const lk = rl.lookById('lake-1');
+  assert.deepStrictEqual([lk.kind, lk.group, lk.motion, lk.sw[0]], ['preset', 'saved', 'drift', '#2a6fb0']);
+  const c = rl.catalog().find((x) => x.id === 'slow-forest');
+  assert.deepStrictEqual([c.kind, c.group, c.parts.wall], ['preset', 'saved', { fx: 'slow-forest', kind: 'preset', bri: null, swatches: ['#2f9e55', '#146e32', '#c8ff14'] }]);
+  assert.deepStrictEqual(c.parts.lamp.colors[0], '#2f9e55');
+  assert.deepStrictEqual(rl.catalog().find((x) => x.id === 'rainforest').kind, undefined);
+  // Each passes the hub's command check.
+  rl.FX_LOOKS.forEach((l) => assert.deepStrictEqual(rl.checkCommand({ look: l.id }), { look: l.id }));
+});
+
+check('an effect look: the wall through the Moods controller\'s fx (no pairing), lamp and bars as one room preset, kitchen from its colours', async () => {
+  const f = fakes();
+  f.d.moods.fx = async (id, opt) => { f.calls.push('fx ' + id + ' ' + JSON.stringify(opt)); return { ok: true, result: 'ok' }; };
+  const a = rl.createRoomLooks(f.d);
+  const r = await a.apply('aurora-curtains', 'Home Assistant');
+  assert.deepStrictEqual(r, { ok: true, result: 'ok', parts: { wall: 'ok', lamp: 'ok', bars: 'ok', kitchen: 'ok' } });
+  const did = f.calls.filter((c) => !/^(changed|log)/.test(c));
+  assert.deepStrictEqual(did, [
+    'fx aurora {}',
+    'lights {"look":"room-aurora-curtains"} Home Assistant',
+    'ha light.turn_on {"entity_id":"light.k2","rgb_color":[63,208,138],"brightness_pct":50}',
+    'ha light.turn_on {"entity_id":"light.k1","rgb_color":[58,123,213],"brightness_pct":50}'
+  ]);
+  assert.ok(f.calls.indexOf('log room looks: aurora curtains (ok; wall ok, lamp ok, bars ok, kitchen ok) from Home Assistant') >= 0, f.calls.join('\n'));
+  // A refused effect (no microphone on the board): the wall says failed, the rest still goes.
+  const g = fakes();
+  g.d.moods.fx = async () => { const e = new Error('no mic'); e.status = 409; throw e; };
+  const r2 = await rl.createRoomLooks(g.d).apply('ripple-peak');
+  assert.deepStrictEqual([r2.result, r2.parts.wall, r2.parts.lamp, r2.parts.kitchen], ['partial', 'failed', 'ok', 'ok']);
+  assert.ok(g.calls.indexOf('lights {"look":"room-ripple-peak"} you') >= 0);
+  // Wall switched off: the effect is not touched.
+  const h = fakes();
+  h.d.moods.fx = async () => { h.calls.push('fx'); return { result: 'ok' }; };
+  const b = rl.createRoomLooks(h.d);
+  b.setInclude('wall', false);
+  b.setInclude('bars', false);
+  const r3 = await b.apply('lake-2');
+  assert.deepStrictEqual(r3.parts, { wall: 'left', bars: 'left', lamp: 'ok', kitchen: 'ok' });
+  assert.ok(h.calls.indexOf('fx') < 0 && h.calls.indexOf('lights {"look":"room-lake-2-lamp"} you') >= 0, h.calls.join('\n'));
 });
 
 check('Rainforest, Thunderstorm and Chill: one look each; the preset\'s lamp and bars where there is one, old ids still resolve', () => {
@@ -120,7 +189,7 @@ check('kitchen in the catalog: 50%; one-colour looks both bulbs the same; Night 
 
 check('lamp and bars presets for the store: all pass its check; both, lamp only (bars kept), bars only (lamp kept)', () => {
   const ids = rl.LIGHT_LOOKS.map((l) => l.id);
-  assert.strictEqual(ids.length, 42 * 3);
+  assert.strictEqual(ids.length, 62 * 3);
   assert.strictEqual(new Set(ids).size, ids.length);
   const lampOnly = rl.LIGHT_LOOKS.find((l) => l.id === 'room-aurora-lamp');
   assert.deepStrictEqual([lampOnly.bars, lampOnly.motion, lampOnly.lamp.palette], [{ keep: true }, 'drift', 'aurora']);
@@ -257,11 +326,13 @@ check('view and lines: names in both languages, the switches, the last look', as
   assert.strictEqual(a.view().catalog, undefined);
   assert.deepStrictEqual(v.parts.map((p) => p.es), ['Pared', 'Lámpara', 'Barras', 'Cocina']);
   assert.deepStrictEqual([v.looks[0].id, v.looks[0].es, v.last.id, v.last.result, v.busy], ['night-light', 'Luz nocturna', 'night-light', 'ok', false]);
-  assert.deepStrictEqual([v.looks.length, v.catalog.length], [1, 42]);
-  assert.deepStrictEqual(rl.lines(v), ['Whole-room looks: Night light and 41 more. They change: Wall, Lamp, Kitchen.', 'Last look: Night light (ok).']);
-  assert.deepStrictEqual(rl.lines(rl.createRoomLooks(fakes({ kitchen: [] }).d).view()).slice(0, 1), ['Whole-room looks: Night light and 41 more. They change: Wall, Lamp, Bars, Kitchen (not set up).']);
+  assert.deepStrictEqual([v.looks.length, v.catalog.length, v.total], [1, 62, 62]);
+  assert.deepStrictEqual(rl.lines(v), ['Whole-room looks: Night light and 61 more. They change: Wall, Lamp, Kitchen.', 'Last look: Night light (ok).']);
+  assert.deepStrictEqual(rl.lines(rl.createRoomLooks(fakes({ kitchen: [] }).d).view()).slice(0, 1), ['Whole-room looks: Night light and 61 more. They change: Wall, Lamp, Bars, Kitchen (not set up).']);
   const cl = rl.catalogLines(v);
-  assert.strictEqual(cl.length, 42);
+  assert.strictEqual(cl.length, 62);
+  assert.ok(cl.indexOf('aurora-curtains: Aurora curtains (the wall effect aurora); kitchen #3fd08a and #3a7bd5 at 50%') >= 0, cl.join('\n'));
+  assert.ok(cl.indexOf('lake-1: Lake 1 (the board\'s saved preset lake-1); kitchen #2a6fb0 and #5fb7c9 at 50%') >= 0, cl.join('\n'));
   assert.ok(cl.indexOf('rainforest: Rainforest (with the rainforest lamp and bars preset); kitchen #2f9a52 and #8cc63f at 50%') >= 0, cl.join('\n'));
   assert.ok(cl.indexOf('night-light: Night light; kitchen #ff7316 at 5%') >= 0);
 });

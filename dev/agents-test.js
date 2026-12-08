@@ -639,14 +639,20 @@ async function onLayout(pi, layout, widget, kind, wantFromLeft, wantSmall) {
     await sleep(200);
     const list = await figsNow(page);
     const rc = await rects(page, widget);
-    const r = { left: list[0].rect[0], top: list[0].rect[1], right: list[0].rect[0] + list[0].rect[2], bottom: list[0].rect[1] + list[0].rect[3] };
+    // Her figure on this tile (another tile may have its own arrival meanwhile).
+    const mine = list.filter((x) => x.widget === widget)[0] || list[0];
+    const r = { left: mine.rect[0], top: mine.rect[1], right: mine.rect[0] + mine.rect[2], bottom: mine.rect[1] + mine.rect[3] };
     const W = await page.evaluate(() => window.innerWidth);
     assert(f.fromLeft === wantFromLeft, widget + ': fromLeft ' + f.fromLeft);
     assert(f.small === wantSmall, widget + ': small ' + f.small + ' ' + JSON.stringify(f.tile));
     assert(r.left >= 0 && r.right <= W && r.right <= rc.tile.right + 1 && r.left >= rc.tile.left - 1 && r.bottom <= rc.tile.bottom + 1, widget + ': off the tile or screen: ' + JSON.stringify([r, rc, W]));
     assert(!rc.chip, widget + ': a chip beside her');
     // Facing her way: mirrored when she came from the right.
-    assert(/is-mirrored/.test(await page.evaluate(() => document.querySelector('.ag-flip').className)) === !wantFromLeft, widget + ': facing the wrong way');
+    const flip = await page.evaluate((x) => {
+      const n = Array.prototype.filter.call(document.querySelectorAll('.ag-fig'), (f) => Math.abs(f.querySelector('.ag-ride').getBoundingClientRect().left - x) < 40)[0] || document.querySelector('.ag-fig');
+      return n.querySelector('.ag-flip').className;
+    }, mine.rect[0]);
+    assert(/is-mirrored/.test(flip) === !wantFromLeft, widget + ': facing the wrong way');
     await say(pi, 'hub:working ' + kind + ' done');
     await noneOn(page, widget, 2500, widget + ': she stayed');   // (a New song arrival may bring her to Now Playing meanwhile)
     const ph = (await phasesOf(page, widget)).join();
