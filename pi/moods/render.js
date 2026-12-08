@@ -163,7 +163,9 @@ function mapLayer(L, ranges, lvl, t, ctx, sx) {
     if (cs.length) {
       out.push({ kind: 'solid', ranges, color: cs[0], level: round(lv) });
       const dim = cs[cs.length - 1];
-      out.push({ kind: 'sparkle', ranges, color: dim, level: round(clamp(lv * (L.low == null ? 0.35 : L.low), 0, 1)), density: 0.5, rise: 0.08, hold: [0.05, 0.3], fall: 0.2 });
+      // render.candleSlow (Dinner party: 2, Ian 12-08) stretches the flicker's times.
+      const k = ctx.candleSlow || 1;
+      out.push({ kind: 'sparkle', ranges, color: dim, level: round(clamp(lv * (L.low == null ? 0.35 : L.low), 0, 1)), density: 0.5, rise: round(0.08 * k, 3), hold: [round(0.05 * k, 3), round(0.3 * k, 3)], fall: round(0.2 * k, 3) });
     }
   } else if (L.kind === 'strike') {
     const c = col(L.color);
@@ -262,6 +264,7 @@ function mergeLayers(layers) {
 
 function generalPlan(mood, ctx) {
   const r = mood.render;
+  if (r.candleSlow) ctx = Object.assign({}, ctx, { candleSlow: r.candleSlow });
   const wall = ctx.wall;
   const night = W.nightOf(mood, ctx);
   const sx = mood.vases ? mood.vases.sx : 128;

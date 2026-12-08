@@ -1772,7 +1772,7 @@
       "vases": { "design": "v-candle", "c": ["#ff9b3d", "#ffb35c", "#ff9b3d", "#ffb35c"], "bri": 120, "sx": 90 },
       "halos": { "bri": 60, "guitar": "h-candle", "drum": "h-candle", "mic": "h-candle" },
       "wled": null,
-      "render": { "type": "pi-drawn", "engine": "mood", "fps": 30, "maxMa": 800 },
+      "render": { "type": "pi-drawn", "engine": "mood", "fps": 30, "maxMa": 800, "candleSlow": 2 },
       "needs": { "mic": false, "sides": false, "candles": false, "song": null },
       "param": null,
       "govee": {

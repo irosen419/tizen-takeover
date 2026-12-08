@@ -100,12 +100,15 @@ const SKIP = ['check'];             // test patterns, not looks
 const SCREEN = ['night-light'];     // the TV's Whole room row (unchanged)
 const KITCHEN_PCT = 50;
 const NEAR = 30;                    // swatches this close (RGB distance) are one colour
-// The standard kitchen amber (Ian 12-08): what a Zigbee kitchen bulb shows to
-// match the floor lamp's amber. The lamp itself stays #ff9600; the same RGB
-// on the bulb looks yellower, so the bulb gets this redder one (about xy
-// 0.595, 0.390). Any look that hand-sets a kitchen bulb to the lamp's amber
-// uses this.
-const KITCHEN_AMBER = [255, 135, 0];
+// The standard kitchen amber (Ian 12-08, set by eye on the live bulbs): what a
+// Zigbee kitchen bulb shows to match the floor lamp's amber. The lamp itself
+// stays #ff9600; the same RGB on the bulb looks yellower, so the bulb gets
+// this redder one. Same value as --project-amber in app/theme.css (a test
+// checks). KITCHEN_GOLD is the deeper gold next to it; KITCHEN_EMBER the dim
+// red-orange of the candle and movie looks.
+const KITCHEN_AMBER = [255, 120, 0];
+const KITCHEN_GOLD = [255, 135, 0];
+const KITCHEN_EMBER = [255, 110, 10];
 
 // Ian's own values (2026-12-06), over what the mood gives.
 const HAND = {
@@ -120,14 +123,31 @@ const HAND = {
   },
   // Blue on the main bulb, purple on the other (the same as the swatches give).
   'chill-moving': { kitchen: { colors: [[42, 44, 255], [150, 40, 210]], pct: KITCHEN_PCT } },
-  // Kitchen 1 matches the floor lamp's amber (KITCHEN_AMBER, Ian 12-07/12-08);
-  // the wall's candle golds (#ffc45a, #ffa53c) look pale and green next to it.
-  'menorah-lighting': { kitchen: { colors: [[29, 79, 224], KITCHEN_AMBER], pct: KITCHEN_PCT } },
-  'menorah-glow': { kitchen: { colors: [[29, 79, 224], KITCHEN_AMBER], pct: KITCHEN_PCT } }
+  // Kitchen bulbs set by eye on the live bulbs (Ian 12-08). colors and pcts
+  // are [Kitchen 2 (main), Kitchen 1]; pcts gives each bulb its own brightness.
+  // Menorah glow puts the blue on Kitchen 1 on purpose.
+  'menorah-lighting': { kitchen: { colors: [[29, 79, 224], KITCHEN_AMBER], pcts: [50, 100] } },
+  'menorah-glow': { kitchen: { colors: [[255, 110, 0], [29, 79, 224]], pcts: [50, 50] } },
+  sunset: { kitchen: { colors: [KITCHEN_AMBER, [255, 106, 61]], pcts: [100, 50] } },
+  'golden-hour': { kitchen: { colors: [KITCHEN_GOLD, KITCHEN_AMBER], pcts: [50, 75] } },
+  'teal-amber': { kitchen: { colors: [[0, 190, 160], KITCHEN_AMBER], pcts: [50, 75] } },
+  'dinner-party': { kitchen: { colors: [KITCHEN_AMBER, KITCHEN_GOLD], pcts: [75, 50] } },
+  'candle-glow': { kitchen: { colors: [KITCHEN_AMBER, KITCHEN_EMBER], pcts: [75, 20] } },
+  breathe: { kitchen: { colors: [KITCHEN_AMBER, KITCHEN_GOLD], pcts: [75, 50] } },
+  'movie-night': { kitchen: { colors: [KITCHEN_EMBER], pcts: [20] } }
 };
 
 const isObj = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
 const copy = (x) => JSON.parse(JSON.stringify(x));
+
+// A look's kitchen: { colors, pcts } with one brightness per colour (pcts
+// [Kitchen 2, Kitchen 1]); pct is the main bulb's (Kitchen 2), kept for the
+// readers that show one number.
+function kitchenOf(k) {
+  const colors = k.colors.map((c) => c.slice());
+  const pcts = colors.map((c, i) => Array.isArray(k.pcts) ? k.pcts[i % k.pcts.length] : k.pct);
+  return { colors: colors, pct: pcts[0], pcts: pcts };
+}
 
 function bad(message) {
   const e = new Error(message);
@@ -188,7 +208,7 @@ function build(m) {
     bars: bars ? copy(bars) : null,
     motion: motion,
     pairId: pairId,
-    kitchen: hand.kitchen ? copy(hand.kitchen) : { colors: kitchenPick(sw), pct: KITCHEN_PCT }
+    kitchen: kitchenOf(hand.kitchen || { colors: kitchenPick(sw), pct: KITCHEN_PCT })
   };
 }
 
@@ -229,15 +249,17 @@ function fxBuild(e, kind) {
     bars: copy(bars),
     motion: motion,
     pairId: '',
-    kitchen: hand.kitchen ? copy(hand.kitchen) : { colors: kitchenPick(sw), pct: KITCHEN_PCT }
+    kitchen: kitchenOf(hand.kitchen || { colors: kitchenPick(sw), pct: KITCHEN_PCT })
   };
 }
 
-// An effect look whose id a mood already holds (and FX_IDS does not rename) is left out.
+// An effect look whose id a mood already holds (and FX_IDS does not rename) is left out,
+// and so is one Ian took out of the looks (the effect itself stays on the wall).
+const FX_DROP = ['candle'];   // Ian took the Candle effect out of the looks (12-08)
 const MOOD_IDS = {};
 MOOD_LOOKS.forEach((l) => { MOOD_IDS[l.id] = true; });
 const FX_LOOKS = !FX_DATA ? [] : FX_DATA.effects.map((e) => fxBuild(e, 'effect')).concat(FX_DATA.presets.map((e) => fxBuild(e, 'preset')))
-  .filter((l) => !MOOD_IDS[l.id] && l.id.length <= 30);
+  .filter((l) => !MOOD_IDS[l.id] && FX_DROP.indexOf(l.id) < 0 && l.id.length <= 30);
 
 // Lamp and bars presets as looks: the wall plays a calm effect in the
 // preset's colours (slow Colorwaves; Ian likes a little motion).
@@ -267,7 +289,7 @@ function presetBuild(p) {
     bars: copy(p.bars),
     motion: p.motion,
     pairId: p.id,
-    kitchen: hand.kitchen ? copy(hand.kitchen) : { colors: kitchenPick(sw), pct: KITCHEN_PCT }
+    kitchen: kitchenOf(hand.kitchen || { colors: kitchenPick(sw), pct: KITCHEN_PCT })
   };
 }
 
@@ -326,8 +348,14 @@ function partsOf(look) {
     bar1: half(0, 6),
     bar2: half(6, 12),
     motion: look.motion,
-    kitchen: { kitchen2: hexOf(look.kitchen.colors[0]), kitchen1: hexOf(look.kitchen.colors[1 % look.kitchen.colors.length]), pct: look.kitchen.pct }
+    kitchen: kitchenView(look.kitchen)
   };
+}
+
+// The catalog's kitchen: Kitchen 2 (main) and Kitchen 1, each with its brightness.
+function kitchenView(k) {
+  const n = k.colors.length;
+  return { kitchen2: hexOf(k.colors[0]), kitchen1: hexOf(k.colors[1 % n]), pct: k.pcts[0], pct2: k.pcts[0], pct1: k.pcts[1 % k.pcts.length] };
 }
 
 function catalog() {
@@ -377,6 +405,15 @@ function kitchenColors(look, n) {
   const cs = look.kitchen && Array.isArray(look.kitchen.colors) && look.kitchen.colors.length ? look.kitchen.colors : [[255, 255, 255]];
   const out = [];
   for (let i = 0; i < n; i++) out.push(cs[i % cs.length].slice());
+  return out;
+}
+
+// Each kitchen bulb's brightness for a look, the same way round as its colours.
+function kitchenPcts(look, n) {
+  const k = look.kitchen || {};
+  const ps = Array.isArray(k.pcts) && k.pcts.length ? k.pcts : [typeof k.pct === 'number' ? k.pct : KITCHEN_PCT];
+  const out = [];
+  for (let i = 0; i < n; i++) out.push(ps[i % ps.length]);
   return out;
 }
 
@@ -511,8 +548,9 @@ function createRoomLooks(deps) {
       if (todo.indexOf('kitchen') >= 0) {
         parts.kitchen = await safe(async () => {
           const colors = kitchenColors(look, kitchen.length);
+          const pcts = kitchenPcts(look, kitchen.length);
           const ok = await Promise.all(kitchen.map((e, i) => safe(() => d.ha.service('light', 'turn_on', {
-            entity_id: e, rgb_color: colors[i], brightness_pct: look.kitchen.pct
+            entity_id: e, rgb_color: colors[i], brightness_pct: pcts[i]
           })).then((r) => r !== 'failed' && r !== false)));
           return ok.every(Boolean) ? 'ok' : ok.some(Boolean) ? 'partial' : 'failed';
         });
@@ -550,6 +588,15 @@ function lines(v) {
   return out;
 }
 
+// "#ff7800 and #ff8700 at 75% and 50%", "#ff6e0a at 20%".
+function kitchenWords(k) {
+  const p2 = k.pct2 != null ? k.pct2 : k.pct;
+  const p1 = k.pct1 != null ? k.pct1 : k.pct;
+  const two = k.kitchen1 && k.kitchen1 !== k.kitchen2;
+  if (!two) return k.kitchen2 + ' at ' + (p1 !== p2 ? p2 + '% and ' + p1 : p2) + '%';
+  return k.kitchen2 + ' and ' + k.kitchen1 + ' at ' + (p1 !== p2 ? p2 + '% and ' + p1 : p2) + '%';
+}
+
 // ./hub vibes looks: one line per look in the catalog.
 function catalogLines(v) {
   if (!isObj(v) || !Array.isArray(v.catalog)) return [];
@@ -559,8 +606,8 @@ function catalogLines(v) {
     const w = p.wall || {};
     return l.id + ': ' + l.name + (l.preset ? ' (with the ' + l.preset + ' lamp and bars preset)' : '') +
       (w.fx ? (w.kind === 'preset' ? ' (the board\'s saved preset ' + w.fx + ')' : ' (the wall effect ' + w.fx + (w.colors ? ' in the ' + w.colors + ' colors' : '') + ')') : '') +
-      '; kitchen ' + k.kitchen2 + (k.kitchen1 && k.kitchen1 !== k.kitchen2 ? ' and ' + k.kitchen1 : '') + ' at ' + k.pct + '%';
+      '; kitchen ' + kitchenWords(k);
   });
 }
 
-module.exports = { FILE, PARTS, LABELS, LOOKS, MOOD_LOOKS, FX_LOOKS, PRESET_LOOKS, PRESET_WALL, FX_IDS, LIGHT_LOOKS, SCREEN, NEAR, KITCHEN_PCT, KITCHEN_AMBER, lookById, lightsIdFor, kitchenPick, catalog, defaults, cleanInclude, kitchenFromEnv, checkCommand, kitchenColors, createRoomLooks, lines, catalogLines };
+module.exports = { FILE, PARTS, LABELS, LOOKS, MOOD_LOOKS, FX_LOOKS, PRESET_LOOKS, PRESET_WALL, FX_IDS, LIGHT_LOOKS, SCREEN, NEAR, KITCHEN_PCT, KITCHEN_AMBER, KITCHEN_GOLD, KITCHEN_EMBER, FX_DROP, lookById, lightsIdFor, kitchenPick, catalog, defaults, cleanInclude, kitchenFromEnv, checkCommand, kitchenColors, kitchenPcts, createRoomLooks, lines, catalogLines };

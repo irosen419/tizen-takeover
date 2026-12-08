@@ -128,7 +128,9 @@ check('whole room package: sensor.vibes_room, script.vibes_night_light and the h
   // One script per look in the catalog (from pi/roomlooks.js), plus on and off per switch, each followed by a fresh read.
   const rl0 = require('../pi/roomlooks');
   const n = rl0.LOOKS.length + 8;
-  assert.strictEqual(rl0.LOOKS.length, 64);
+  assert.strictEqual(rl0.LOOKS.length, 63);
+  // The Candle effect is no longer a look (Ian 12-08): no script for it.
+  assert.strictEqual(y.indexOf('  vibes_candle:\n'), -1);
   assert.ok(y.indexOf('  vibes_aurora_curtains:\n    alias: "Vibes: Aurora curtains (whole room)"\n    icon: mdi:weather-night\n') >= 0);
   assert.ok(y.indexOf('data: {"look": "lake-2"}') >= 0);
   assert.strictEqual((y.match(/action: rest_command\.hub_command/g) || []).length, n);
