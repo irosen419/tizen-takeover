@@ -649,7 +649,7 @@ async function onLayout(pi, layout, widget, kind, wantFromLeft, wantSmall) {
     assert(!rc.chip, widget + ': a chip beside her');
     // Facing her way: mirrored when she came from the right.
     const flip = await page.evaluate((x) => {
-      const n = Array.prototype.filter.call(document.querySelectorAll('.ag-fig'), (f) => Math.round(f.querySelector('.ag-ride').getBoundingClientRect().left) === x)[0] || document.querySelector('.ag-fig');
+      const n = Array.prototype.filter.call(document.querySelectorAll('.ag-fig'), (f) => Math.abs(f.querySelector('.ag-ride').getBoundingClientRect().left - x) < 40)[0] || document.querySelector('.ag-fig');
       return n.querySelector('.ag-flip').className;
     }, mine.rect[0]);
     assert(/is-mirrored/.test(flip) === !wantFromLeft, widget + ': facing the wrong way');
