@@ -22,19 +22,19 @@
  * The panel opens on Now (see "Now and Everything off" below): a small
  * picture of the room, one cell each for the wall, the floor lamp and bars,
  * the room lights and the sound, and Everything off (then Undo for 10 s).
- * Under it, Whole room: one card per look (Night light; OK sets it on every
- * part switched on) and the Wall, Lamp, Bars and Kitchen switches (OK flips
- * one; a part switched off is left alone; see "Whole room" below).
- * Then: Scenes (cards on a rail; Left/Right, OK applies), Floor lamp
- * and bars (paired presets for the Govee floor lamp and light bars, from the
- * Pi's resource "lightlooks", pi/lights/store.js; OK sets both lights and
- * stops music lights; a small picture shows the lamp and both bars), then
- * the parts: Floor lamp, Bar 1 (left) and Bar 2 (right) each by itself (a
- * card each: OK on or off, Left/Right the next color, a tablet's finger taps
- * a color dot; the Pi's "lightlooks" parts, pi/lights/parts.js), Room lights
- * (a card each, up to four a row; Left/Right dim or brighten by 10, faster
- * when held, or step past a plug; OK turns it on or off) and Plant wall
- * (mood chips) when the Pi has one, then Follow music: one switch
+ * Under it, Looks: every whole-room look (the moods, the wall effects and
+ * board presets, the lamp and bars presets; pi/roomlooks.js) in one place,
+ * with the Wall, Lamp, Bars and Kitchen switches (OK flips one; a part
+ * switched off is left alone), filters (All, Still, Moving, With music,
+ * Favourites), Pick favourites, and the looks as cards (OK sets one on every
+ * part switched on); see "Looks" below. It replaced the Whole room row, the
+ * lamp and bars presets and the plant wall's mood chips.
+ * Then: Scenes (cards on a rail; Left/Right, OK applies), the floor lamp,
+ * Bar 1 (left) and Bar 2 (right) each by itself (a card each: OK on or off,
+ * Left/Right the next color, a tablet's finger taps a color dot; the Pi's
+ * "lightlooks" parts, pi/lights/parts.js), Room lights (a card each, up to
+ * four a row; Left/Right dim or brighten by 10, faster when held, or step
+ * past a plug; OK turns it on or off), then Follow music: one switch
  * (role=switch, off by default) for the Pi's music lights "follow", with
  * the plant wall's effect choices inline when the Pi asks (see "Follow
  * music" below; it was Now Playing's Lights follow bulb).
@@ -53,9 +53,7 @@
   var page = null;         // the open panel's parts, or null
   var lastSig = '';
   var pendingScene = null; // { id, at } while a scene is on its way
-  var pendingMood = null;  // { id, at }
   var looks = null;        // the lamp and bars presets: { looks, on, music }, or null
-  var pendingLook = null;  // { id, at }
   var pendingPart = {};    // part id -> { on, color, at, timer, seq } while a part change is on its way
   var pendingLight = {};   // id -> { on, pct, at, timer, sent }
   var note = null;         // { text, kind: 'ok'|'warn'|'bad', at } shown in the panel
@@ -157,6 +155,7 @@
     bulb: '<path d="M9 17.5h6M10 20.5h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.4 1.1 2.2v1.5h5V16c0-.8.4-1.6 1.1-2.2A6 6 0 0 0 12 3z"/>',
     leaf: '<path d="M5 19c0-8 5-13.5 14.5-14-0.5 9.5-6 14.5-14 14.5z"/><path d="M5 19l7.5-7.5"/>',
     sofa: '<path d="M5 11V8.5A2.5 2.5 0 0 1 7.5 6h9A2.5 2.5 0 0 1 19 8.5V11"/><path d="M3.5 11.5a1.5 1.5 0 0 1 3 0V14h11v-2.5a1.5 1.5 0 0 1 3 0V17a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1z"/><path d="M6 18v1.5M18 18v1.5"/>',
+    star: '<path d="M12 3.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z"/>',
     bed: '<path d="M3.5 18.5v-11M3.5 14h17v4.5M20.5 14v-2.5a2.5 2.5 0 0 0-2.5-2.5h-7v5"/><circle cx="7" cy="11" r="1.6"/>'
   };
 
@@ -591,21 +590,23 @@
     var v = view();
     var full = ctx.mode && ctx.mode() === 'full';
     var root = el('div', 'am-page am-k-' + v.kind + (full ? ' is-full' : '') + (v.stale ? ' is-stale' : ''), body);
-    page = { root: root, v: v, full: full, cards: [], rows: [], chips: [] };
-    page.looks = [];
+    page = { root: root, v: v, full: full, cards: [], rows: [] };
+    page.parts = [];
     page.off = null;
-    if (v.kind === 'ready' || v.kind === 'notset') { nowSection(root, v); roomSection(root); }
-    if (!page.room) page.room = [];
+    page.lsw = []; page.lflt = []; page.lcards = [];
+    if (v.kind === 'ready' || v.kind === 'notset') { nowSection(root, v); looksSection(root); }
     if (v.kind !== 'ready') {
       var box = el('div', 'am-empty', root);
       glyph('bulb', 'am-empty-glyph', box);
       el('div', 'am-empty-title', box, v.msg);
       el('div', 'am-empty-hint', box, v.hint);
       if (v.kind === 'notset') el('div', 'am-empty-how', box, T('setUpHow', 'On the Pi: add HA_TOKEN to pi/.env, then ./hub ambience set with your lights (see pi/README.md).'));
-      // The lamp and bars presets work without Home Assistant.
-      if (v.kind === 'notset' && looksSection(root)) page.looks[0].setAttribute('data-autofocus', '');
-      // Follow music works without Home Assistant too (the lamp and bars, the wall).
-      if (v.kind === 'notset' && followSection(root) && !page.looks.length) page.fl.sw.setAttribute('data-autofocus', '');
+      // The looks, the lamp and bars by hand and Follow music work without Home Assistant.
+      if (v.kind === 'notset') { partsSection(root); followSection(root); }
+      var lead = looksFirst();
+      if (lead) lead.setAttribute('data-autofocus', '');
+      else if (page.parts[0]) page.parts[0].setAttribute('data-autofocus', '');
+      else if (page.fl) page.fl.sw.setAttribute('data-autofocus', '');
       return;
     }
 
@@ -619,7 +620,7 @@
       for (var i = 0; i < v.scenes.length; i++) page.cards.push(sceneCard(track, v.scenes[i], v));
       keepRail(rail, 'scenes');
     }
-    looksSection(root);
+    partsSection(root);
     if (v.lights.length) {
       var ls = el('div', 'am-sec am-sec-lights', root);
       el('div', 'am-label', ls, T('lights', 'Room lights'));
@@ -640,28 +641,13 @@
     } else {
       el('div', 'am-hint am-nolights', root, T('noLights', 'No lights added yet'));
     }
-    if (v.moods.length) {
-      var ms = el('div', 'am-sec am-sec-moods', root);
-      var lab = el('div', 'am-label', ms, T('wall', 'Plant wall'));
-      var w = data && data.wled;
-      if (w && w.reachable === false) el('span', 'am-label-note', lab, T('wallGone', 'not answering'));
-      var chips = el('div', 'am-chips', ms);
-      var activeMood = pendingMood && now() - pendingMood.at < PENDING_MS ? pendingMood.id : (w && typeof w.mood === 'string' ? w.mood : null);
-      for (var k = 0; k < v.moods.length; k++) {
-        var m = v.moods[k];
-        var chip = el('div', 'f am-chip' + (m.id === activeMood ? ' is-active' : '') + (pendingMood && pendingMood.id === m.id ? ' is-pending' : ''), chips);
-        chip.setAttribute('data-key', 'mood:' + m.id);
-        chip.setAttribute('data-mood', m.id);
-        el('span', 'am-chip-text', chip, m.name);
-        page.chips.push(chip);
-      }
-    }
     followSection(root);
     paintStatus();
-    // First focus: the active scene, else the first scene, else the first light.
-    var first = null;
-    for (var c = 0; c < page.cards.length; c++) if (hasClass(page.cards[c], 'is-active')) first = page.cards[c];
-    first = first || page.cards[0] || page.looks[0] || page.rows[0] || page.chips[0] || (page.fl && page.fl.sw);
+    // First focus: the look on now (else the chosen filter), else the active
+    // scene, else the first scene, else the first light.
+    var first = looksFirst();
+    for (var c = 0; c < page.cards.length && !first; c++) if (hasClass(page.cards[c], 'is-active')) first = page.cards[c];
+    first = first || page.cards[0] || page.parts[0] || page.rows[0] || (page.fl && page.fl.sw);
     if (first) first.setAttribute('data-autofocus', '');
   }
 
@@ -687,19 +673,7 @@
     return card;
   }
 
-  /* ---------- lamp and bars presets ---------- */
-
-  function looksOf(d) {
-    var out = [];
-    var raw = list(d && d.looks);
-    for (var i = 0; i < raw.length && out.length < 40; i++) {
-      var l = raw[i];
-      if (!l || typeof l.id !== 'string' || typeof l.name !== 'string') continue;
-      out.push({ id: l.id, name: str(l.name, 32), es: str(l.es, 32) || str(l.name, 32), motion: l.motion === 'drift' || l.motion === 'wave' ? l.motion : 'still',
-        lamp: isArr(l.lamp) ? l.lamp : null, bars: isArr(l.bars) ? l.bars : null });
-    }
-    return out;
-  }
+  /* ---------- small look helpers ---------- */
 
   function lookName(l) {
     var L = window.HUB_I18N;
@@ -711,56 +685,6 @@
   function rgbOf(c) {
     if (!isArr(c) || c.length !== 3) return 'rgb(60,60,70)';
     return 'rgb(' + (c[0] | 0) + ',' + (c[1] | 0) + ',' + (c[2] | 0) + ')';
-  }
-
-  // A vertical gradient through these colors, first color at 'from' (top or bottom).
-  function paintStrip(node, colors, from) {
-    if (!colors) { node.className += ' is-app'; return; }
-    var stops = [];
-    for (var i = 0; i < colors.length; i++) stops.push(rgbOf(colors[i]));
-    if (stops.length === 1) stops.push(stops[0]);
-    node.style.background = '-webkit-linear-gradient(' + from + ', ' + stops.join(', ') + ')';
-    node.style.background = 'linear-gradient(to ' + (from === 'bottom' ? 'top' : 'bottom') + ', ' + stops.join(', ') + ')';
-  }
-
-  // The lamp (sections bottom to top) and the two bars (each top to bottom).
-  function lookSwatch(parent, l) {
-    var sw = el('span', 'am-look-sw', parent);
-    paintStrip(el('i', 'am-look-lamp', sw), l.lamp, 'bottom');
-    paintStrip(el('i', 'am-look-bar', sw), l.bars ? l.bars.slice(0, 6) : null, 'top');
-    paintStrip(el('i', 'am-look-bar', sw), l.bars ? l.bars.slice(6, 12) : null, 'top');
-    return sw;
-  }
-
-  // The section, when the Pi has presets. Returns true when it drew one.
-  function looksSection(root) {
-    var all = looksOf(looks);
-    if (!all.length) return false;
-    root.className += ' has-looks';
-    var sec = el('div', 'am-sec am-sec-looks', root);
-    var lab = el('div', 'am-label', sec, T('looks', 'Floor lamp and bars'));
-    var active = pendingLook && now() - pendingLook.at < PENDING_MS ? pendingLook.id : (looks && typeof looks.on === 'string' ? looks.on : '');
-    if (active && looks && looks.music === true) el('span', 'am-label-note am-label-quiet', lab, T('looksPaused', 'paused for music lights'));
-    var rail = el('div', 'am-rail am-looks-rail', sec);
-    var wrap = el('div', 'am-track am-looks', rail);
-    page.lookRail = { rail: rail, track: wrap, shift: 0 };
-    for (var i = 0; i < all.length; i++) {
-      var l = all[i];
-      var sending = pendingLook && pendingLook.id === l.id && now() - pendingLook.at < PENDING_MS;
-      var card = el('div', 'f am-look' + (l.id === active ? ' is-active' : '') + (sending ? ' is-pending' : ''), wrap);
-      card.setAttribute('data-key', 'look:' + l.id);
-      card.setAttribute('data-look', l.id);
-      lookSwatch(card, l);
-      var words = el('span', 'am-look-words', card);
-      el('span', 'am-look-name', words, lookName(l));
-      var how = sending ? T('sending', 'Sending…') : l.id === active ? T('onNow', 'On now')
-        : (!l.lamp || !l.bars) ? T('looksApp', 'Govee scene') : l.motion !== 'still' ? T('looksMoving', 'Moves slowly') : '';
-      el('span', 'am-look-how', words, how);
-      page.looks.push(card);
-    }
-    keepRail(rail, 'looks');
-    partsRow(sec);
-    return true;
   }
 
   /* ---------- the parts: floor lamp, Bar 1, Bar 2 ---------- */
@@ -819,10 +743,14 @@
     }
   }
 
-  function partsRow(sec) {
+  // The floor lamp, Bar 1 and Bar 2 each by itself (was under the lamp and bars presets).
+  function partsSection(root) {
     var P = partsOf(looks);
     page.parts = [];
     if (!P) return;
+    var sec = el('div', 'am-sec am-sec-parts', root);
+    var lab = el('div', 'am-label', sec, T('partsLabel', 'Floor lamp and bars, one by one'));
+    if (looks && typeof looks.on === 'string' && looks.on && looks.music === true) el('span', 'am-label-note am-label-quiet', lab, T('looksPaused', 'paused for music lights'));
     var row = el('div', 'am-parts', sec);
     for (var i = 0; i < P.items.length; i++) {
       var cell = el('div', 'am-pcell', row);
@@ -905,25 +833,6 @@
     return T('hintPart', 'OK turns {name} on or off. ◀ ▶ change its color.', { name: name });
   }
 
-  function applyLook(id) {
-    var l = find(looksOf(looks), id);
-    if (!l) return;
-    var mine = { id: id, at: now() };
-    pendingLook = mine;
-    setNote(T('sending', 'Sending…'), 'ok');
-    redraw();
-    post('/lights/look', { id: id }, safe(function (err, r, code) {
-      if (pendingLook && pendingLook !== mine) return;
-      pendingLook = null;
-      if (err) setNote(failText(err, code), 'bad');
-      else {
-        if (r && r.lightlooks) looks = r.lightlooks;
-        setNote(T('lookOn', '{name} on the floor lamp and bars', { name: lookName(l) }), 'ok');
-      }
-      redraw();
-    }));
-  }
-
   // The panel head's small line: what was just sent or went wrong, else
   // the scene's partial note, else what OK and the arrows do here.
   function paintStatus() {
@@ -958,7 +867,7 @@
     if (target && target.getAttribute) {
       if (target.getAttribute('data-vibes') === 'off') text = T('hintAllOff', 'OK turns off the wall, floor lamp, bars, room lights, mood sound and Follow music');
       else if (target.getAttribute('data-vibes') === 'undo') text = T('hintUndo', 'OK puts everything back as it was');
-      else if (target.getAttribute('data-room') || target.getAttribute('data-inc')) text = roomHint(target);
+      else if (target.getAttribute('data-lk') || target.getAttribute('data-inc') || target.getAttribute('data-lf') || target.getAttribute('data-lmore')) text = roomHint(target);
       else if (target.getAttribute('data-scene')) text = T('hintScene', 'OK sets the scene');
       else if (target.getAttribute('data-light')) {
         var l = find(lightsOf(data), target.getAttribute('data-light'));
@@ -966,9 +875,7 @@
           : l && l.kind === 'switch' ? T('hintSwitchName', 'OK turns {name} on or off', { name: l.name })
             : l ? T('hintLightName', 'OK turns {name} on or off. ◀ ▶ change its brightness.', { name: l.name })
               : T('hintLight', '◀ ▶ dimmer or brighter · OK turns it on or off');
-      } else if (target.getAttribute('data-mood')) text = T('hintMood', 'OK sets the plant wall');
-      else if (target.getAttribute('data-part')) text = partHint(target.getAttribute('data-part'));
-      else if (target.getAttribute('data-look')) text = T('hintLook', 'OK sets the floor lamp and bars together (music lights stop)');
+      } else if (target.getAttribute('data-part')) text = partHint(target.getAttribute('data-part'));
       else if (target.getAttribute('data-fx')) {
         var fx = effectById(target.getAttribute('data-fx'));
         text = (fx && fxDesc(fx)) || T('hintFx', 'OK plays it on the plant wall');
@@ -1225,6 +1132,15 @@
     // The click that follows a press on a bar is not an OK.
     body.addEventListener('click', function (e) {
       if (page && C && C.tablet && barOf(e.target)) e.stopPropagation();
+      // A finger on a look's star stars it (or takes the star off), not sets it.
+      for (var n = e.target; page && C && C.tablet && n && n.getAttribute && !hasClass(n, 'am-lk'); n = n.parentNode) {
+        var st = n.getAttribute('data-lk-star');
+        if (!st) continue;
+        e.stopPropagation();
+        if (C.focus && n.parentNode) C.focus(n.parentNode);
+        pressFav(st);
+        return;
+      }
       // A finger on a part's color dot sets that color (not an on/off).
       var dot = page && C && C.tablet && e.target && e.target.getAttribute ? e.target.getAttribute('data-part-color') : null;
       var card = dot ? e.target.parentNode && e.target.parentNode.parentNode : null;
@@ -1251,28 +1167,6 @@
       while (row.firstChild) row.removeChild(row.firstChild);
       while (fresh.firstChild) row.appendChild(fresh.firstChild);
     }
-  }
-
-  function applyMood(id) {
-    var m = find(moodsOf(data), id);
-    if (!m) return;
-    pendingMood = { id: id, at: now() };
-    redraw();
-    post('/ambience/mood', { id: id }, safe(function (err, r, code) {
-      if (!pendingMood || pendingMood.id !== id) return;
-      pendingMood = null;
-      if (err) setNote(failText(err, code), 'bad');
-      else if (r.result === 'no-answer') setNote(T('moodGone', 'The plant wall didn’t answer.'), 'warn');
-      else if (r.result === 'refused') setNote(T('errRefused', 'Home Assistant refused that.'), 'bad');
-      else setNote(T('moodOn', 'Plant wall: {name}', { name: m.name }), 'ok');
-      redraw();
-    }));
-  }
-
-  // Back up to the presets: the one on now, else the first.
-  function lookBack(lk) {
-    for (var i = 0; i < lk.length; i++) if (hasClass(lk[i], 'is-active')) return lk[i];
-    return lk[0] || null;
   }
 
   /* ---------- Now and Everything off ---------- */
@@ -1419,17 +1313,35 @@
     return true;
   }
 
-  /* ---------- Whole room: one look for every part (pi/roomlooks.js) ---------- */
+  /* ---------- Looks: every whole-room look in one place (pi/roomlooks.js) ---------- */
 
-  // The Pi's vibes.roomLooks: { looks: [{ id, name, es, color }], parts:
+  // The Pi's vibes.roomLooks: { looks: [{ id, name, es, color, sw (up to four
+  // swatches), mo (how the wall moves: still, drift, twinkle, beat...), mu
+  // (moves with sound), k (mood, effect, preset or lights), w (the wall's mood
+  // or effect id), l (the lamp and bars preset it pairs with) }], parts:
   // [{ id, name, es }] (Wall, Lamp, Bars, Kitchen), include: { part: true|false },
-  // can: { part: true|false } (set up on this Pi), last }. One card per look
-  // (OK posts /vibes/look { id }: the look on every part switched on), then
-  // one switch per part (role=switch; OK posts /vibes/include { part, on }).
-  // A part switched off is left exactly as it is. Nothing here runs by itself.
+  // can: { part: true|false } (set up on this Pi), favs: [look ids], last }.
+  //
+  // One section: the four part switches (role=switch; OK posts /vibes/include
+  // { part, on }; a part switched off is left exactly as it is), the filters
+  // (All, Still, Moving, With music, Favourites; the pick is kept on this
+  // screen) and Pick favourites (OK on a look then stars it; Back ends it),
+  // then the looks as cards in rows (OK posts /vibes/look { id }: the look on
+  // every part switched on). Only the first screenful is drawn; "N more"
+  // draws the next (the TV draws little at a time). A star is app-wide
+  // (/vibes/fav { id, on }), like the switches. The look on now is found from
+  // Now's wall and lamp (the last look picked wins a tie). Nothing here runs
+  // by itself.
   var roomAsk = null;       // { id, at } a look on its way
   var incAsk = {};          // part -> { on, at } a switch on its way
-  var lastRoom = '';        // the data-key focused last in the row (for Up and Down back to it)
+  var favAsk = {};          // look id -> { on, at } a star on its way
+  var favEdit = false;      // Pick favourites is on: OK on a look stars it
+  var looksShown = 0;       // cards drawn past the first screenful ("N more")
+  var lastLook = '';        // the data-key focused last in the section (for Up and Down back to it)
+  var filter = null;        // 'all', 'still', 'moving', 'music' or 'favs' (read once from this screen)
+  var FILTER_KEY = 'homeHub.vibes.looksFilter.v1';
+  var FILTERS = ['all', 'still', 'moving', 'music', 'favs'];
+  var FILTER_EN = { all: 'All', still: 'Still', moving: 'Moving', music: 'With music', favs: 'Favourites' };
 
   function roomOf() {
     var r = vibes && vibes.roomLooks;
@@ -1452,6 +1364,66 @@
     return out;
   }
 
+  function roomLooks(r) {
+    var out = [];
+    for (var i = 0; i < r.looks.length && out.length < 120; i++) {
+      var l = r.looks[i];
+      if (!l || typeof l.id !== 'string' || typeof l.name !== 'string') continue;
+      var sw = [];
+      var raw = list(l.sw);
+      for (var k = 0; k < raw.length && sw.length < 4; k++) if (hexOr(raw[k])) sw.push(raw[k]);
+      out.push({ id: l.id, name: str(l.name, 40), es: str(l.es, 48) || str(l.name, 40), color: hexOr(l.color) || sw[0] || '#ffd6aa', sw: sw,
+        mo: typeof l.mo === 'string' ? str(l.mo, 16) : 'still', mu: l.mu === true, w: str(l.w, 40), l: str(l.l, 48) });
+    }
+    return out;
+  }
+
+  function lookOf(r, id) {
+    var all = roomLooks(r);
+    for (var i = 0; i < all.length; i++) if (all[i].id === id) return all[i];
+    return null;
+  }
+
+  function isFav(r, id) {
+    var a = favAsk[id];
+    if (a && now() - a.at < PENDING_MS) return a.on;
+    var f = list(r.favs);
+    for (var i = 0; i < f.length; i++) if (f[i] === id) return true;
+    return false;
+  }
+
+  // Still, Moving or With music: one each, so the three filters split the looks.
+  function moveOf(l) { return l.mu ? 'music' : l.mo === 'still' ? 'still' : 'moving'; }
+  function passes(r, l, f) { return f === 'all' || (f === 'favs' ? isFav(r, l.id) : moveOf(l) === f); }
+
+  function filterNow() {
+    if (!filter) {
+      var f = lsGet(FILTER_KEY);
+      filter = typeof f === 'string' && FILTERS.indexOf(f) >= 0 ? f : 'all';
+    }
+    return filter;
+  }
+
+  // The look on now: its wall (mood or effect) is on the wall, else (wall not
+  // in use) its lamp and bars preset is on. Two that share a wall effect: the
+  // last look picked, else the first.
+  function activeLook(r, all) {
+    if (roomAsk && now() - roomAsk.at < PENDING_MS) return roomAsk.id;
+    var w = (vibes && vibes.wall) || {}, lp = (vibes && vibes.lamps) || {};
+    var wid = w.state === 'on' && typeof w.id === 'string' ? w.id : '';
+    var lid = lp.state === 'on' && typeof lp.id === 'string' ? lp.id : '';
+    var last = r.last && typeof r.last.id === 'string' ? r.last.id : '';
+    var hits = [];
+    for (var i = 0; i < all.length; i++) {
+      var l = all[i];
+      var lit = !!lid && (lid === l.l || lid === 'room-' + l.id || lid === 'room-' + l.id + '-lamp' || lid === 'room-' + l.id + '-bars');
+      if ((wid && l.w === wid) || (!wid && lit)) hits.push(l.id);
+    }
+    if (!hits.length) return '';
+    for (var k = 0; k < hits.length; k++) if (hits[k] === last) return last;
+    return hits[0];
+  }
+
   // "Wall · Lamp · Kitchen": what a look changes now.
   function roomWhat(r) {
     var ps = roomParts(r), on = [];
@@ -1459,55 +1431,196 @@
     return on.length ? on.join(' · ') : T('roomNone', 'Switch on a part first');
   }
 
-  function roomSection(root) {
-    var r = roomOf();
-    page.room = [];
-    if (!r) return false;
-    var sec = el('div', 'am-sec am-sec-room', root);
-    el('div', 'am-label', sec, T('room', 'Whole room'));
-    var row = el('div', 'am-room', sec);
-    for (var i = 0; i < r.looks.length && i < 4; i++) {
-      var l = r.looks[i];
-      if (!l || typeof l.id !== 'string') continue;
-      var lk = { id: l.id, name: str(l.name, 32), es: str(l.es, 32) || str(l.name, 32) };
-      var sending = !!roomAsk && roomAsk.id === l.id && now() - roomAsk.at < PENDING_MS;
-      var card = el('div', 'f am-rlook' + (sending ? ' is-pending' : ''), row);
-      card.setAttribute('role', 'button');
-      card.setAttribute('data-key', 'room:' + l.id);
-      card.setAttribute('data-room', l.id);
-      var sw = el('span', 'am-rlook-sw', card);
-      sw.style.backgroundColor = hexOr(l.color) || '#ff6a14';
-      sw.style.boxShadow = '0 0 0.9rem ' + rgba(hexOr(l.color) || '#ff6a14', 0.55);
-      var words = el('span', 'am-rlook-words', card);
-      el('span', 'am-rlook-name', words, lookName(lk));
-      el('span', 'am-rlook-how', words, sending ? T('sending', 'Sending…') : roomWhat(r));
-      page.room.push(card);
+  // A soft gradient through the look's swatches, left to right.
+  function paintBand(node, sw, color) {
+    var stops = sw.length ? sw.slice() : [color];
+    if (stops.length === 1) stops.push(stops[0]);
+    node.style.background = '-webkit-linear-gradient(left, ' + stops.join(', ') + ')';
+    node.style.background = 'linear-gradient(to right, ' + stops.join(', ') + ')';
+  }
+
+  // How it moves, drawn small: a dot (still), three waves (moving), three
+  // bars (with music). Plain boxes, no font glyphs.
+  function moveMark(parent, kind) {
+    var m = el('span', 'am-lk-mark am-lk-' + kind, parent);
+    m.setAttribute('aria-hidden', 'true');
+    for (var i = 0; i < (kind === 'still' ? 1 : 3); i++) el('i', '', m);
+    return m;
+  }
+
+  function lookCard(grid, r, l, active) {
+    var cell = el('div', 'am-lcell', grid);
+    var fav = isFav(r, l.id);
+    var sending = !!roomAsk && roomAsk.id === l.id && now() - roomAsk.at < PENDING_MS;
+    var on = l.id === active;
+    var card = el('div', 'f am-lk' + (on ? ' is-active' : '') + (sending ? ' is-pending' : '') + (fav ? ' is-fav' : ''), cell);
+    card.setAttribute('role', 'button');
+    card.setAttribute('data-key', 'lk:' + l.id);
+    card.setAttribute('data-lk', l.id);
+    var tint = el('i', 'am-lk-tint', card);
+    tint.style.background = rgba(l.color, on ? 0.2 : 0.09);
+    if (on) {
+      var ring = el('i', 'am-lk-ring', card);
+      ring.style.borderColor = rgba(l.color, 0.95);
+      ring.style.boxShadow = '0 0 1rem ' + rgba(l.color, 0.45);
     }
-    var tg = el('div', 'am-rtogs', row);
+    var band = el('span', 'am-lk-band', card);
+    paintBand(band, l.sw, l.color);
+    if (on) band.style.boxShadow = '0 0 0.7rem ' + rgba(l.color, 0.7);
+    var star = glyph('star', 'am-lk-star' + (fav ? ' is-on' : ''), card);
+    star.setAttribute('data-lk-star', l.id);
+    var words = el('span', 'am-lk-words', card);
+    el('span', 'am-lk-name', words, lookName(l));
+    var how = el('span', 'am-lk-how', words);
+    if (sending) el('span', 'am-lk-tx', how, T('sending', 'Sending…'));
+    else {
+      moveMark(how, moveOf(l));
+      el('span', 'am-lk-tx', how, on ? T('onNow', 'On now') : l.mu ? T('looksMusic', 'With music') : motionWord(l.mo));
+    }
+    page.lcards.push(card);
+    return card;
+  }
+
+  function looksSection(root) {
+    var r = roomOf();
+    page.lsw = []; page.lflt = []; page.lcards = [];
+    if (!r) return false;
+    var all = roomLooks(r);
+    var f = filterNow();
+    root.className += ' has-looks';
+    var sec = el('div', 'am-sec am-sec-lk' + (favEdit ? ' is-editing' : ''), root);
+    sec.setAttribute('role', 'group');
+    sec.setAttribute('aria-label', T('looksTitle', 'Looks'));
+    var head = el('div', 'am-lhead', sec);
+    var lab = el('div', 'am-label am-lhead-lab', head, T('looksTitle', 'Looks'));
+    el('span', 'am-label-count', lab, String(all.length));
+    // The part switches: what a look changes.
+    var tg = el('div', 'am-rtogs', head);
     tg.setAttribute('role', 'group');
     tg.setAttribute('aria-label', T('roomIncludes', 'What it changes'));
+    el('span', 'am-rtogs-lead', tg, T('looksSets', 'Sets'));
     var ps = roomParts(r);
     for (var j = 0; j < ps.length; j++) {
-      var on = incShown(r, ps[j].id);
+      var inc = incShown(r, ps[j].id);
       var na = !!(r.can && r.can[ps[j].id] === false);
       var pend = !!incAsk[ps[j].id] && now() - incAsk[ps[j].id].at < PENDING_MS;
-      var t = el('div', 'f am-rtog' + (on ? ' is-on' : ' is-off') + (na ? ' is-na' : '') + (pend ? ' is-pending' : ''), tg);
+      var t = el('div', 'f am-rtog' + (inc ? ' is-on' : ' is-off') + (na ? ' is-na' : '') + (pend ? ' is-pending' : ''), tg);
       t.setAttribute('role', 'switch');
-      t.setAttribute('aria-checked', on ? 'true' : 'false');
+      t.setAttribute('aria-checked', inc ? 'true' : 'false');
       t.setAttribute('data-key', 'inc:' + ps[j].id);
       t.setAttribute('data-inc', ps[j].id);
       el('i', 'am-rtog-box', t);
       el('span', 'am-rtog-tx', t, lookName(ps[j]));
-      page.room.push(t);
+      page.lsw.push(t);
     }
-    el('div', 'am-lclear', row);
+    // The filters, then Pick favourites.
+    var fr = el('div', 'am-lfilters', sec);
+    fr.setAttribute('role', 'radiogroup');
+    fr.setAttribute('aria-label', T('looksFilter', 'Show'));
+    for (var i = 0; i < FILTERS.length; i++) {
+      var id = FILTERS[i], n = 0;
+      for (var k = 0; k < all.length; k++) if (passes(r, all[k], id)) n++;
+      var chip = el('div', 'f am-lf' + (id === f ? ' is-on' : ''), fr);
+      chip.setAttribute('role', 'radio');
+      chip.setAttribute('aria-checked', id === f ? 'true' : 'false');
+      chip.setAttribute('data-key', 'lf:' + id);
+      chip.setAttribute('data-lf', id);
+      if (id === 'favs') glyph('star', 'am-lf-star', chip);
+      el('span', 'am-lf-tx', chip, T('lf.' + id, FILTER_EN[id]));
+      el('span', 'am-lf-n', chip, String(n));
+      page.lflt.push(chip);
+    }
+    var ed = el('div', 'f am-lf am-lf-edit' + (favEdit ? ' is-on' : ''), fr);
+    ed.setAttribute('role', 'switch');
+    ed.setAttribute('aria-checked', favEdit ? 'true' : 'false');
+    ed.setAttribute('data-key', 'lf:edit');
+    ed.setAttribute('data-lf', 'edit');
+    el('span', 'am-lf-tx', ed, favEdit ? T('looksEditDone', 'Done picking') : T('looksEdit', 'Pick favourites'));
+    page.lflt.push(ed);
+    // The looks.
+    var shown = [];
+    for (var a = 0; a < all.length; a++) if (passes(r, all[a], f)) shown.push(all[a]);
+    var active = activeLook(r, all);
+    if (!shown.length) {
+      el('div', 'am-lempty', sec, f === 'favs' ? T('looksNoFavs', 'No favourites yet. Choose Pick favourites, then OK on a look to star it.') : T('looksNone', 'No looks here yet.'));
+      return true;
+    }
+    var grid = el('div', 'am-lgrid', sec);
+    var first = page.full ? 15 : 12;
+    var upto = Math.min(shown.length, first + looksShown);
+    // The look on now is always drawn.
+    for (var b = upto; b < shown.length; b++) if (shown[b].id === active) upto = b + 1;
+    for (var c = 0; c < upto; c++) lookCard(grid, r, shown[c], active);
+    if (upto < shown.length) {
+      var cell = el('div', 'am-lcell', grid);
+      var more = el('div', 'f am-lmore', cell);
+      more.setAttribute('role', 'button');
+      more.setAttribute('data-key', 'lmore');
+      more.setAttribute('data-lmore', '1');
+      el('span', 'am-lmore-n', more, '+' + (shown.length - upto));
+      el('span', 'am-lmore-tx', more, T('looksMore', 'more looks'));
+      page.lcards.push(more);
+    }
     return true;
   }
 
-  function roomBack() {
-    var rm = (page && page.room) || [];
-    for (var i = 0; i < rm.length; i++) if (rm[i].getAttribute('data-key') === lastRoom) return rm[i];
-    return rm[0] || null;
+  // The first focus when the panel opens: the look on now, else the chosen filter.
+  function looksFirst() {
+    if (!page || !page.lflt || !page.lflt.length) return null;
+    for (var i = 0; i < page.lcards.length; i++) if (hasClass(page.lcards[i], 'is-active')) return page.lcards[i];
+    for (var k = 0; k < page.lflt.length; k++) if (hasClass(page.lflt[k], 'is-on')) return page.lflt[k];
+    return page.lflt[0];
+  }
+
+  // Back into the section from below: the card focused last, else the look on now, else the first card.
+  function looksBack() {
+    if (!page || !page.lflt || !page.lflt.length) return null;
+    var c = page.lcards;
+    for (var i = 0; i < c.length; i++) if (c[i].getAttribute('data-key') === lastLook) return c[i];
+    for (var k = 0; k < c.length; k++) if (hasClass(c[k], 'is-active')) return c[k];
+    return c[0] || looksFilterOn();
+  }
+  // Into the section from above: the part switches.
+  function looksTop() { return page && page.lsw && page.lsw.length ? page.lsw[0] : looksFilterOn(); }
+  function looksFilterOn() {
+    if (!page || !page.lflt) return null;
+    for (var i = 0; i < page.lflt.length; i++) if (hasClass(page.lflt[i], 'is-on') && page.lflt[i].getAttribute('data-lf') !== 'edit') return page.lflt[i];
+    return page.lflt[0] || null;
+  }
+
+  // Up, Down, Left and Right inside the section. below: what Down leaves to.
+  function looksMove(dir, from, below) {
+    var sw = page.lsw, fl = page.lflt, c = page.lcards;
+    var at = sw.indexOf(from);
+    if (at >= 0) {
+      if (dir === 'left') return at > 0 ? sw[at - 1] : true;
+      if (dir === 'right') return at < sw.length - 1 ? sw[at + 1] : true;
+      if (dir === 'up') return page.off || undefined;
+      return looksFilterOn() || c[0] || below || true;
+    }
+    at = fl.indexOf(from);
+    if (at >= 0) {
+      if (dir === 'left') return at > 0 ? fl[at - 1] : true;
+      if (dir === 'right') return at < fl.length - 1 ? fl[at + 1] : true;
+      if (dir === 'up') return sw[0] || page.off || undefined;
+      var back = null;
+      for (var i = 0; i < c.length; i++) if (c[i].getAttribute('data-key') === lastLook) back = c[i];
+      return back || c[0] || below || true;
+    }
+    at = c.indexOf(from);
+    if (at < 0) return undefined;
+    // A row is the cards that share a top edge (the screen's width decides how many).
+    var top = from.offsetTop, cols = 0;
+    for (var k = 0; k < c.length; k++) if (c[k].offsetTop === c[0].offsetTop) cols++;
+    cols = Math.max(1, cols);
+    var col = at % cols;
+    if (dir === 'left') return col > 0 ? c[at - 1] : true;
+    if (dir === 'right') return col < cols - 1 && at < c.length - 1 && c[at + 1].offsetTop === top ? c[at + 1] : true;
+    if (dir === 'up') return at - cols >= 0 ? c[at - cols] : looksFilterOn() || true;
+    if (at + cols < c.length) return c[at + cols];
+    // The last row is short: Down from above its end goes to its last card.
+    if (Math.floor(at / cols) < Math.floor((c.length - 1) / cols)) return c[c.length - 1];
+    return below || true;
   }
 
   function roomHint(target) {
@@ -1521,15 +1634,23 @@
       return incShown(r, id) ? T('hintIncOn', 'OK leaves {name} out: a look won’t touch it', { name: name })
         : T('hintIncOff', 'OK lets a look change {name} too', { name: name });
     }
-    return T('hintRoom', 'OK sets the look on every part switched on below');
+    var f = target.getAttribute('data-lf');
+    if (f === 'edit') return favEdit ? T('hintEditDone', 'OK stops picking favourites') : T('hintEdit', 'OK, then OK on a look stars it (or takes the star off)');
+    if (f) return T('hintFilter', 'OK shows these looks');
+    if (target.getAttribute('data-lmore')) return T('hintMore', 'OK shows more looks');
+    var l = lookOf(r, target.getAttribute('data-lk'));
+    if (!l) return '';
+    if (favEdit) return isFav(r, l.id) ? T('hintUnstar', 'OK takes the star off {name}', { name: lookName(l) }) : T('hintStar', 'OK stars {name}', { name: lookName(l) });
+    return T('hintLookSet', 'OK sets it on: {parts}', { parts: roomWhat(r) });
   }
 
   function applyRoom(id) {
     var r = roomOf();
     if (!r || (roomAsk && now() - roomAsk.at < PENDING_MS)) return;
-    var ps = roomParts(r), any = false, name = id;
+    var ps = roomParts(r), any = false;
+    var l = lookOf(r, id);
+    var name = l ? lookName(l) : id;
     for (var i = 0; i < ps.length; i++) if (incShown(r, ps[i].id)) any = true;
-    for (var k = 0; k < r.looks.length; k++) if (r.looks[k] && r.looks[k].id === id) name = lookName({ name: str(r.looks[k].name, 32), es: str(r.looks[k].es, 32) || str(r.looks[k].name, 32) });
     if (!any) { setNote(T('roomNone', 'Switch on a part first'), 'warn'); return; }
     var mine = { id: id, at: now() };
     roomAsk = mine;
@@ -1562,6 +1683,45 @@
       else if (res.vibes) takeVibes(res.vibes);
       redraw();
     }));
+  }
+
+  // A star on or off: shown at once, kept by the Pi for every screen.
+  function pressFav(id) {
+    var r = roomOf();
+    if (!r || !lookOf(r, id)) return;
+    var mine = { on: !isFav(r, id), at: now() };
+    favAsk[id] = mine;
+    redraw();
+    post('/vibes/fav', { id: id, on: mine.on }, safe(function (err, res, code) {
+      if (favAsk[id] !== mine) return;
+      delete favAsk[id];
+      if (err || !res) setNote(failText(err, code), 'bad');
+      else if (res.vibes) takeVibes(res.vibes);
+      redraw();
+    }));
+  }
+
+  function pressFilter(id) {
+    if (id === 'edit') {
+      favEdit = !favEdit;
+      setNote(favEdit ? T('looksEditOn', 'Picking favourites: OK on a look stars it. Back when done.') : T('looksEditOff', 'Favourites kept'), 'ok');
+      redraw();
+      return;
+    }
+    if (FILTERS.indexOf(id) < 0 || id === filterNow()) return;
+    filter = id;
+    looksShown = 0;
+    lastLook = '';
+    lsSet(FILTER_KEY, id);
+    redraw();
+  }
+
+  // "N more": the next screenful, focus on the first new card.
+  function pressMore() {
+    var at = page && page.lcards ? page.lcards.length - 1 : 0;
+    looksShown += page && page.full ? 15 : 12;
+    redraw();
+    if (page && page.lcards[at] && C && C.focus) C.focus(page.lcards[at]);
   }
 
   function pressVibes(what) {
@@ -1899,9 +2059,9 @@
     var lang = '';
     try { lang = L && L.lang ? L.lang() : ''; } catch (e) { lang = ''; }
     return JSON.stringify([lang, v.kind, v.stale, v.big, v.meta, v.note, v.tone, v.active, v.lights, v.scenes, v.moods, data && data.wled,
-      pendingScene && pendingScene.id, pendingMood && pendingMood.id, looks, pendingLook && pendingLook.id,
+      pendingScene && pendingScene.id, looks,
       follow, followSending() ? followAsk.on : null, followMsg, pick && [pick.sending, pick.effects.length],
-      vibes, undoShown(), offAsk && offAsk.what, roomAsk && roomAsk.id, incAsk]);
+      vibes, undoShown(), offAsk && offAsk.what, roomAsk && roomAsk.id, incAsk, favAsk, favEdit, filter, looksShown]);
   }
 
   function redraw() {
@@ -1956,7 +2116,6 @@
         takeFollow(looks);
         ctx.live.on('lightlooks', safe(function (d) {
           looks = d && typeof d === 'object' ? d : null;
-          if (pendingLook && looks && looks.on === pendingLook.id) pendingLook = null;
           takeFollow(looks);
           refresh(false);
         }));
@@ -2000,8 +2159,7 @@
         lastCard = target.getAttribute('data-scene');
         railTo(target);
       }
-      if (target && target.getAttribute && target.getAttribute('data-look') && page.lookRail) railTo(target, page.lookRail);
-      if (target && target.getAttribute && (target.getAttribute('data-room') || target.getAttribute('data-inc'))) lastRoom = target.getAttribute('data-key');
+      if (target && target.getAttribute && (target.getAttribute('data-lk') || target.getAttribute('data-lmore'))) lastLook = target.getAttribute('data-key');
       if (pick && target && target.getAttribute && target.getAttribute('data-fx')) pick.focus = target.getAttribute('data-fx');
       paintFoot(target);
     }),
@@ -2010,16 +2168,17 @@
       if (!target || !target.getAttribute) return;
       var s = target.getAttribute('data-scene');
       var l = target.getAttribute('data-light');
-      var m = target.getAttribute('data-mood');
-      var k = target.getAttribute('data-look');
+      var lk = target.getAttribute('data-lk');
+      var lf = target.getAttribute('data-lf');
       var fo = target.getAttribute('data-follow');
       var fx = target.getAttribute('data-fx');
       var vb = target.getAttribute('data-vibes');
       var pt = target.getAttribute('data-part');
-      var rm = target.getAttribute('data-room');
       var inc = target.getAttribute('data-inc');
       if (vb === 'off' || vb === 'undo') pressVibes(vb);
-      else if (rm) applyRoom(rm);
+      else if (lk) { if (favEdit) pressFav(lk); else applyRoom(lk); }
+      else if (lf) pressFilter(lf);
+      else if (target.getAttribute('data-lmore')) pressMore();
       else if (inc) pressInc(inc);
       else if (pt) changePart(pt, 0);
       else if (fo === 'switch') pressFollow();
@@ -2028,16 +2187,12 @@
       else if (fx) pressPick(fx);
       else if (s) applyScene(s);
       else if (l) changeLight(l, 0);
-      else if (m) applyMood(m);
-      else if (k) applyLook(k);
     }),
 
     onMove: safe(function (dir, from) {
       if (!page || !from || !from.getAttribute) return undefined;
       var cards = page.cards;
       var rows = page.rows;
-      var chips = page.chips;
-      var lk = page.looks || [];
       var pts = page.parts || [];
       var fs = page.fl ? page.fl.sw : null;
       var at;
@@ -2047,41 +2202,31 @@
         return cards[0] || null;
       };
       var off = page.off;
-      var rm = page.room || [];
-      var top = function () { return roomBack() || off || undefined; };
+      // Top to bottom: Now (Everything off), Looks, Scenes, the floor lamp and
+      // bars one by one, Room lights, Follow music.
+      var afterLooks = function () { return cardBack() || pts[0] || rows[0] || fs || null; };
+      var aboveScenes = function () { return looksBack() || off || undefined; };
       if (from.getAttribute('data-vibes')) {
         if (dir === 'left' || dir === 'right') return true;
-        if (dir === 'down') return roomBack() || cardBack() || lookBack(lk) || rows[0] || chips[0] || fs || true;
+        if (dir === 'down') return looksTop() || afterLooks() || true;
         return undefined;   // Up: the hub's Full screen button
       }
-      if (from.getAttribute('data-room') || from.getAttribute('data-inc')) {
-        // Whole room: one row (the look, then its part switches); Left/Right along it.
-        at = rm.indexOf(from);
-        if (dir === 'left') return at > 0 ? rm[at - 1] : true;
-        if (dir === 'right') return at < rm.length - 1 ? rm[at + 1] : true;
-        if (dir === 'up') return off || undefined;
-        if (dir === 'down') return cardBack() || lookBack(lk) || rows[0] || chips[0] || fs || true;
+      if (from.getAttribute('data-inc') || from.getAttribute('data-lf') || from.getAttribute('data-lk') || from.getAttribute('data-lmore')) {
+        return looksMove(dir, from, afterLooks());
       }
       if (from.getAttribute('data-scene')) {
         at = cards.indexOf(from);
         if (dir === 'left') return at > 0 ? cards[at - 1] : true;
         if (dir === 'right') return at < cards.length - 1 ? cards[at + 1] : true;
-        if (dir === 'down') return lk[0] || rows[0] || chips[0] || fs || true;
-        return top();   // Up: Whole room, else Everything off, else the hub's Full screen button
-      }
-      if (from.getAttribute('data-look')) {
-        at = lk.indexOf(from);
-        if (dir === 'left') return at > 0 ? lk[at - 1] : true;
-        if (dir === 'right') return at < lk.length - 1 ? lk[at + 1] : true;
-        if (dir === 'up') return cardBack() || top();
-        if (dir === 'down') return pts[0] || rows[0] || chips[0] || fs || true;
+        if (dir === 'down') return pts[0] || rows[0] || fs || true;
+        return aboveScenes();   // Up: Looks, else Everything off, else the hub's Full screen button
       }
       if (from.getAttribute('data-part')) {
         // Like a dimmable room light: Left/Right change it (its color), Up/Down go card by card.
         at = pts.indexOf(from);
         if (dir === 'left' || dir === 'right') { changePart(from.getAttribute('data-part'), dir === 'left' ? -1 : 1); return true; }
-        if (dir === 'up') return at > 0 ? pts[at - 1] : (lookBack(lk) || cardBack() || top());
-        if (dir === 'down') return at < pts.length - 1 ? pts[at + 1] : (rows[0] || chips[0] || fs || true);
+        if (dir === 'up') return at > 0 ? pts[at - 1] : (cardBack() || aboveScenes());
+        if (dir === 'down') return at < pts.length - 1 ? pts[at + 1] : (rows[0] || fs || true);
       }
       if (from.getAttribute('data-light')) {
         at = rows.indexOf(from);
@@ -2096,36 +2241,34 @@
           changeLight(from.getAttribute('data-light'), dir === 'left' ? -1 : 1);
           return true;
         }
-        if (dir === 'up') return at > 0 ? rows[at - 1] : (pts[pts.length - 1] || lookBack(lk) || cardBack() || top());
-        if (dir === 'down') return at < rows.length - 1 ? rows[at + 1] : (chips[0] || fs || true);
+        if (dir === 'up') return at > 0 ? rows[at - 1] : (pts[pts.length - 1] || cardBack() || aboveScenes());
+        if (dir === 'down') return at < rows.length - 1 ? rows[at + 1] : (fs || true);
       }
-      if (from.getAttribute('data-mood')) {
-        at = chips.indexOf(from);
-        if (dir === 'left') return at > 0 ? chips[at - 1] : true;
-        if (dir === 'right') return at < chips.length - 1 ? chips[at + 1] : true;
-        if (dir === 'up') return rows[rows.length - 1] || pts[pts.length - 1] || lookBack(lk) || cardBack() || roomBack() || undefined;
-        if (dir === 'down') return fs || true;
-      }
-      if (page.fl && inFollow(from)) return followMove(dir, from, chips[0] || rows[rows.length - 1] || pts[pts.length - 1] || lookBack(lk) || cardBack() || roomBack());
-      // From the Full screen button: Down goes to Now's Everything off, else the scenes.
-      if (dir === 'down') return off || cardBack() || lk[0] || rows[0] || chips[0] || fs || undefined;
+      if (page.fl && inFollow(from)) return followMove(dir, from, rows[rows.length - 1] || pts[pts.length - 1] || cardBack() || looksBack());
+      // From the Full screen button: Down goes to Now's Everything off, else Looks, else the scenes.
+      if (dir === 'down') return off || looksTop() || afterLooks() || undefined;
       return undefined;
     }),
 
     // Back with the choices up: Not now (the wall left alone, Follow music stays on).
     onBack: function () {
+      // Picking favourites: Back ends it (the stars stay).
+      if (favEdit && !pick) { safe(pressFilter)('edit'); return true; }
       if (!pick) return false;
       if (!pick.sending) safe(closePick)();   // a pick on its way finishes first (its answer closes them)
       return true;
     },
 
     backHint: function () {
-      return pick ? T('followBack', 'Back: not now') : undefined;
+      return pick ? T('followBack', 'Back: not now') : favEdit ? T('looksBackDone', 'Back: done picking') : undefined;
     },
 
     onMode: function (mode, ctx) { ctx.redrawPanel(); },
     onClose: function () {
       pick = null;
+      favEdit = false;
+      looksShown = 0;
+      lastLook = '';
       followPress++;   // an answer still on its way opens no choices on a later panel
       menuPress++;
       page = null;

@@ -57,10 +57,12 @@
  * bars get the end of the climb.
  *
  * Nothing here runs by itself: a look is applied only when someone picks it
- * (a screen, Home Assistant's script, ./hub vibes look). Only SCREEN looks
- * (Night light) are in view().looks, the TV's Whole room row; view().catalog
- * lists every look (the moods, then the wall effects and board presets, then
- * the lamp and bars presets) with its parts and kitchen colours.
+ * (a screen, Home Assistant's script, ./hub vibes look). view().looks lists
+ * every look (the moods, then the wall effects and board presets, then the
+ * lamp and bars presets) in the small form the screens' one Looks section
+ * draws (SCREEN_LOOKS); view().catalog adds each look's parts and kitchen
+ * colours. Favourites (a star on the screens) are app-wide like the switches,
+ * kept in the same file; nothing about them runs by itself either.
  *
  * Home Assistant's side: node dev/vibes-ha.js (script.vibes_<id> per look,
  * the four switches).
@@ -70,7 +72,7 @@
  * Without the setting the Kitchen switch says "not set up" and the kitchen is
  * skipped. Entity ids never appear in a log line or in the repo.
  *
- * createRoomLooks(deps) -> { view(), setInclude(part, on, by), apply(id, by), busy() }
+ * createRoomLooks(deps) -> { view(), setInclude(part, on, by), setFav(id, on), apply(id, by), busy() }
  *   deps: { dataDir, log, moods (controller: roomView, set), musicLights
  *           (store: change), ha ({ configured, service(domain, name, body) }),
  *           kitchen ([entity ids]), onChange (), now () }
@@ -97,7 +99,6 @@ const LABELS = {
 const ENTITY_RE = /^light\.[a-z0-9_]{1,80}$/;
 const MAX_KITCHEN = 4;
 const SKIP = ['check'];             // test patterns, not looks
-const SCREEN = ['night-light'];     // the TV's Whole room row (unchanged)
 const KITCHEN_PCT = 50;
 const NEAR = 30;                    // swatches this close (RGB distance) are one colour
 
@@ -154,6 +155,13 @@ function kitchenPick(sw) {
 const PRESETS = {};
 looksLib.BUILT_IN.forEach((l) => { PRESETS[l.id] = l; });
 
+// How a look moves, for the screens' filters: { motion (the wall's word:
+// still, drift, twinkle, beat...), music (it moves with sound) }.
+function factsOf(f) {
+  const x = isObj(f) ? f : {};
+  return { motion: typeof x.motion === 'string' && /^[a-z]{1,16}$/.test(x.motion) ? x.motion : 'still', music: x.music === true };
+}
+
 function build(m) {
   const hand = HAND[m.id] || {};
   const g = m.govee || {};
@@ -178,6 +186,7 @@ function build(m) {
     bars: bars ? copy(bars) : null,
     motion: motion,
     pairId: pairId,
+    facts: factsOf(m.facts),
     kitchen: hand.kitchen ? copy(hand.kitchen) : { colors: kitchenPick(sw), pct: KITCHEN_PCT }
   };
 }
@@ -219,6 +228,7 @@ function fxBuild(e, kind) {
     bars: copy(bars),
     motion: motion,
     pairId: '',
+    facts: factsOf(e.facts),
     kitchen: hand.kitchen ? copy(hand.kitchen) : { colors: kitchenPick(sw), pct: KITCHEN_PCT }
   };
 }
@@ -257,6 +267,7 @@ function presetBuild(p) {
     bars: copy(p.bars),
     motion: p.motion,
     pairId: p.id,
+    facts: factsOf((FX_DATA.effects.find((e) => e.id === w.fx) || {}).facts),
     kitchen: hand.kitchen ? copy(hand.kitchen) : { colors: kitchenPick(sw), pct: KITCHEN_PCT }
   };
 }
@@ -326,10 +337,31 @@ function catalog() {
 
 const CATALOG = catalog();
 
+// Every look as the screens' one Looks section shows it (in the live push, so
+// kept small): names, up to four swatches, how it moves (mo: the wall's word;
+// mu: moves with sound), its kind (mood, effect, preset (the board's saved
+// one) or lights (a lamp and bars preset)), and what tells a screen it is on
+// now: w, the wall's mood or effect id; l, the lamp and bars preset it pairs with.
+function screenLook(l) {
+  return {
+    id: l.id, name: l.name, es: l.es, color: l.color, sw: l.sw.slice(0, 4),
+    mo: l.facts.motion, mu: l.facts.music, k: l.kind || 'mood',
+    w: l.wall.mood || l.wall.fx || '', l: l.pairId || ''
+  };
+}
+const SCREEN_LOOKS = LOOKS.map(screenLook);
+
 function lookById(id) { return LOOKS.find((l) => l.id === id) || null; }
 const NO_LOOK = 'look must be a look id, such as night-light (./hub vibes looks lists them)';
 
 function defaults() { return { wall: true, lamp: true, bars: true, kitchen: true }; }
+
+// Favourites: look ids in catalog order; an id the catalog no longer has is dropped.
+function cleanFavs(x) {
+  const want = {};
+  (Array.isArray(x) ? x : []).forEach((id) => { if (typeof id === 'string') want[id] = true; });
+  return LOOKS.filter((l) => want[l.id]).map((l) => l.id);
+}
 
 function cleanInclude(x) {
   const out = defaults();
@@ -343,13 +375,19 @@ function kitchenFromEnv(env) {
   return raw.split(',').map((s) => s.trim()).filter((s) => ENTITY_RE.test(s)).slice(0, MAX_KITCHEN);
 }
 
-// A screen's or Home Assistant's ask: { look: id } or { part, on }.
+// A screen's or Home Assistant's ask: { look: id }, { part, on } or { fav: id, on }.
 function checkCommand(body) {
-  if (!isObj(body)) throw bad('send { "look": "night-light" } or { "part": "kitchen", "on": false }');
+  if (!isObj(body)) throw bad('send { "look": "night-light" }, { "part": "kitchen", "on": false } or { "fav": "chill", "on": true }');
   const keys = Object.keys(body);
   if (keys.length === 1 && keys[0] === 'look') {
     if (typeof body.look !== 'string' || !lookById(body.look)) throw bad(NO_LOOK);
     return { look: body.look };
+  }
+  if (keys.length === 2 && keys.indexOf('fav') >= 0 && keys.indexOf('on') >= 0) {
+    if (typeof body.fav !== 'string' || !lookById(body.fav)) throw bad(NO_LOOK.replace('look must', 'fav must'));
+    const on = body.on === 'true' ? true : body.on === 'false' ? false : body.on;
+    if (typeof on !== 'boolean') throw bad('on must be true or false');
+    return { fav: body.fav, on: on };
   }
   if (keys.length === 2 && keys.indexOf('part') >= 0 && keys.indexOf('on') >= 0) {
     if (PARTS.indexOf(body.part) < 0) throw bad('part must be ' + PARTS.join(', '));
@@ -358,7 +396,7 @@ function checkCommand(body) {
     if (typeof on !== 'boolean') throw bad('on must be true or false');
     return { part: body.part, on: on };
   }
-  throw bad('send { "look": "night-light" } or { "part": "kitchen", "on": false }');
+  throw bad('send { "look": "night-light" }, { "part": "kitchen", "on": false } or { "fav": "chill", "on": true }');
 }
 
 // The kitchen bulbs' colours for a look: one colour -> every bulb the same;
@@ -385,8 +423,12 @@ function createRoomLooks(deps) {
   const kitchen = Array.isArray(d.kitchen) ? d.kitchen.slice(0, MAX_KITCHEN) : [];
   const file = d.dataDir ? path.join(d.dataDir, FILE) : '';
   let include = defaults();
+  let favs = [];
   if (file) {
-    try { include = cleanInclude(JSON.parse(fs.readFileSync(file, 'utf8')).include); } catch (e) { include = defaults(); }
+    let saved = null;
+    try { saved = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { saved = null; }
+    include = saved ? cleanInclude(saved.include) : defaults();
+    favs = saved ? cleanFavs(saved.favs) : [];
   }
   let last = null;      // { id, result, parts, at }
   let running = null;
@@ -394,10 +436,10 @@ function createRoomLooks(deps) {
   function save() {
     if (!file) return;
     try {
-      fs.writeFileSync(file + '.tmp', JSON.stringify({ v: 1, include: include }, null, 2) + '\n');
+      fs.writeFileSync(file + '.tmp', JSON.stringify({ v: 1, include: include, favs: favs }, null, 2) + '\n');
       fs.renameSync(file + '.tmp', file);
     } catch (e) {
-      log('room looks: could not save the switches (' + (e && e.code) + ')');
+      log('room looks: could not save the switches and favourites (' + (e && e.code) + ')');
     }
   }
 
@@ -413,13 +455,15 @@ function createRoomLooks(deps) {
     };
   }
 
-  // opts.catalog: add the whole Looks catalog (GET /api/vibes/looks only; not in the live push).
+  // looks: every look as the screens' Looks section shows it (screenLook);
+  // opts.catalog adds each look's parts and kitchen colours (GET /api/vibes/looks
+  // only; not in the live push).
   function view(opts) {
     const o = {
-      // The TV's Whole room row (unchanged); every look is in catalog.
-      looks: LOOKS.filter((l) => SCREEN.indexOf(l.id) >= 0).map((l) => ({ id: l.id, name: l.name, es: l.es, desc: l.desc, descEs: l.descEs, color: l.color })),
+      looks: SCREEN_LOOKS,
       parts: PARTS.map((p) => ({ id: p, name: LABELS[p].name, es: LABELS[p].es })),
       include: Object.assign({}, include),
+      favs: favs.slice(),
       can: can(),
       last: last ? Object.assign({}, last, { parts: Object.assign({}, last.parts) }) : null,
       busy: !!running,
@@ -436,6 +480,19 @@ function createRoomLooks(deps) {
     include[part] = on;
     save();
     log('room looks: ' + LABELS[part].name.toLowerCase() + (on ? ' included' : ' left out'));
+    onChange();
+    return view();
+  }
+
+  // A favourite on or off (screens' star, Home Assistant, ./hub vibes fav).
+  function setFav(id, on) {
+    const look = lookById(id);
+    if (!look) throw bad(NO_LOOK.replace('look must', 'fav must'));
+    if (typeof on !== 'boolean') throw bad('on must be true or false');
+    if ((favs.indexOf(id) >= 0) === on) return view();
+    favs = cleanFavs(on ? favs.concat([id]) : favs.filter((f) => f !== id));
+    save();
+    log('room looks: ' + look.name.toLowerCase() + (on ? ' added to favourites' : ' taken out of favourites'));
     onChange();
     return view();
   }
@@ -522,7 +579,7 @@ function createRoomLooks(deps) {
     });
   }
 
-  return { view: view, setInclude: setInclude, apply: apply, busy: () => !!running };
+  return { view: view, setInclude: setInclude, setFav: setFav, apply: apply, busy: () => !!running };
 }
 
 // The lines ./hub vibes and the mailbox print.
@@ -531,8 +588,9 @@ function lines(v) {
   const inc = isObj(v.include) ? v.include : {};
   const cn = isObj(v.can) ? v.can : {};
   const on = PARTS.filter((p) => inc[p]).map((p) => LABELS[p].name + (cn[p] === false ? ' (not set up)' : ''));
-  const more = typeof v.total === 'number' ? v.total - v.looks.length : 0;
-  const out = ['Whole-room looks: ' + v.looks.map((l) => l.name).join(', ') + (more > 0 ? ' and ' + more + ' more' : '') + '. They change: ' + (on.length ? on.join(', ') : 'nothing (every part switched off)') + '.'];
+  const favs = Array.isArray(v.favs) ? v.favs.map((id) => { const l = lookById(id); return l ? l.name : id; }) : [];
+  const out = ['Whole-room looks: ' + v.looks.length + ' (./hub vibes looks lists them). They change: ' + (on.length ? on.join(', ') : 'nothing (every part switched off)') + '.',
+    'Favourites: ' + (favs.length ? favs.join(', ') : 'none yet') + '.'];
   if (isObj(v.last)) {
     const l = lookById(v.last.id);
     out.push('Last look: ' + (l ? l.name : v.last.id) + ' (' + v.last.result + ').');
@@ -553,4 +611,4 @@ function catalogLines(v) {
   });
 }
 
-module.exports = { FILE, PARTS, LABELS, LOOKS, MOOD_LOOKS, FX_LOOKS, PRESET_LOOKS, PRESET_WALL, FX_IDS, LIGHT_LOOKS, SCREEN, NEAR, KITCHEN_PCT, lookById, lightsIdFor, kitchenPick, catalog, defaults, cleanInclude, kitchenFromEnv, checkCommand, kitchenColors, createRoomLooks, lines, catalogLines };
+module.exports = { FILE, PARTS, LABELS, LOOKS, MOOD_LOOKS, FX_LOOKS, PRESET_LOOKS, PRESET_WALL, FX_IDS, LIGHT_LOOKS, SCREEN_LOOKS, NEAR, KITCHEN_PCT, lookById, lightsIdFor, kitchenPick, catalog, defaults, cleanInclude, cleanFavs, kitchenFromEnv, checkCommand, kitchenColors, createRoomLooks, lines, catalogLines };

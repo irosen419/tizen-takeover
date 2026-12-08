@@ -125,9 +125,14 @@ check('whole room package: sensor.vibes_room, script.vibes_night_light and the h
     assert.ok(y.indexOf('        unique_id: vibes_room_' + p + '\n') >= 0, p);
     assert.ok(y.indexOf('data: {"part": "' + p + '", "on": true}') >= 0 && y.indexOf('data: {"part": "' + p + '", "on": false}') >= 0, p);
   });
-  // One script per look in the catalog (from pi/roomlooks.js), plus on and off per switch, each followed by a fresh read.
+  // One script per look in the catalog (from pi/roomlooks.js), the favourite script, plus on and off per switch, each followed by a fresh read.
   const rl0 = require('../pi/roomlooks');
-  const n = rl0.LOOKS.length + 8;
+  const n = rl0.LOOKS.length + 1 + 8;
+  // Favourites: an attribute (not the list of looks: too big for the recorder) and a script with the look as a field.
+  assert.ok(y.indexOf('        json_attributes: [favs, parts, include, can, last]\n') >= 0);
+  assert.ok(y.indexOf('  vibes_favourite:\n') >= 0 && y.indexOf('data: {"fav": "{{ look }}", "on": "{{ \'true\' if favourite else \'false\' }}"}') >= 0);
+  rl0.LOOKS.forEach((l) => assert.ok(y.indexOf('                value: ' + l.id + '\n') >= 0, 'favourite option ' + l.id));
+  assert.deepStrictEqual(rl0.checkCommand({ fav: 'chill', on: 'true' }), { fav: 'chill', on: true });
   assert.strictEqual(rl0.LOOKS.length, 64);
   assert.ok(y.indexOf('  vibes_aurora_curtains:\n    alias: "Vibes: Aurora curtains (whole room)"\n    icon: mdi:weather-night\n') >= 0);
   assert.ok(y.indexOf('data: {"look": "lake-2"}') >= 0);
