@@ -1382,6 +1382,33 @@ async function main() {
     wall.reset();
   });
 
+  await check('Breathe and Candle flicker are Pi-drawn; Sunrise, Mood off or another mood stop their renderer first', async () => {
+    const M = require('./moods/mood-render.js');
+    const fw = fakeWled();
+    let eng = null;
+    const c = fakeCtl(fw, { engine: (hk) => {
+      eng = E.createFakeEngine({ log: hk.log, onExit: hk.onExit, can: (plan) => { const why = M.checkPlan(plan); return { ok: !why, why }; } });
+      eng.kind = 'mood'; // the general renderer's plans
+      return eng;
+    } });
+    c.start();
+    const stopsNow = () => eng.calls.filter((x) => x.fn === 'stop').length;
+    const nexts = [['sunrise', () => c.set('sunrise', { pair: false })], ['Mood off', () => c.off({})], ['christmas', () => c.set('christmas', { pair: false })]];
+    for (const [what, go] of nexts) {
+      for (const id of ['breathe', 'candle-flicker']) {
+        await c.set(id, { pair: false });
+        assert.strictEqual(c.nowFlat().path, 'pi-drawn', id);
+        const before = stopsNow();
+        await go();
+        assert.strictEqual(stopsNow(), before + 1, id + ' then ' + what + ': the renderer stopped');
+        // Christmas is Pi-drawn too: its own renderer starts after Breathe's has stopped.
+        if (what === 'christmas') assert.strictEqual(eng.calls[eng.calls.length - 1].id, 'christmas');
+        else assert.notStrictEqual(c.nowFlat().path, 'pi-drawn', id + ' then ' + what);
+      }
+    }
+    await c.close();
+  });
+
   await check('close(): a set waiting on the wall or on the renderer\'s lead stops there (no renderer, no director, no timers left)', async () => {
     const fw = fakeWled({ hang: true });
     let eng = null;

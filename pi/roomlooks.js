@@ -35,7 +35,7 @@
  *   (the Aurora effect is "Aurora curtains", aurora-curtains). A mood with
  *   the effect's own id takes the effect look's place (Breathe: the Pi-drawn
  *   smooth fade). FX_DROP effects are no look at all (Candle: its whole
- *   sections flickered as one; Ian dropped it 12-07, Candle flicker, a
+ *   sections flickered as one; Ian dropped it 12-08, Candle flicker, a
  *   Pi-drawn mood, replaces it).
  * Every built-in lamp and bars preset (lights/looks.json) that no mood
  * uses is a look too (presetBuild), after the effects: Octane and Warm drift.
