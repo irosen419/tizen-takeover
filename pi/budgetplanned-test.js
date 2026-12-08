@@ -212,7 +212,9 @@ async function main() {
       assert.ok(/screen added a planned buy/.test(text) && /screen changed a planned buy/.test(text) && /screen removed a planned buy/.test(text) &&
         /screen said a planned buy's charge was not it/.test(text), text);
       assert.ok(/planned buy: the budget app is not answering/.test(text), text);
-      assert.ok(!/Concert|Rug|boots|Boots|\b85\b|\b90\b|\b120\b|budget-app-token/.test(text), 'no label, amount or token in the log');
+      // The start line names the server version (0.85.x would match 85).
+      const said = lines.filter((l) => !/live server \d+\.\d+\.\d+ listening/.test(l)).join('\n');
+      assert.ok(!/Concert|Rug|boots|Boots|\b85\b|\b90\b|\b120\b|budget-app-token/.test(said), 'no label, amount or token in the log');
     } finally {
       await new Promise((res) => h.close(res));
       try { app.srv.close(); } catch (e) { /* closed */ }
