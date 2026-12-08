@@ -21,6 +21,7 @@
   --ok-optional: #d6a20a;     /* OKLCH 0.74 0.15 85  */
   --ok-passive: #5ac576;      /* OKLCH 0.74 0.15 150 */
   --ok-sky: #53b6eb;          /* OKLCH 0.74 0.12 235 */
+  --project-amber: #ff8700;   /* standard amber = KITCHEN_AMBER, pi/roomlooks.js */
 
   /* ---- glass (tiles over a picture), night ---- */
   --tint: rgba(10, 14, 20, 0.30);

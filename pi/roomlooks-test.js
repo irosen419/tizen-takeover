@@ -242,13 +242,28 @@ check('kitchen in the catalog: 50%; one-colour looks both bulbs the same; Night 
   rl.LOOKS.filter((l) => l.id !== 'night-light').forEach((l) => assert.strictEqual(l.kitchen.pct, 50, l.id));
 });
 
-check('Menorah lighting and Menorah glow: Kitchen 1 is the floor lamp\'s amber, Kitchen 2 the main blue', () => {
+check('standard kitchen amber is 255,135,0 (#ff8700), redder than the lamp\'s #ff9600', () => {
+  assert.deepStrictEqual(rl.KITCHEN_AMBER, [255, 135, 0]);
+});
+
+check('the CSS variable --project-amber (app/theme.css, docs/design-tokens.css) equals KITCHEN_AMBER', () => {
+  const fs = require('fs');
+  const path = require('path');
+  const hex = '#' + rl.KITCHEN_AMBER.map((n) => ('0' + n.toString(16)).slice(-2)).join('');
+  ['app/theme.css', 'docs/design-tokens.css'].forEach((f) => {
+    const m = fs.readFileSync(path.join(__dirname, '..', f), 'utf8').match(/--project-amber:\s*(#[0-9a-fA-F]{6})\s*;/);
+    assert.ok(m, f + ' has --project-amber');
+    assert.strictEqual(m[1].toLowerCase(), hex, f);
+  });
+});
+
+check('Menorah lighting and Menorah glow: Kitchen 1 is the standard kitchen amber, Kitchen 2 the main blue; lamp stays #ff9600', () => {
   ['menorah-lighting', 'menorah-glow'].forEach((id) => {
     const l = rl.lookById(id);
     assert.deepStrictEqual(l.lamp.color, [255, 150, 0], id);
-    assert.deepStrictEqual(l.kitchen, { colors: [[29, 79, 224], l.lamp.color], pct: 50 }, id);
+    assert.deepStrictEqual(l.kitchen, { colors: [[29, 79, 224], rl.KITCHEN_AMBER], pct: 50 }, id);
     const c = rl.catalog().find((x) => x.id === id).parts.kitchen;
-    assert.deepStrictEqual(c, { kitchen2: '#1d4fe0', kitchen1: '#ff9600', pct: 50 }, id);
+    assert.deepStrictEqual(c, { kitchen2: '#1d4fe0', kitchen1: '#ff8700', pct: 50 }, id);
   });
 });
 

@@ -100,6 +100,12 @@ const SKIP = ['check'];             // test patterns, not looks
 const SCREEN = ['night-light'];     // the TV's Whole room row (unchanged)
 const KITCHEN_PCT = 50;
 const NEAR = 30;                    // swatches this close (RGB distance) are one colour
+// The standard kitchen amber (Ian 12-08): what a Zigbee kitchen bulb shows to
+// match the floor lamp's amber. The lamp itself stays #ff9600; the same RGB
+// on the bulb looks yellower, so the bulb gets this redder one (about xy
+// 0.595, 0.390). Any look that hand-sets a kitchen bulb to the lamp's amber
+// uses this.
+const KITCHEN_AMBER = [255, 135, 0];
 
 // Ian's own values (2026-12-06), over what the mood gives.
 const HAND = {
@@ -114,10 +120,10 @@ const HAND = {
   },
   // Blue on the main bulb, purple on the other (the same as the swatches give).
   'chill-moving': { kitchen: { colors: [[42, 44, 255], [150, 40, 210]], pct: KITCHEN_PCT } },
-  // Kitchen 1 matches the floor lamp's amber #ff9600 (Ian 12-07); the wall's
-  // candle golds (#ffc45a, #ffa53c) look pale and green next to the lamp.
-  'menorah-lighting': { kitchen: { colors: [[29, 79, 224], [255, 150, 0]], pct: KITCHEN_PCT } },
-  'menorah-glow': { kitchen: { colors: [[29, 79, 224], [255, 150, 0]], pct: KITCHEN_PCT } }
+  // Kitchen 1 matches the floor lamp's amber (KITCHEN_AMBER, Ian 12-07/12-08);
+  // the wall's candle golds (#ffc45a, #ffa53c) look pale and green next to it.
+  'menorah-lighting': { kitchen: { colors: [[29, 79, 224], KITCHEN_AMBER], pct: KITCHEN_PCT } },
+  'menorah-glow': { kitchen: { colors: [[29, 79, 224], KITCHEN_AMBER], pct: KITCHEN_PCT } }
 };
 
 const isObj = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
@@ -557,4 +563,4 @@ function catalogLines(v) {
   });
 }
 
-module.exports = { FILE, PARTS, LABELS, LOOKS, MOOD_LOOKS, FX_LOOKS, PRESET_LOOKS, PRESET_WALL, FX_IDS, LIGHT_LOOKS, SCREEN, NEAR, KITCHEN_PCT, lookById, lightsIdFor, kitchenPick, catalog, defaults, cleanInclude, kitchenFromEnv, checkCommand, kitchenColors, createRoomLooks, lines, catalogLines };
+module.exports = { FILE, PARTS, LABELS, LOOKS, MOOD_LOOKS, FX_LOOKS, PRESET_LOOKS, PRESET_WALL, FX_IDS, LIGHT_LOOKS, SCREEN, NEAR, KITCHEN_PCT, KITCHEN_AMBER, lookById, lightsIdFor, kitchenPick, catalog, defaults, cleanInclude, kitchenFromEnv, checkCommand, kitchenColors, createRoomLooks, lines, catalogLines };
