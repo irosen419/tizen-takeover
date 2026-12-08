@@ -420,7 +420,9 @@ function planScale(plan, o) {
   let scale = part > 0 ? Math.min(1, (o.maxMa - F.BASE_MA) / part) : 1;
   const limit = o.maxMa - Math.max(1, 0.01 * o.maxMa);
   const all = frames.map((x) => x.f);
-  const rounded = (s) => Math.max.apply(null, all.map((f) => F.estimateMa(f.map((v) => Math.round(Math.min(255, v * s))), o.bri, o.ledMa)));
+  // Dithered frames can show a channel one level above its rounded value: plan on the level above.
+  const q = plan.dither === true ? Math.ceil : Math.round;
+  const rounded = (s) => Math.max.apply(null, all.map((f) => F.estimateMa(f.map((v) => q(Math.min(255, v * s))), o.bri, o.ledMa)));
   for (let tries = 0; tries < 400 && rounded(scale) > limit; tries++) scale *= 0.995;
   return scale;
 }
