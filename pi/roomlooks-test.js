@@ -419,9 +419,9 @@ check('view and lines: names in both languages, the switches, the last look', as
   const v = a.view({ catalog: true });
   assert.strictEqual(a.view().catalog, undefined);
   assert.deepStrictEqual(v.parts.map((p) => p.es), ['Pared', 'Lámpara', 'Barras', 'Cocina']);
-  const nl = v.looks.find((l) => l.id === 'night-light');
+  const nl = a.view().looks.find((l) => l.id === 'night-light');
   assert.deepStrictEqual([nl.es, v.last.id, v.last.result, v.busy], ['Luz nocturna', 'night-light', 'ok', false]);
-  assert.deepStrictEqual([v.looks.length, v.catalog.length, v.total], [64, 64, 64]);
+  assert.deepStrictEqual([v.looks, v.catalog.length, v.total, a.view().looks.length], [undefined, 64, 64, 64]);
   a.setFav('night-light', true);
   assert.deepStrictEqual(rl.lines(a.view()), ['Whole-room looks: 64 (./hub vibes looks lists them). They change: Wall, Lamp, Kitchen.', 'Favourites: Night light.', 'Last look: Night light (ok).']);
   assert.deepStrictEqual(rl.lines(rl.createRoomLooks(fakes({ kitchen: [] }).d).view()).slice(0, 2), ['Whole-room looks: 64 (./hub vibes looks lists them). They change: Wall, Lamp, Bars, Kitchen (not set up).', 'Favourites: none yet.']);
@@ -496,11 +496,14 @@ check('server: /vibes/include, /vibes/look and /vibes/fav from a screen, /api/vi
     assert.ok(c.body.ok && c.body.roomLooks.include.lamp === true, JSON.stringify(c.body));
     assert.strictEqual((await h.api('POST', '/api/command', { type: 'roomlook', data: { look: 'disco' } })).status, 400);
     // A favourite from a screen and from Home Assistant (its template sends text).
-    await new Promise((res) => setTimeout(res, 900));   // the screen door allows 3 at once, then one every 400 ms
     const fav = await request(P, 'POST', '/vibes/fav', { id: 'chill', on: true }, ORIGIN);
     assert.strictEqual(fav.status, 200, fav.text);
     assert.deepStrictEqual(fav.json.roomLooks.favs, ['chill']);
     assert.strictEqual((await request(P, 'POST', '/vibes/fav', { id: 'disco', on: true }, ORIGIN)).status, 400);
+    // Stars have their own limit: quick presses in a row all go through.
+    for (const id of ['rose-glow', 'moonlight', 'greenhouse', 'deep-sea', 'sunset']) assert.strictEqual((await request(P, 'POST', '/vibes/fav', { id: id, on: true }, ORIGIN)).status, 200, id);
+    await new Promise((res) => setTimeout(res, 1600));   // the stars' bucket fills again
+    for (const id of ['rose-glow', 'moonlight', 'greenhouse', 'deep-sea', 'sunset']) assert.strictEqual((await request(P, 'POST', '/vibes/fav', { id: id, on: false }, ORIGIN)).status, 200, id);
     const hf = await h.api('POST', '/api/command', { type: 'roomlook', data: { fav: 'octane', on: 'true' } });
     assert.deepStrictEqual(hf.body.roomLooks.favs, ['chill', 'octane']);
     // The live "vibes" resource carries the switches a moment later.

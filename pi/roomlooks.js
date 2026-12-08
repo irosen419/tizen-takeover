@@ -460,7 +460,8 @@ function createRoomLooks(deps) {
   // only; not in the live push).
   function view(opts) {
     const o = {
-      looks: SCREEN_LOOKS,
+      // With the catalog (Home Assistant's sensor, ./hub vibes looks) the small list is left out: the catalog has every look.
+      looks: opts && opts.catalog ? undefined : SCREEN_LOOKS,
       parts: PARTS.map((p) => ({ id: p, name: LABELS[p].name, es: LABELS[p].es })),
       include: Object.assign({}, include),
       favs: favs.slice(),
@@ -469,7 +470,7 @@ function createRoomLooks(deps) {
       busy: !!running,
       total: CATALOG.length
     };
-    if (opts && opts.catalog) o.catalog = CATALOG;
+    if (opts && opts.catalog) { delete o.looks; o.catalog = CATALOG; }
     return o;
   }
 
@@ -584,12 +585,12 @@ function createRoomLooks(deps) {
 
 // The lines ./hub vibes and the mailbox print.
 function lines(v) {
-  if (!isObj(v) || !Array.isArray(v.looks)) return [];
+  if (!isObj(v) || (!Array.isArray(v.looks) && typeof v.total !== 'number')) return [];
   const inc = isObj(v.include) ? v.include : {};
   const cn = isObj(v.can) ? v.can : {};
   const on = PARTS.filter((p) => inc[p]).map((p) => LABELS[p].name + (cn[p] === false ? ' (not set up)' : ''));
   const favs = Array.isArray(v.favs) ? v.favs.map((id) => { const l = lookById(id); return l ? l.name : id; }) : [];
-  const out = ['Whole-room looks: ' + v.looks.length + ' (./hub vibes looks lists them). They change: ' + (on.length ? on.join(', ') : 'nothing (every part switched off)') + '.',
+  const out = ['Whole-room looks: ' + (typeof v.total === 'number' ? v.total : v.looks.length) + ' (./hub vibes looks lists them). They change: ' + (on.length ? on.join(', ') : 'nothing (every part switched off)') + '.',
     'Favourites: ' + (favs.length ? favs.join(', ') : 'none yet') + '.'];
   if (isObj(v.last)) {
     const l = lookById(v.last.id);

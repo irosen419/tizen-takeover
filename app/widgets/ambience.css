@@ -882,7 +882,7 @@ body.tablet .am-rtog { padding-top: 0.6rem; padding-bottom: 0.65rem; }
 .am-lempty { padding: 0.6rem 0 0.8rem; font-size: 1rem; line-height: 1.45; color: var(--text-3); max-width: 36rem; }
 
 .am-lgrid { display: flex; flex-wrap: wrap; margin-right: -0.6rem; }
-.am-lcell { display: flex; width: 33.333%; padding: 0 0.6rem 0.6rem 0; -webkit-box-sizing: border-box; box-sizing: border-box; }
+.am-lkcell { display: flex; width: 33.333%; padding: 0 0.6rem 0.6rem 0; -webkit-box-sizing: border-box; box-sizing: border-box; }
 .am-lk,
 .am-lmore {
   position: relative;
@@ -961,7 +961,7 @@ body.tablet .am-lk-star { opacity: 1; width: 1.5rem; height: 1.5rem; top: 0.45re
 .am-lmore-tx { display: block; font-size: 0.9rem; line-height: 1.4; color: var(--text-3); }
 .am-lmore.is-focused { border-color: var(--focus); border-style: solid; background: var(--card-2); }
 
-.am-page.is-full .am-lcell { width: 20%; }
+.am-page.is-full .am-lkcell { width: 20%; }
 .am-page.is-full .am-lk, .am-page.is-full .am-lmore { min-height: 6.4rem; padding: 1.1rem 1.1rem 0.7rem; border-radius: 1.2rem; }
 .am-page.is-full .am-lk-name { font-size: 1.2rem; max-height: 3.2rem; }
 .am-page.is-full .am-lk-tx { font-size: 0.92rem; }
@@ -970,7 +970,7 @@ body.tablet .am-lk-star { opacity: 1; width: 1.5rem; height: 1.5rem; top: 0.45re
 .am-page.is-full .am-rtog-tx { font-size: 1.1rem; }
 .am-page.is-full .am-lhead { margin-top: 0.9rem; }
 @media (max-width: 700px) {
-  .am-lcell, .am-page.is-full .am-lcell { width: 50%; }
+  .am-lkcell, .am-page.is-full .am-lkcell { width: 50%; }
   .am-lhead .am-rtogs { -webkit-box-pack: start; justify-content: flex-start; }
 }
 

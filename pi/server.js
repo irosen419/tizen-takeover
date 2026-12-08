@@ -1517,6 +1517,17 @@ function start(options) {
     dataDir: dataDir, log: log, moods: moods, musicLights: musicLights, ha: lightsHa,
     kitchen: roomLooksLib.kitchenFromEnv(opt.ambienceEnv || {}), onChange: () => vibesSoon()
   });
+  // Stars from a screen: 10 at once, then one every 150 ms (each one writes data/room-looks.json).
+  let favTokens = 10;
+  let favAt = Date.now();
+  function favAllowed() {
+    const t = Date.now();
+    favTokens = Math.min(10, favTokens + (t - favAt) / 150);
+    favAt = t;
+    if (favTokens < 1) return false;
+    favTokens -= 1;
+    return true;
+  }
   // { look } applies a look, { part, on } flips a switch, { fav, on } stars one: { status, body, note } for any door.
   function roomLookCall(body, by) {
     return Promise.resolve().then(() => {
@@ -3481,8 +3492,9 @@ function start(options) {
       return undefined;
     }
     if (route === '/vibes/look' || route === '/vibes/include' || route === '/vibes/fav') {
-      // A whole-room look ({ id }), one of its part switches ({ part, on }) or a favourite ({ id, on }) from a screen. Rate-limited like Ambience.
-      if (!lights.screenAllowed()) {
+      // A whole-room look ({ id }), one of its part switches ({ part, on }) or a favourite ({ id, on }) from a screen.
+      // Rate-limited like Ambience; a star touches no light, so stars have their own, quicker limit.
+      if (route === '/vibes/fav' ? !favAllowed() : !lights.screenAllowed()) {
         req.resume();
         return sendJson(res, 429, { ok: false, error: 'slow down' }, cors);
       }

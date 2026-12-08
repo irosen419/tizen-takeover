@@ -130,7 +130,7 @@ check('whole room package: sensor.vibes_room, script.vibes_night_light and the h
   const n = rl0.LOOKS.length + 1 + 8;
   // Favourites: an attribute (not the list of looks: too big for the recorder) and a script with the look as a field.
   assert.ok(y.indexOf('        json_attributes: [favs, parts, include, can, last]\n') >= 0);
-  assert.ok(y.indexOf('  vibes_favourite:\n') >= 0 && y.indexOf('data: {"fav": "{{ look }}", "on": "{{ \'true\' if favourite else \'false\' }}"}') >= 0);
+  assert.ok(y.indexOf('  vibes_favourite:\n') >= 0 && y.indexOf('data: {"fav": "{{ look }}", "on": "{{ \'true\' if (favourite | default(true)) else \'false\' }}"}') >= 0);
   rl0.LOOKS.forEach((l) => assert.ok(y.indexOf('                value: ' + l.id + '\n') >= 0, 'favourite option ' + l.id));
   assert.deepStrictEqual(rl0.checkCommand({ fav: 'chill', on: 'true' }), { fav: 'chill', on: true });
   assert.strictEqual(rl0.LOOKS.length, 64);

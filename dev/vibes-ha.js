@@ -351,7 +351,7 @@ function roomPackageYaml(opt) {
     '          boolean: {}',
     '    sequence:'
   );
-  out.push.apply(out, roomCall('{"fav": "{{ look }}", "on": "{{ \'true\' if favourite else \'false\' }}"}', 6));
+  out.push.apply(out, roomCall('{"fav": "{{ look }}", "on": "{{ \'true\' if (favourite | default(true)) else \'false\' }}"}', 6));
   out.push('', 'template:', '  - switch:');
   roomLooks.PARTS.forEach((p) => {
     const name = roomLooks.LABELS[p].name;

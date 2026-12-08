@@ -1336,6 +1336,7 @@
   var incAsk = {};          // part -> { on, at } a switch on its way
   var favAsk = {};          // look id -> { on, at } a star on its way
   var favEdit = false;      // Pick favourites is on: OK on a look stars it
+  var favKeep = {};         // looks un-starred while picking: they stay under Favourites until picking ends
   var looksShown = 0;       // cards drawn past the first screenful ("N more")
   var lastLook = '';        // the data-key focused last in the section (for Up and Down back to it)
   var filter = null;        // 'all', 'still', 'moving', 'music' or 'favs' (read once from this screen)
@@ -1373,7 +1374,7 @@
       var raw = list(l.sw);
       for (var k = 0; k < raw.length && sw.length < 4; k++) if (hexOr(raw[k])) sw.push(raw[k]);
       out.push({ id: l.id, name: str(l.name, 40), es: str(l.es, 48) || str(l.name, 40), color: hexOr(l.color) || sw[0] || '#ffd6aa', sw: sw,
-        mo: typeof l.mo === 'string' ? str(l.mo, 16) : 'still', mu: l.mu === true, w: str(l.w, 40), l: str(l.l, 48) });
+        mo: typeof l.mo === 'string' ? str(l.mo, 16) : 'still', mu: l.mu === true, k: str(l.k, 12) || 'mood', w: str(l.w, 40), l: str(l.l, 48) });
     }
     return out;
   }
@@ -1394,7 +1395,7 @@
 
   // Still, Moving or With music: one each, so the three filters split the looks.
   function moveOf(l) { return l.mu ? 'music' : l.mo === 'still' ? 'still' : 'moving'; }
-  function passes(r, l, f) { return f === 'all' || (f === 'favs' ? isFav(r, l.id) : moveOf(l) === f); }
+  function passes(r, l, f) { return f === 'all' || (f === 'favs' ? isFav(r, l.id) || (favEdit && favKeep[l.id] === true) : moveOf(l) === f); }
 
   function filterNow() {
     if (!filter) {
@@ -1404,24 +1405,28 @@
     return filter;
   }
 
-  // The look on now: its wall (mood or effect) is on the wall, else (wall not
-  // in use) its lamp and bars preset is on. Two that share a wall effect: the
-  // last look picked, else the first.
+  // The look on now. Each look scores 2 when the wall shows its mood or
+  // effect (a mood look for a mood, any other look for an effect: the Aurora
+  // mood and the Aurora effect share an id) and 1 when the lamp and bars show
+  // its preset. The last look picked wins while any of it still shows (so a
+  // look set with the Wall switched off is still the one on); otherwise the
+  // highest score, the first in the list on a tie.
   function activeLook(r, all) {
     if (roomAsk && now() - roomAsk.at < PENDING_MS) return roomAsk.id;
     var w = (vibes && vibes.wall) || {}, lp = (vibes && vibes.lamps) || {};
     var wid = w.state === 'on' && typeof w.id === 'string' ? w.id : '';
+    var wfx = w.kind === 'fx';
     var lid = lp.state === 'on' && typeof lp.id === 'string' ? lp.id : '';
     var last = r.last && typeof r.last.id === 'string' ? r.last.id : '';
-    var hits = [];
+    var best = '', top = 0;
     for (var i = 0; i < all.length; i++) {
       var l = all[i];
-      var lit = !!lid && (lid === l.l || lid === 'room-' + l.id || lid === 'room-' + l.id + '-lamp' || lid === 'room-' + l.id + '-bars');
-      if ((wid && l.w === wid) || (!wid && lit)) hits.push(l.id);
+      var score = (wid && l.w === wid && wfx === (l.k !== 'mood') ? 2 : 0) +
+        (lid && (lid === l.l || lid === 'room-' + l.id || lid === 'room-' + l.id + '-lamp' || lid === 'room-' + l.id + '-bars') ? 1 : 0);
+      if (score && l.id === last) return last;
+      if (score > top) { top = score; best = l.id; }
     }
-    if (!hits.length) return '';
-    for (var k = 0; k < hits.length; k++) if (hits[k] === last) return last;
-    return hits[0];
+    return best;
   }
 
   // "Wall · Lamp · Kitchen": what a look changes now.
@@ -1449,7 +1454,7 @@
   }
 
   function lookCard(grid, r, l, active) {
-    var cell = el('div', 'am-lcell', grid);
+    var cell = el('div', 'am-lkcell', grid);
     var fav = isFav(r, l.id);
     var sending = !!roomAsk && roomAsk.id === l.id && now() - roomAsk.at < PENDING_MS;
     var on = l.id === active;
@@ -1487,7 +1492,6 @@
     if (!r) return false;
     var all = roomLooks(r);
     var f = filterNow();
-    root.className += ' has-looks';
     var sec = el('div', 'am-sec am-sec-lk' + (favEdit ? ' is-editing' : ''), root);
     sec.setAttribute('role', 'group');
     sec.setAttribute('aria-label', T('looksTitle', 'Looks'));
@@ -1519,7 +1523,7 @@
     fr.setAttribute('aria-label', T('looksFilter', 'Show'));
     for (var i = 0; i < FILTERS.length; i++) {
       var id = FILTERS[i], n = 0;
-      for (var k = 0; k < all.length; k++) if (passes(r, all[k], id)) n++;
+      for (var k = 0; k < all.length; k++) if (id === 'favs' ? isFav(r, all[k].id) : passes(r, all[k], id)) n++;
       var chip = el('div', 'f am-lf' + (id === f ? ' is-on' : ''), fr);
       chip.setAttribute('role', 'radio');
       chip.setAttribute('aria-checked', id === f ? 'true' : 'false');
@@ -1552,7 +1556,7 @@
     for (var b = upto; b < shown.length; b++) if (shown[b].id === active) upto = b + 1;
     for (var c = 0; c < upto; c++) lookCard(grid, r, shown[c], active);
     if (upto < shown.length) {
-      var cell = el('div', 'am-lcell', grid);
+      var cell = el('div', 'am-lkcell', grid);
       var more = el('div', 'f am-lmore', cell);
       more.setAttribute('role', 'button');
       more.setAttribute('data-key', 'lmore');
@@ -1691,6 +1695,7 @@
     if (!r || !lookOf(r, id)) return;
     var mine = { on: !isFav(r, id), at: now() };
     favAsk[id] = mine;
+    if (!mine.on) favKeep[id] = true;
     redraw();
     post('/vibes/fav', { id: id, on: mine.on }, safe(function (err, res, code) {
       if (favAsk[id] !== mine) return;
@@ -1704,12 +1709,14 @@
   function pressFilter(id) {
     if (id === 'edit') {
       favEdit = !favEdit;
+      favKeep = {};
       setNote(favEdit ? T('looksEditOn', 'Picking favourites: OK on a look stars it. Back when done.') : T('looksEditOff', 'Favourites kept'), 'ok');
       redraw();
       return;
     }
     if (FILTERS.indexOf(id) < 0 || id === filterNow()) return;
     filter = id;
+    favKeep = {};
     looksShown = 0;
     lastLook = '';
     lsSet(FILTER_KEY, id);
@@ -2267,6 +2274,7 @@
     onClose: function () {
       pick = null;
       favEdit = false;
+      favKeep = {};
       looksShown = 0;
       lastLook = '';
       followPress++;   // an answer still on its way opens no choices on a later panel
@@ -2283,6 +2291,12 @@
   // For tests: what the widget holds (never sent anywhere).
   window.HUB_AMBIENCE_DEBUG = function () {
     return { pendingScene: pendingScene, pendingLight: Object.keys(pendingLight), note: note && note.text, follow: follow, pick: pick && pick.effects.length, vibes: !!vibes, undo: undoShown() };
+  };
+  // For tests: which look a given "vibes" would mark on (nothing is kept or sent).
+  window.HUB_AMBIENCE_DEBUG.activeFor = function (v) {
+    var keep = vibes;
+    vibes = v;
+    try { var r = roomOf(); return r ? activeLook(r, roomLooks(r)) : null; } finally { vibes = keep; }
   };
   return w;
 })());

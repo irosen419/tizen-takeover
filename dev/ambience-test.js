@@ -594,6 +594,8 @@ async function main() {
     assert(r.every((c) => c.inside && !c.nameClipped && !c.valClipped), 'clipped or outside: ' + JSON.stringify(r));
     assert(!r[0].bar && r[1].bar && r[2].bar, 'only the dimmable lamps have a level bar: ' + JSON.stringify(r));
     assert(r[0].h === r[1].h && r[1].h === r[2].h, 'cards one height: ' + JSON.stringify(r));
+    const widths = await p.evaluate(() => [].map.call(document.querySelectorAll('#panel .am-lcard'), (c) => Math.round(c.getBoundingClientRect().width)));
+    assert(widths[0] > 150 && widths[0] === widths[1] && widths[1] === widths[2], 'cards one width, each filling its cell: ' + widths);
     const clears = await p.evaluate(() => document.querySelectorAll('#panel .am-lights .am-lclear').length);
     assert(clears === 1, 'each row of cards ends with a clear: ' + clears);
     assert(/^Encendido/.test(r[0].text) && /Luces de cultivo/.test(r[0].text), 'the plug reads on, its name under it: ' + r[0].text);
@@ -770,7 +772,10 @@ async function main() {
     await until(async () => (await sub(page)).text.indexOf(name + ' is on') === 0, 8000, 'no result note: ' + (await sub(page)).text);
     const v = (await request(env.pi.port, 'GET', '/api/vibes/looks')).body.roomLooks;
     assert(v.last && v.last.id === next[12] && v.last.parts.lamp === 'left' && v.last.parts.bars === 'ok' && v.last.parts.kitchen === 'skipped', JSON.stringify(v.last));
-    await until(() => page.evaluate((k) => { const c = document.querySelector('#panel [data-lk="' + k + '"]'); return c && /is-active/.test(c.className) && /On now/.test(c.textContent); }, next[12]), 5000, name + ' not marked on');
+    await until(() => page.evaluate((k) => { const c = document.querySelector('#panel [data-lk="' + k + '"]'); return c && /is-active/.test(c.className) && /On now/.test(c.textContent); }, next[12]), 5000, name + ' not marked on').catch(async (e) => {
+      const st = (await request(env.pi.port, 'GET', '/api/vibes/now')).body;
+      throw new Error(e.message + ' ' + JSON.stringify({ wall: st.wall, lamps: st.lamps, last: st.roomLooks && st.roomLooks.last }));
+    });
     assert(await focused(page) === 'lk:' + next[12], 'focus stays: ' + await focused(page));
     // Back as it was for the checks after this one.
     await request(env.pi.port, 'POST', '/api/vibes/looks', { part: 'lamp', on: true });
@@ -808,6 +813,30 @@ async function main() {
     await key(p, 'Enter');
     await until(() => p.evaluate((k) => [].map.call(document.querySelectorAll('#panel .am-lk'), (c) => c.getAttribute('data-lk')).join() === k, star), 4000, 'Favourites shows the wrong looks');
     assert(await p.evaluate(() => document.querySelector('#panel [data-lf="favs"] .am-lf-n').textContent) === '1', 'the count');
+    // Picking again under Favourites: OK takes the star off, the card stays (focus too) until picking ends.
+    await key(p, 'ArrowRight');
+    await key(p, 'Enter');
+    await key(p, 'ArrowDown');
+    assert(await focused(p) === 'lk:' + star, 'on the favourite: ' + await focused(p));
+    await sleep(200);
+    await key(p, 'Enter');
+    await until(async () => (await request(env.pi.port, 'GET', '/api/vibes/looks')).body.roomLooks.favs.length === 0, 4000, 'the star stayed');
+    await sleep(300);
+    assert(await focused(p) === 'lk:' + star, 'focus stays on the card: ' + await focused(p));
+    assert(await p.evaluate(() => document.querySelector('#panel [data-lf="favs"] .am-lf-n').textContent) === '0', 'the count follows');
+    await key(p, 'Escape');
+    await until(() => p.evaluate(() => !document.querySelector('#panel .am-lk')), 4000, 'the card stayed after picking');
+    await request(env.pi.port, 'POST', '/api/vibes/looks', { fav: star, on: true });
+    // "On now": the Aurora mood and the Aurora effect share an id; a look set with the Wall off is still the one on.
+    const act = (v) => p.evaluate((x) => window.HUB_AMBIENCE_DEBUG.activeFor(x), v);
+    const base = (await request(env.pi.port, 'GET', '/live/state', undefined, { headers: { Origin: env.PAGE }, token: false })).body.resources.vibes.data;
+    const mk = (wall, lamps, last) => Object.assign({}, base, { wall: wall, lamps: lamps, roomLooks: Object.assign({}, base.roomLooks, { last: last }) });
+    assert(await act(mk({ state: 'on', kind: 'fx', id: 'aurora' }, { state: 'off' }, null)) === 'aurora-curtains', 'the Aurora effect');
+    assert(await act(mk({ state: 'on', kind: 'mood', id: 'aurora' }, { state: 'off' }, null)) === 'aurora', 'the Aurora mood');
+    assert(await act(mk({ state: 'on', kind: 'fx', id: 'colorwaves' }, { state: 'on', id: 'octane' }, null)) === 'octane', 'Colorwaves and the Octane preset: Octane');
+    assert(await act(mk({ state: 'on', kind: 'mood', id: 'moonlight' }, { state: 'on', id: 'room-octane-bars' }, { id: 'octane', result: 'ok', parts: { wall: 'left' } })) === 'octane', 'Octane with the Wall off');
+    assert(await act(mk({ state: 'on', kind: 'mood', id: 'moonlight' }, { state: 'on', id: 'room-octane-bars' }, null)) === 'moonlight', 'no last look: the wall wins');
+    assert(await act(mk({ state: 'off' }, { state: 'idle' }, { id: 'octane', result: 'ok', parts: {} })) === '', 'nothing on');
     await p.evaluate(() => localStorage.removeItem('homeHub.vibes.looksFilter.v1'));
     await p.ctx.close();
     // A tablet: a finger on a star stars it (it does not set the look).
