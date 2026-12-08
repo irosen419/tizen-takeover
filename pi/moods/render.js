@@ -24,7 +24,10 @@
  *   palette   -> palette { spans: spread (0.1 to 8), level: the top of its range }
  *   chase     -> comet: an optional solid base + chase { width: tail, speed: bulbs a lap };
  *                stripes: solid in colour 2 + chase in colour 1 { width: period / 2, gap: period }
- *   candle    -> solid in colour 1 + a quick sparkle toward a dimmer colour (the flicker)
+ *   candle    -> solid in colour 1 + a quick sparkle toward a dimmer colour (the flicker);
+ *                `flicker` { density, rise, hold, fall } slows it (a calm candle), and
+ *                `lift` { color, level, density, rise, hold, fall } adds a rarer
+ *                sparkle up toward a brighter colour, bulb by bulb
  *   strike    -> a sparse, very short sparkle (random strikes; the general
  *                renderer has no whole-frame flash)
  *   sweep     -> a solid base + one sweep layer for the painting's top and bottom
@@ -163,9 +166,19 @@ function mapLayer(L, ranges, lvl, t, ctx, sx) {
     if (cs.length) {
       out.push({ kind: 'solid', ranges, color: cs[0], level: round(lv) });
       const dim = cs[cs.length - 1];
-      // render.candleSlow (Dinner party: 2, Ian 12-08) stretches the flicker's times.
+      // L.flicker: the dip's own timing (a calmer candle); else Dinner party's quick one,
+      // its times stretched by render.candleSlow (Dinner party: 2, Ian 12-08).
+      const f = L.flicker || {};
       const k = ctx.candleSlow || 1;
-      out.push({ kind: 'sparkle', ranges, color: dim, level: round(clamp(lv * (L.low == null ? 0.35 : L.low), 0, 1)), density: 0.5, rise: round(0.08 * k, 3), hold: [round(0.05 * k, 3), round(0.3 * k, 3)], fall: round(0.2 * k, 3) });
+      out.push({
+        kind: 'sparkle', ranges, color: dim, level: round(clamp(lv * (L.low == null ? 0.35 : L.low), 0, 1)),
+        density: f.density != null ? f.density : 0.5, rise: f.rise != null ? f.rise : round(0.08 * k, 3),
+        hold: f.hold ? f.hold.slice() : [round(0.05 * k, 3), round(0.3 * k, 3)], fall: f.fall != null ? f.fall : round(0.2 * k, 3),
+      });
+      // L.lift: now and then a bulb brightens a little toward its own colour (the flame rising).
+      const u = L.lift;
+      const c = u && col(u.color);
+      if (c) out.push({ kind: 'sparkle', ranges, color: c, level: round(clamp(lv * u.level, 0, 1)), density: u.density, rise: u.rise, hold: u.hold.slice(), fall: u.fall });
     }
   } else if (L.kind === 'strike') {
     const c = col(L.color);
@@ -317,14 +330,14 @@ function generalPlan(mood, ctx) {
     layers = [{ kind: 'solid', ranges: [[0, wall.lastLit]], color: '#000000', level: 0 }];
   }
   if (layers.length > MAX_LAYERS) throw new Error('mood needs more than ' + MAX_LAYERS + ' layers');
-  return {
+  return Object.assign({
     v: 1, id: mood.id, engine: 'mood', leds: wall.leds, fps: r.fps, maxMa: r.maxMa,
     drift: { cycleSeconds: r.drift && r.drift.cycleSeconds != null ? r.drift.cycleSeconds : null, spans: r.drift && r.drift.spans != null ? r.drift.spans : 1 },
     groups: r.groups != null ? r.groups : 1,
     black: blackRanges(wall),
     layers,
     events: eventsOf(r),
-  };
+  }, r.dither === true ? { dither: true } : {});
 }
 
 function compileRender(mood, ctx) {

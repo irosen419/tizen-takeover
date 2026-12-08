@@ -57,10 +57,10 @@ check('Night light keeps Ian\'s colours', () => {
 
 check('the catalog: every mood but check is one look, ids unique, each with wall, lamp, bars and kitchen', () => {
   const moods = require('./moods/moods.json').moods;
-  assert.strictEqual(rl.MOOD_LOOKS.length, 42);
-  assert.strictEqual(rl.LOOKS.length, 63);
+  assert.strictEqual(rl.MOOD_LOOKS.length, 44);
+  assert.strictEqual(rl.LOOKS.length, 64);
   assert.deepStrictEqual(rl.MOOD_LOOKS.map((l) => l.id), moods.map((m) => m.id).filter((id) => id !== 'check'));
-  assert.deepStrictEqual(rl.LOOKS.slice(0, 42), rl.MOOD_LOOKS);
+  assert.deepStrictEqual(rl.LOOKS.slice(0, 44), rl.MOOD_LOOKS);
   const ids = rl.catalog().map((l) => l.id);
   assert.strictEqual(new Set(ids).size, ids.length);
   rl.MOOD_LOOKS.forEach((l) => {
@@ -114,13 +114,16 @@ check('favourites: on and off, kept in the file in catalog order, unknown ids dr
 
 check('wall effects and board presets: one look each after the moods, with lamp, bars and kitchen from their colours', () => {
   const fx = require('./moods/effects.json');
-  assert.strictEqual(rl.FX_LOOKS.length, 19);
-  // Every effect and board preset but Candle (Ian took it out of the looks 12-08).
+  assert.strictEqual(rl.FX_LOOKS.length, 18);
+  // Every effect and board preset but Candle (Ian took it out of the looks 12-08; the
+  // Pi-drawn Candle flicker mood replaces it) and Breathe (the Pi-drawn Breathe mood
+  // takes the effect look's place and id).
   assert.deepStrictEqual(rl.FX_DROP, ['candle']);
   assert.ok(fx.effects.some((e) => e.id === 'candle'));
   assert.strictEqual(rl.lookById('candle'), null);
-  assert.deepStrictEqual(rl.FX_LOOKS.map((l) => l.wall.fx), fx.effects.map((e) => e.id).filter((id) => id !== 'candle').concat(fx.presets.map((e) => e.id)));
-  assert.deepStrictEqual(rl.LOOKS.slice(42, 61), rl.FX_LOOKS);
+  assert.deepStrictEqual(rl.FX_LOOKS.map((l) => l.wall.fx), fx.effects.map((e) => e.id).filter((id) => id !== 'candle' && id !== 'breathe').concat(fx.presets.map((e) => e.id)));
+  assert.deepStrictEqual(rl.LOOKS.slice(44, 62), rl.FX_LOOKS);
+  assert.deepStrictEqual([rl.lookById('breathe').wall, rl.lookById('candle-flicker').wall], [{ mood: 'breathe' }, { mood: 'candle-flicker' }]);
   // The Aurora effect shares the Aurora mood's id: its look is Aurora curtains.
   const ac = rl.lookById('aurora-curtains');
   assert.deepStrictEqual([ac.name, ac.es, ac.wall, ac.kind], ['Aurora curtains', 'Cortinas de aurora', { fx: 'aurora' }, 'effect']);
@@ -140,7 +143,7 @@ check('wall effects and board presets: one look each after the moods, with lamp,
   assert.deepStrictEqual(rp.kitchen.colors, [[226, 69, 47], [240, 138, 44]]);
   // Pacifica keeps its own blues (its swatch); motion follows the wall's.
   assert.deepStrictEqual([rl.lookById('pacifica').sw[0], rl.lookById('pacifica').motion], ['#0c6fa8', 'drift']);
-  assert.deepStrictEqual(['twinklefox', 'lighthouse', 'breathe'].map((id) => rl.lookById(id).motion), ['wave', 'wave', 'wave']);
+  assert.deepStrictEqual(['twinklefox', 'lighthouse', 'breathe', 'candle-flicker'].map((id) => rl.lookById(id).motion), ['wave', 'wave', 'wave', 'still']);
   // A saved preset: its swatch, drift for a moving lake.
   const lk = rl.lookById('lake-1');
   assert.deepStrictEqual([lk.kind, lk.group, lk.motion, lk.sw[0]], ['preset', 'saved', 'drift', '#2a6fb0']);
@@ -213,7 +216,7 @@ check('Rainforest, Thunderstorm and Chill: one look each; the preset\'s lamp and
 check('lamp and bars presets no mood uses (Octane, Warm drift): one look each after the effects, a wall effect in their colours', () => {
   const pre = require('./lights/looks').BUILT_IN;
   assert.deepStrictEqual(rl.PRESET_LOOKS.map((l) => l.id), ['octane', 'warm-drift']);
-  assert.deepStrictEqual(rl.LOOKS.slice(61), rl.PRESET_LOOKS);
+  assert.deepStrictEqual(rl.LOOKS.slice(62), rl.PRESET_LOOKS);
   // Every built-in preset is a look: through a mood that uses it, or as its own.
   pre.forEach((p) => assert.strictEqual(rl.LOOKS.filter((l) => l.preset === p.id && (l.id === p.id || l.wall.mood)).length >= 1, true, p.id));
   pre.forEach((p) => assert.strictEqual(rl.catalog().filter((c) => c.id === p.id).length, 1, p.id));
@@ -310,6 +313,7 @@ const HAND_SET = {
   'dinner-party': [['#ff7800', 75], ['#ff8700', 50]],
   'candle-glow': [['#ff7800', 75], ['#ff6e0a', 20]],
   breathe: [['#ff7800', 75], ['#ff8700', 50]],
+  'candle-flicker': [['#ff7800', 75], ['#ff8700', 50]],
   'movie-night': [['#ff6e0a', 20], ['#ff6e0a', 20]],
   'warm-glow': [['#ffa957', 50], ['#ffa957', 50]]
 };
@@ -339,7 +343,7 @@ check('a look sends each kitchen bulb its own brightness (Sunset: main 100%, oth
 
 check('lamp and bars presets for the store: all pass its check; both, lamp only (bars kept), bars only (lamp kept)', () => {
   const ids = rl.LIGHT_LOOKS.map((l) => l.id);
-  assert.strictEqual(ids.length, 63 * 3);
+  assert.strictEqual(ids.length, 64 * 3);
   assert.strictEqual(new Set(ids).size, ids.length);
   const lampOnly = rl.LIGHT_LOOKS.find((l) => l.id === 'room-aurora-lamp');
   assert.deepStrictEqual([lampOnly.bars, lampOnly.motion, lampOnly.lamp.palette], [{ keep: true }, 'drift', 'aurora']);
@@ -477,12 +481,12 @@ check('view and lines: names in both languages, the switches, the last look', as
   assert.deepStrictEqual(v.parts.map((p) => p.es), ['Pared', 'Lámpara', 'Barras', 'Cocina']);
   const nl = a.view().looks.find((l) => l.id === 'night-light');
   assert.deepStrictEqual([nl.es, v.last.id, v.last.result, v.busy], ['Luz nocturna', 'night-light', 'ok', false]);
-  assert.deepStrictEqual([v.looks, v.catalog.length, v.total, a.view().looks.length], [undefined, 63, 63, 63]);
+  assert.deepStrictEqual([v.looks, v.catalog.length, v.total, a.view().looks.length], [undefined, 64, 64, 64]);
   a.setFav('night-light', true);
-  assert.deepStrictEqual(rl.lines(a.view()), ['Whole-room looks: 63 (./hub vibes looks lists them). They change: Wall, Lamp, Kitchen.', 'Favourites: Night light.', 'Last look: Night light (ok).']);
-  assert.deepStrictEqual(rl.lines(rl.createRoomLooks(fakes({ kitchen: [] }).d).view()).slice(0, 2), ['Whole-room looks: 63 (./hub vibes looks lists them). They change: Wall, Lamp, Bars, Kitchen (not set up).', 'Favourites: none yet.']);
+  assert.deepStrictEqual(rl.lines(a.view()), ['Whole-room looks: 64 (./hub vibes looks lists them). They change: Wall, Lamp, Kitchen.', 'Favourites: Night light.', 'Last look: Night light (ok).']);
+  assert.deepStrictEqual(rl.lines(rl.createRoomLooks(fakes({ kitchen: [] }).d).view()).slice(0, 2), ['Whole-room looks: 64 (./hub vibes looks lists them). They change: Wall, Lamp, Bars, Kitchen (not set up).', 'Favourites: none yet.']);
   const cl = rl.catalogLines(v);
-  assert.strictEqual(cl.length, 63);
+  assert.strictEqual(cl.length, 64);
   assert.ok(cl.indexOf('sunset: Sunset; kitchen #ff7800 and #ff6a3d at 100% and 50%') >= 0, cl.join('\n'));
   assert.ok(cl.indexOf('movie-night: Movie night; kitchen #ff6e0a at 20%') >= 0, cl.join('\n'));
   assert.ok(cl.indexOf('aurora-curtains: Aurora curtains (the wall effect aurora); kitchen #3fd08a and #3a7bd5 at 50%') >= 0, cl.join('\n'));
@@ -568,7 +572,7 @@ check('server: /vibes/include, /vibes/look and /vibes/fav from a screen, /api/vi
     await new Promise((res) => setTimeout(res, 300));
     const live = (await request(P, 'GET', '/live/state')).json.resources.vibes;
     assert.ok(live.data.roomLooks && live.data.roomLooks.include.lamp === true && live.data.roomLooks.last.id === 'night-light', JSON.stringify(live.data.roomLooks));
-    assert.deepStrictEqual([live.data.roomLooks.favs, live.data.roomLooks.looks.length], [['chill', 'octane'], 63]);
+    assert.deepStrictEqual([live.data.roomLooks.favs, live.data.roomLooks.looks.length], [['chill', 'octane'], 64]);
     assert.strictEqual((await request(P, 'GET', '/api/vibes/looks')).status, 401);
     // No entity id or token in a log line.
     logs.forEach((l) => assert.ok(!/example_|mock-ha-token/.test(l), l));

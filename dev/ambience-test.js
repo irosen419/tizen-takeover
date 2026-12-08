@@ -730,8 +730,8 @@ async function main() {
       };
     });
     assert(r.afterNow, 'Looks sits right under Now');
-    assert(r.label === 'Looks63' && r.first === 'Match the art' && /gradient/.test(r.band), JSON.stringify(r));
-    assert(r.filters === 'all:All63|still:Still21|moving:Moving30|music:With music12|favs:Favourites0|edit:Pick favourites', 'filters ' + r.filters);
+    assert(r.label === 'Looks64' && r.first === 'Match the art' && /gradient/.test(r.band), JSON.stringify(r));
+    assert(r.filters === 'all:All64|still:Still21|moving:Moving31|music:With music12|favs:Favourites0|edit:Pick favourites', 'filters ' + r.filters);
     // This Pi has no kitchen bulbs (KITCHEN_HA_LIGHTS): Kitchen dashed; Wall as the Pi says.
     const can = (await request(env.pi.port, 'GET', '/api/vibes/looks')).body.roomLooks.can;
     assert(r.togs.join('|') === 'Wall:true' + (can.wall ? '' : ':na') + '|Lamp:true|Bars:true|Kitchen:true:na', 'switches ' + r.togs.join('|'));

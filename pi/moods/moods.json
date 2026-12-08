@@ -91,6 +91,32 @@
       "needs": [],
       "fallback": null
     },
+    "v-breathe-slow": {
+      "for": "vase",
+      "name": "Slow breath",
+      "es": "Respiración lenta",
+      "desc": "Each vase swells and fades very slowly, with no visible steps.",
+      "descEs": "Cada jarrón sube y baja muy despacio, sin saltos visibles.",
+      "wled": { "fx": "breathe" },
+      "pi": [{ "kind": "breathe", "color": "$vase", "low": 0.45, "period": 9 }],
+      "pv": { "base": "$vase", "anim": "breathe" },
+      "needs": [],
+      "fallback": null
+    },
+    "v-candle-calm": {
+      "for": "vase",
+      "name": "Calm candle",
+      "es": "Vela tranquila",
+      "desc": "A slow, gentle candle flicker, bulb by bulb.",
+      "descEs": "Un parpadeo de vela lento y suave, foco por foco.",
+      "wled": { "fx": "candle" },
+      "pi": [{ "kind": "candle", "colors": ["$vase", "#c9641c"], "low": 0.6,
+        "flicker": { "density": 0.35, "rise": 0.35, "hold": [0.2, 0.9], "fall": 0.7 },
+        "lift": { "color": "#ffb866", "level": 1.2, "density": 0.15, "rise": 0.5, "hold": [0.3, 1.2], "fall": 0.9 } }],
+      "pv": { "base": "$vase", "anim": "flicker" },
+      "needs": [],
+      "fallback": null
+    },
     "v-fireflies": {
       "for": "vase",
       "name": "Fireflies",
@@ -288,6 +314,35 @@
       "wled": { "fx": "candle", "sx": 90, "col": ["#ff9b3d"] },
       "pi": [{ "kind": "candle", "colors": ["$col1", "#ffb35c"], "low": 0.35 }],
       "pv": { "base": "#ff9b3d", "anim": "flicker", "sw": ["#ff9b3d", "#ffb35c"] },
+      "needs": [],
+      "fallback": null
+    },
+    "h-breathe-ember": {
+      "for": "halo",
+      "name": "Ember breath",
+      "es": "Brasa que respira",
+      "desc": "Pale gold on top, amber sides, burnt orange below, swelling and fading slowly.",
+      "descEs": "Oro pálido arriba, ámbar a los lados, naranja tostado abajo; suben y bajan despacio.",
+      "wled": { "fx": "breathe", "sx": 24, "sides": {
+        "guitar": { "top": "#ffb866", "left": "#ff9b3d", "right": "#ff9b3d", "bottom": "#c9641c" },
+        "drum": { "top": "#ffb866", "left": "#ff9b3d", "right": "#ff9b3d", "bottom": "#c9641c" },
+        "mic": { "top": "#ffb866", "left": "#ff9b3d", "right": "#ff9b3d", "bottom": "#c9641c" } } },
+      "pi": [{ "kind": "breathe", "color": "$side", "low": 0.45, "period": 9 }],
+      "pv": { "base": "$side", "anim": "breathe", "sw": ["#ff9b3d", "#ffb866", "#c9641c"] },
+      "needs": ["sides"],
+      "fallback": null
+    },
+    "h-candle-calm": {
+      "for": "halo",
+      "name": "Calm candlelight",
+      "es": "Luz de vela tranquila",
+      "desc": "Amber frame; single bulbs slowly dip to burnt orange or lift to pale gold.",
+      "descEs": "Marco ámbar; cada foco baja a naranja tostado o sube a oro pálido, despacio.",
+      "wled": { "fx": "candle", "sx": 40, "col": ["#ff9b3d"] },
+      "pi": [{ "kind": "candle", "colors": ["$col1", "#c9641c"], "low": 0.6,
+        "flicker": { "density": 0.35, "rise": 0.35, "hold": [0.2, 0.9], "fall": 0.7 },
+        "lift": { "color": "#ffb866", "level": 1.2, "density": 0.15, "rise": 0.5, "hold": [0.3, 1.2], "fall": 0.9 } }],
+      "pv": { "base": "#ff9b3d", "anim": "flicker", "sw": ["#ff9b3d", "#ffb866", "#c9641c"] },
       "needs": [],
       "fallback": null
     },
@@ -1952,8 +2007,64 @@
       "facts": { "motion": "timelapse", "music": false, "sound": 0, "lights": ["wall", "lamp", "bars"] }
     },
     {
-      "id": "check",
+      "id": "breathe",
       "n": 43,
+      "name": "Breathe",
+      "es": "Respirar",
+      "desc": "The wall slowly swells and fades in amber, pale gold and burnt orange, with no steps.",
+      "descEs": "Toda la pared sube y baja despacio en ámbar, oro pálido y naranja tostado. Suave, sin saltos.",
+      "group": "wall",
+      "sw": ["#ff9b3d", "#ffb866", "#c9641c", "#ff9b3d"],
+      "bri": 100,
+      "wash": null,
+      "vases": { "design": "v-breathe-slow", "c": ["#ff9b3d", "#ffb866", "#ffb866", "#ff9b3d"], "bri": 120, "sx": 24 },
+      "halos": { "bri": 90, "guitar": "h-breathe-ember", "drum": "h-breathe-ember", "mic": "h-breathe-ember" },
+      "wled": null,
+      "render": { "type": "pi-drawn", "engine": "mood", "fps": 60, "maxMa": 800, "dither": true },
+      "needs": { "mic": false, "sides": true, "candles": false, "song": null },
+      "param": null,
+      "govee": {
+        "look": {
+          "lamp": { "brightness": 35, "gradient": [[255, 155, 61], [255, 184, 102], [201, 100, 28]] },
+          "bars": { "brightness": 35, "gradient": [[255, 155, 61], [255, 184, 102], [201, 100, 28]] },
+          "motion": "wave"
+        }
+      },
+      "sound": null,
+      "ha": { "expose": true, "icon": "mdi:lungs" },
+      "facts": { "motion": "breathe", "music": false, "sound": 0, "lights": ["wall", "lamp", "bars"] }
+    },
+    {
+      "id": "candle-flicker",
+      "n": 44,
+      "name": "Candle flicker",
+      "es": "Vela titilante",
+      "desc": "A calm flicker, bulb by bulb: amber dipping to burnt orange and lifting to pale gold.",
+      "descEs": "Un parpadeo de vela tranquilo, foco por foco: ámbar que baja a naranja tostado y sube a oro pálido.",
+      "group": "wall",
+      "sw": ["#ff9b3d", "#ffb866", "#c9641c", "#ff9b3d"],
+      "bri": 100,
+      "wash": null,
+      "vases": { "design": "v-candle-calm", "c": ["#ff9b3d", "#ff9b3d", "#ff9b3d", "#ff9b3d"], "bri": 120, "sx": 40 },
+      "halos": { "bri": 70, "guitar": "h-candle-calm", "drum": "h-candle-calm", "mic": "h-candle-calm" },
+      "wled": null,
+      "render": { "type": "pi-drawn", "engine": "mood", "fps": 60, "maxMa": 800, "dither": true },
+      "needs": { "mic": false, "sides": false, "candles": false, "song": null },
+      "param": null,
+      "govee": {
+        "look": {
+          "lamp": { "brightness": 35, "gradient": [[255, 155, 61], [255, 184, 102], [201, 100, 28]] },
+          "bars": { "brightness": 35, "gradient": [[255, 155, 61], [255, 184, 102], [201, 100, 28]] },
+          "motion": "still"
+        }
+      },
+      "sound": null,
+      "ha": { "expose": true, "icon": "mdi:candle" },
+      "facts": { "motion": "flicker", "music": false, "sound": 0, "lights": ["wall", "lamp", "bars"] }
+    },
+    {
+      "id": "check",
+      "n": 45,
       "hidden": true,
       "name": "Wall check",
       "es": "Prueba de la pared",

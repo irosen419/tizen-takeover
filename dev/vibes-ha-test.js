@@ -133,12 +133,14 @@ check('whole room package: sensor.vibes_room, script.vibes_night_light and the h
   assert.ok(y.indexOf('  vibes_favourite:\n') >= 0 && y.indexOf('data: {"fav": "{{ look }}", "on": "{{ \'true\' if (favourite | default(true)) else \'false\' }}"}') >= 0);
   rl0.LOOKS.forEach((l) => assert.ok(y.indexOf('                value: ' + l.id + '\n') >= 0, 'favourite option ' + l.id));
   assert.deepStrictEqual(rl0.checkCommand({ fav: 'chill', on: 'true' }), { fav: 'chill', on: true });
-  assert.strictEqual(rl0.LOOKS.length, 63);
+  assert.strictEqual(rl0.LOOKS.length, 64);
   // HA reads `{}` as an empty selector and rejects the script; a bare `boolean:` (null) is the boolean selector.
   assert.ok(!/^\s*boolean: \{\}\s*$/m.test(y), 'no boolean: {} selector');
   assert.ok(y.indexOf('        selector:\n          boolean:\n') >= 0);
   // The Candle effect is no longer a look (Ian 12-08): no script for it.
   assert.strictEqual(y.indexOf('  vibes_candle:\n'), -1);
+  // The Pi-drawn Candle flicker and Breathe moods are looks (12-08).
+  assert.ok(y.indexOf('  vibes_candle_flicker:\n') >= 0 && y.indexOf('  vibes_breathe:\n') >= 0);
   assert.ok(y.indexOf('  vibes_aurora_curtains:\n    alias: "Vibes: Aurora curtains (whole room)"\n    icon: mdi:weather-night\n') >= 0);
   assert.ok(y.indexOf('data: {"look": "lake-2"}') >= 0);
   assert.strictEqual((y.match(/action: rest_command\.hub_command/g) || []).length, n);

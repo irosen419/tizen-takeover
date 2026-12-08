@@ -32,7 +32,11 @@
  *            ones move only with Lights follow).
  *   kitchen  kitchenPick on the same three colours, 50%.
  *   An effect id a mood already uses gets FX_IDS' id and name instead
- *   (the Aurora effect is "Aurora curtains", aurora-curtains).
+ *   (the Aurora effect is "Aurora curtains", aurora-curtains). A mood with
+ *   the effect's own id takes the effect look's place (Breathe: the Pi-drawn
+ *   smooth fade). FX_DROP effects are no look at all (Candle: its whole
+ *   sections flickered as one; Ian dropped it 12-08, Candle flicker, a
+ *   Pi-drawn mood, replaces it).
  * Every built-in lamp and bars preset (lights/looks.json) that no mood
  * uses is a look too (presetBuild), after the effects: Octane and Warm drift.
  *   lamp     the preset itself (the screens show that preset on)
@@ -135,6 +139,8 @@ const HAND = {
   'dinner-party': { kitchen: { colors: [KITCHEN_AMBER, KITCHEN_GOLD], pcts: [75, 50] } },
   'candle-glow': { kitchen: { colors: [KITCHEN_AMBER, KITCHEN_EMBER], pcts: [75, 20] } },
   breathe: { kitchen: { colors: [KITCHEN_AMBER, KITCHEN_GOLD], pcts: [75, 50] } },
+  // Candle flicker (Pi-drawn, 12-08) takes Breathe's kitchen.
+  'candle-flicker': { kitchen: { colors: [KITCHEN_AMBER, KITCHEN_GOLD], pcts: [75, 50] } },
   'movie-night': { kitchen: { colors: [KITCHEN_EMBER], pcts: [20] } }
 };
 

@@ -3513,6 +3513,169 @@
      "bars"
     ]
    }
+  },
+  {
+   "id": "breathe",
+   "name": "Breathe",
+   "es": "Respirar",
+   "desc": "The wall slowly swells and fades in amber, pale gold and burnt orange, with no steps.",
+   "descEs": "Toda la pared sube y baja despacio en ámbar, oro pálido y naranja tostado. Suave, sin saltos.",
+   "group": "wall",
+   "sw": [
+    "#ff9b3d",
+    "#ffb866",
+    "#c9641c",
+    "#ff9b3d"
+   ],
+   "bri": 100,
+   "tags": [],
+   "param": null,
+   "pv": {
+    "z": {
+     "halo.guitar": [
+      "#ff9b3d",
+      "#ffb866",
+      "#ff9b3d",
+      "#c9641c"
+     ],
+     "halo.drum": [
+      "#c9641c",
+      "#ff9b3d",
+      "#ffb866",
+      "#ff9b3d"
+     ],
+     "halo.mic": [
+      "#ff9b3d",
+      "#ffb866",
+      "#ff9b3d",
+      "#c9641c"
+     ],
+     "vase1": [
+      "#ff9b3d"
+     ],
+     "vase2": [
+      "#ffb866"
+     ],
+     "vase3": [
+      "#ffb866"
+     ],
+     "vase4": [
+      "#ff9b3d"
+     ]
+    },
+    "pat": {
+     "halo.guitar": "gradient",
+     "halo.drum": "gradient",
+     "halo.mic": "gradient",
+     "vase1": "solid",
+     "vase2": "solid",
+     "vase3": "solid",
+     "vase4": "solid"
+    },
+    "glint": null,
+    "anim": "breathe",
+    "lvl": {
+     "halo.guitar": 0.59,
+     "halo.drum": 0.59,
+     "halo.mic": 0.59,
+     "vase1": 0.69,
+     "vase2": 0.69,
+     "vase3": 0.69,
+     "vase4": 0.69
+    }
+   },
+   "family": null,
+   "sound": false,
+   "facts": {
+    "motion": "breathe",
+    "music": false,
+    "sound": 0,
+    "lights": [
+     "wall",
+     "lamp",
+     "bars"
+    ]
+   }
+  },
+  {
+   "id": "candle-flicker",
+   "name": "Candle flicker",
+   "es": "Vela titilante",
+   "desc": "A calm flicker, bulb by bulb: amber dipping to burnt orange and lifting to pale gold.",
+   "descEs": "Un parpadeo de vela tranquilo, foco por foco: ámbar que baja a naranja tostado y sube a oro pálido.",
+   "group": "wall",
+   "sw": [
+    "#ff9b3d",
+    "#ffb866",
+    "#c9641c",
+    "#ff9b3d"
+   ],
+   "bri": 100,
+   "tags": [],
+   "param": null,
+   "pv": {
+    "z": {
+     "halo.guitar": [
+      "#ff9b3d",
+      "#ffb866",
+      "#c9641c"
+     ],
+     "halo.drum": [
+      "#ff9b3d",
+      "#ffb866",
+      "#c9641c"
+     ],
+     "halo.mic": [
+      "#ff9b3d",
+      "#ffb866",
+      "#c9641c"
+     ],
+     "vase1": [
+      "#ff9b3d"
+     ],
+     "vase2": [
+      "#ff9b3d"
+     ],
+     "vase3": [
+      "#ff9b3d"
+     ],
+     "vase4": [
+      "#ff9b3d"
+     ]
+    },
+    "pat": {
+     "halo.guitar": "gradient",
+     "halo.drum": "gradient",
+     "halo.mic": "gradient",
+     "vase1": "solid",
+     "vase2": "solid",
+     "vase3": "solid",
+     "vase4": "solid"
+    },
+    "glint": null,
+    "anim": "breathe",
+    "lvl": {
+     "halo.guitar": 0.52,
+     "halo.drum": 0.52,
+     "halo.mic": 0.52,
+     "vase1": 0.69,
+     "vase2": 0.69,
+     "vase3": 0.69,
+     "vase4": 0.69
+    }
+   },
+   "family": null,
+   "sound": false,
+   "facts": {
+    "motion": "flicker",
+    "music": false,
+    "sound": 0,
+    "lights": [
+     "wall",
+     "lamp",
+     "bars"
+    ]
+   }
   }
  ],
  "wall": {
