@@ -383,7 +383,7 @@ async function main() {
       id: c.getAttribute('data-look'), name: c.querySelector('.am-look-name').textContent,
       lamp: c.querySelector('.am-look-lamp').style.background, bars: c.querySelectorAll('.am-look-bar').length
     })));
-    assert(cards.map((c) => c.id).join(',') === 'octane,rainforest,thunderstorm,warm-drift', 'presets ' + cards.map((c) => c.id));
+    assert(cards.map((c) => c.id).join(',') === 'octane,rainforest,thunderstorm,warm-drift,chill,chill-moving', 'presets ' + cards.map((c) => c.id));
     assert(cards.every((c) => /gradient/.test(c.lamp) && c.bars === 2), 'pictures ' + JSON.stringify(cards[0]));
     await key(page, 'ArrowDown');
     await key(page, 'ArrowRight');

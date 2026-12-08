@@ -1436,6 +1436,28 @@ async function main() {
     assert.strictEqual(storeLib.createStore({ dataDir: dir }).lookById('my-pink'), null);
   });
 
+  await check('store: saved Chill and Chill moving (the old snapshot presets) give way to the built-in ones painted by the hub', () => {
+    const dir = tmpDir();
+    const old = [
+      { id: 'chill', name: 'Chill', lamp: { snapshot: 'Lamp scene' }, bars: { snapshot: 'Bars scene' } },
+      { id: 'chill-moving', name: 'Chill moving', motion: 'wave', lamp: { brightness: 48, gradient: [[255, 19, 200], [40, 70, 255]] }, bars: { snapshot: 'Bars scene' } },
+      { id: 'my-pink', name: 'Pink', lamp: { brightness: 48, color: [255, 19, 247] }, bars: { brightness: 48, color: [255, 19, 247] } }
+    ];
+    fs.writeFileSync(path.join(dir, looksLib.SAVED_FILE), JSON.stringify({ v: 1, looks: old }));
+    const lines = [];
+    const st = storeLib.createStore({ dataDir: dir, log: (x) => lines.push(x) });
+    assert.deepStrictEqual(lines, ['music lights: 2 saved presets replaced by the built-in ones']);
+    ['chill', 'chill-moving'].forEach((id) => {
+      const l = st.lookById(id);
+      assert.ok(!l.saved && !l.lamp.snapshot && !l.bars.snapshot, id);
+      assert.strictEqual(st.screenData().looks.filter((x) => x.id === id).length, 1, id);
+    });
+    assert.ok(st.lookById('my-pink').saved);
+    assert.deepStrictEqual(looksLib.BUILT_IN.map((l) => l.id), ['octane', 'rainforest', 'thunderstorm', 'warm-drift', 'chill', 'chill-moving']);
+    // Nothing in the repo's built-in presets fires a Govee app snapshot.
+    looksLib.BUILT_IN.forEach((l) => assert.ok(!l.lamp.snapshot && !l.bars.snapshot, l.id));
+  });
+
   const logs = [];
   const m = await mockLights.start({});
   const HA = fakeHa({ lamp: { on: true, available: true, brightness: 122, colorMode: 'rgb', rgb: [255, 19, 247], kelvin: null, effect: null }, bars: { on: true, available: true, brightness: 122, colorMode: 'rgb', rgb: [255, 19, 247], kelvin: null, effect: null } });

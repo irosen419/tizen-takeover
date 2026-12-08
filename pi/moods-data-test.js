@@ -177,7 +177,9 @@ check('15 still moods: whole wall, steady vases and halos, a lamp and bars look,
     assert.strictEqual(m.vases.design, 'v-static', m.id);
     ['guitar', 'drum', 'mic'].forEach((p) => assert.strictEqual(catalog.designs[m.halos[p]].pv.anim, 'still', m.id + ' ' + p));
     assert.ok(m.halos.bri > 0 && m.vases.bri > 0, m.id + ' lit');
-    assert.ok(m.govee && m.govee.look && m.govee.look.lamp && m.govee.look.bars && !m.govee.look.motion, m.id + ' still lamp and bars');
+    // Its own still look, or a still built-in preset (Chill, painted by the hub since 2026-12-08).
+    const ref = m.govee && m.govee.ref ? looksLib.BUILT_IN.find((l) => l.id === m.govee.ref) : null;
+    assert.ok(m.govee && (ref ? ref.motion === 'still' : m.govee.look && m.govee.look.lamp && m.govee.look.bars && !m.govee.look.motion), m.id + ' still lamp and bars');
     assert.strictEqual(m.sound, null, m.id);
     assert.strictEqual(m.ha.expose, true, m.id);
     assert.deepStrictEqual(m.needs, { mic: false, sides: m.halos.guitar !== 'h-warm', candles: false, song: null }, m.id);
