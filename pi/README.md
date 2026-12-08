@@ -395,17 +395,17 @@ In the Govee app the lamp and the bars are two devices. A **preset** sets both t
 
 - Each light gets a brightness and one of: one `color`, a `gradient` (lamp bottom to top; bars up the left bar and down the right), `sections` (lamp 7, bars 12), a music `palette`, or a `snapshot`: the name of a Snapshot you saved in the Govee app (a real app scene that can move), fired through Govee's cloud with `GOVEE_API_KEY`. Govee allows about 10 cloud calls a minute per device, so the engine spaces them 6.5 s apart. Snapshot ids are read from Govee at run time; only the name is stored, and only on the Pi.
 - `"motion"`: `still` (default), `wave` (a slow sine wave rolls up the lamp, 17 s a wave, ten updates a second: Chill moving's lamp), or `drift` (the colors glide along and back over a minute). A snapshot light moves on its own either way.
-- `./hub lights presets` lists them; `./hub lights preset chill-moving` sets one (`off`: none). `./hub lights save "Pink"` saves what the lamp and bars show now (one color and brightness each, all that Govee reports); `./hub lights add chill.json` saves a whole preset; `./hub lights forget my-pink`; `./hub lights snapshots` lists the Govee app snapshots per light.
+- `./hub lights presets` lists them; `./hub lights preset chill-moving` sets one (`off`: none). `./hub lights save "Pink"` saves what the lamp and bars show now (one color and brightness each, all that Govee reports); `./hub lights add dusk.json` saves a whole preset; `./hub lights forget my-pink`; `./hub lights snapshots` lists the Govee app snapshots per light.
 - Mailbox: `lights.presets`, `lights.preset {"id": "octane"}`, `lights.save {"name": "Pink"}`, `lights.add {"look": {...}}`, `lights.forget {"id": "..."}`, `lights.snapshots`.
 - The TV's Ambience panel has a **Lamp and bars** row (OK sets one). Home Assistant (and so voice) can call the hub: `POST /api/lights` with `{"look": "octane"}` and the hub token, from a `rest_command`.
 - **Taking turns.** A preset stops music lights at once. Music lights on pause the preset; when they stop, the preset comes back (instead of putting back what Home Assistant saved). An Ambience scene with the lamp or bars, or a change in the Govee app or Home Assistant (power, effect, white, brightness), ends the preset. Switching the lamp or bars **off** another way (Alexa, the Govee app) stops a moving preset and leaves that light off: its next frame would light it again, so while a preset moves the engine asks Home Assistant to poll the two lights (it does so at most every 10 s) and Govee's cloud (`GOVEE_API_KEY`) whether each is on, one light every 15 s (an off counts only after the cloud showed it on, and only when read twice in a row; at most 4,000 reads a day, every 5 minutes while the cloud answers nothing), so it can take up to about a minute. If the other light goes off within a minute it is kept off too. Log: `music lights: preset stopped (floor lamp switched off another way); left off`, then maybe `music lights: light bars switched off too; left off`; the hub says `music lights: preset stopped, a light was switched off another way`. After an engine restart (a deploy, a reboot) a moving preset reads the two lights first (Home Assistant, else Govee's cloud); if one is off it is not carried on and the hub ends the preset (log: `music lights: preset not carried on after a restart (floor lamp off); left off`), with nothing sent to the lights. Lights that cannot be read count as on, so the preset carries on as before.
 
-Example preset file (`./hub lights add chill-moving.json`):
+Example preset file (`./hub lights add dusk.json`; an id a built-in preset has is refused):
 
 ```json
-{ "id": "chill-moving", "name": "Chill moving", "es": "Chill en movimiento", "motion": "wave",
-  "lamp": { "brightness": 48, "gradient": [[255,19,200],[230,20,240],[180,30,255],[140,40,255],[100,50,255],[60,60,255],[40,70,255]] },
-  "bars": { "snapshot": "Chill purple and blue" } }
+{ "id": "my-dusk", "name": "Dusk", "es": "Anochecer", "motion": "wave",
+  "lamp": { "brightness": 48, "gradient": [[255,19,200],[40,70,255]] },
+  "bars": { "snapshot": "Dusk bars" } }
 ```
 
 ### Floor lamp, Bar 1 and Bar 2 by themselves (Vibes parts)

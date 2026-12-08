@@ -150,7 +150,7 @@ async function main() {
     assert.strictEqual(c.resource().now.wall, 'fx:ripple-peak');
     assert.strictEqual(c.status().fx.on, 'ripple-peak');
     assert.strictEqual(c.status().fx.items.length, 20);
-    assert.strictEqual(c.status().fx.colorSets.length, 7);
+    assert.strictEqual(c.status().fx.colorSets.length, 9);
     await c.close();
     const c2 = mk(wall, dir);
     assert.strictEqual(c2.nowFlat().wall, 'fx:ripple-peak', 'kept across a restart');
