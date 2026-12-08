@@ -194,6 +194,12 @@ function focused(page) {
     return f.getAttribute('data-key') || 'hub:' + (f.textContent || '').trim();
   });
 }
+// Up to Everything off, then Down to the one with this data-key (the panel opens on the look on now, if any).
+async function goTo(page, want) {
+  for (let i = 0; i < 30 && await focused(page) !== 'vibes:off' && await focused(page) !== want; i++) await key(page, 'ArrowUp');
+  for (let i = 0; i < 30 && await focused(page) !== want; i++) await key(page, 'ArrowDown');
+  return focused(page);
+}
 function sub(page) {
   return page.evaluate(() => {
     const s = document.querySelector('#panel .panel-sub');
@@ -320,31 +326,44 @@ async function main() {
   const page = await open({});
   env.page = page;
 
-  await check('the panel: five scenes, three lights, three plant wall moods; Chill night marked on', async () => {
+  await check('the panel: Looks under Now, five scenes, three lights, no mood chips or preset rail; Chill night marked on', async () => {
     await openPanel(page);
     const r = await page.evaluate(() => ({
       cards: [].map.call(document.querySelectorAll('#panel .am-card'), (c) => c.getAttribute('data-scene')),
       rows: document.querySelectorAll('#panel .am-lcard').length,
-      chips: document.querySelectorAll('#panel .am-chip').length,
+      old: document.querySelectorAll('#panel .am-chip, #panel .am-look, #panel .am-rlook, #panel [data-mood], #panel [data-look]').length,
       active: [].map.call(document.querySelectorAll('#panel .am-card.is-active'), (c) => c.getAttribute('data-scene')),
       labels: [].map.call(document.querySelectorAll('#panel .am-label'), (c) => c.firstChild.textContent)
     }));
     assert(r.cards.join(',') === 'chill,lights-on,reading,movie,all-off', 'cards ' + r.cards);
-    assert(r.rows === 3 && r.chips === 3, r.rows + ' rows, ' + r.chips + ' chips');
+    assert(r.rows === 3 && r.old === 0, r.rows + ' rows, ' + r.old + ' old rows');
     assert(r.active.join() === 'chill', 'active ' + r.active);
-    assert(r.labels.join('|') === 'Whole room|Scenes|Floor lamp and bars|Room lights|Plant wall|Follow music', 'labels ' + r.labels);
+    assert(r.labels.join('|') === 'Looks|Scenes|Floor lamp and bars, one by one|Room lights|Follow music', 'labels ' + r.labels);
     const head = await page.evaluate(() => (document.querySelector('#panel .panel-title') || {}).textContent);
     assert(head === 'Vibes', 'the panel is called ' + head);
-    assert(await focused(page) === 'scene:chill', 'first focus ' + await focused(page));
+    // No look on: the first focus is the filter chosen (All).
+    assert(await focused(page) === 'lf:all', 'first focus ' + await focused(page));
   });
 
-  await check('keyboard: Right along the scenes, Down to the lights and moods, Up back to the last scene', async () => {
+  await check('keyboard: Down through the looks to the scenes, Right along them, Down to the parts and lights, Up back to the last scene and the last look', async () => {
+    const grid = await page.evaluate(() => {
+      const c = [].slice.call(document.querySelectorAll('#panel .am-lk, #panel .am-lmore'));
+      return { keys: c.map((x) => x.getAttribute('data-key')), cols: c.filter((x) => x.offsetTop === c[0].offsetTop).length };
+    });
+    assert(grid.keys.length === 13 && grid.keys[12] === 'lmore' && grid.cols === 3, 'twelve looks and "more", three a row: ' + JSON.stringify(grid));
+    await key(page, 'ArrowDown');
+    assert(await focused(page) === grid.keys[0], 'Down to the first look: ' + await focused(page));
+    await key(page, 'ArrowRight');
+    await key(page, 'ArrowDown');
+    assert(await focused(page) === grid.keys[1 + grid.cols], 'Right then Down: the look under it: ' + await focused(page));
+    await key(page, 'ArrowRight', 3);
+    assert(await focused(page) === grid.keys[2 + grid.cols], 'Right stops at the row end: ' + await focused(page));
+    for (let i = 0; i < 8 && !/^scene:/.test(await focused(page)); i++) await key(page, 'ArrowDown');
+    assert(await focused(page) === 'scene:chill', 'Down past the looks: the scene on: ' + await focused(page));
     await key(page, 'ArrowRight');
     assert(await focused(page) === 'scene:lights-on', 'Right: ' + await focused(page));
     await key(page, 'ArrowRight', 2);
     assert(await focused(page) === 'scene:movie', 'Right x2: ' + await focused(page));
-    await key(page, 'ArrowDown');
-    assert(await focused(page) === 'look:octane', 'Down to the presets: ' + await focused(page));
     await key(page, 'ArrowDown');
     assert(await focused(page) === 'part:lamp', 'Down to the parts: ' + await focused(page));
     assert(/OK turns Floor lamp on or off\. .* change its color/.test((await sub(page)).text), 'the hint names the part: ' + (await sub(page)).text);
@@ -357,52 +376,26 @@ async function main() {
     assert(await focused(page) === 'light:camera', 'Down x2: ' + await focused(page));
     assert(/^OK turns Camera plug on or off$/.test((await sub(page)).text), 'the hint for a plug (no brightness): ' + (await sub(page)).text);
     await key(page, 'ArrowDown');
-    assert(await focused(page) === 'mood:off', 'Down to the moods: ' + await focused(page));
-    await key(page, 'ArrowRight');
-    assert(await focused(page) === 'mood:dim', 'Right on the moods: ' + await focused(page));
-    await key(page, 'ArrowDown');
     assert(await focused(page) === 'follow:switch', 'Down to Follow music: ' + await focused(page));
     assert(/OK turns Follow music on or off/.test((await sub(page)).text), 'the hint for Follow music: ' + (await sub(page)).text);
     await key(page, 'ArrowUp');
-    assert(await focused(page) === 'mood:off', 'Up from Follow music: ' + await focused(page));
-    await key(page, 'ArrowRight');
-    await key(page, 'ArrowUp');
-    assert(await focused(page) === 'light:camera', 'Up: ' + await focused(page));
+    assert(await focused(page) === 'light:camera', 'Up from Follow music: ' + await focused(page));
     await key(page, 'ArrowUp', 3);
     assert(await focused(page) === 'part:bar2', 'Up to the last part: ' + await focused(page));
     await key(page, 'ArrowUp', 3);
-    assert(await focused(page) === 'look:octane', 'Up to the presets (the first, none on): ' + await focused(page));
-    await key(page, 'ArrowUp');
     assert(await focused(page) === 'scene:movie', 'Up to the scene focused last: ' + await focused(page));
+    await key(page, 'ArrowUp');
+    assert(/^lk:|^lmore$/.test(await focused(page)) && grid.keys.indexOf(await focused(page)) >= 9, 'Up to the look focused last: ' + await focused(page));
+    for (let i = 0; i < 8 && !/^scene:/.test(await focused(page)); i++) await key(page, 'ArrowDown');
     await key(page, 'ArrowLeft', 2);
     assert(await focused(page) === 'scene:lights-on', 'Left x2: ' + await focused(page));
   });
 
-  await check('lamp and bars presets: a picture of each, OK sets one ("Sending..." then On now), Up goes back to the scene', async () => {
-    const cards = await page.evaluate(() => [].map.call(document.querySelectorAll('#panel .am-look'), (c) => ({
-      id: c.getAttribute('data-look'), name: c.querySelector('.am-look-name').textContent,
-      lamp: c.querySelector('.am-look-lamp').style.background, bars: c.querySelectorAll('.am-look-bar').length
-    })));
-    assert(cards.map((c) => c.id).join(',') === 'octane,rainforest,thunderstorm,warm-drift,chill,chill-moving', 'presets ' + cards.map((c) => c.id));
-    assert(cards.every((c) => /gradient/.test(c.lamp) && c.bars === 2), 'pictures ' + JSON.stringify(cards[0]));
-    await key(page, 'ArrowDown');
-    await key(page, 'ArrowRight');
-    assert(await focused(page) === 'look:rainforest', 'Right: ' + await focused(page));
-    assert(/lamp and bars together/.test((await sub(page)).text), 'the hint: ' + (await sub(page)).text);
-    await page.keyboard.press('Enter');
-    await sleep(60);
-    const at = await page.evaluate(() => document.querySelector('#panel .am-look[data-look="rainforest"]').textContent);
-    assert(/Sending|On now/.test(at), 'right after OK: ' + at);
-    await until(() => page.evaluate(() => /is-active/.test(document.querySelector('#panel .am-look[data-look="rainforest"]').className)), 4000, 'Rainforest not marked on');
-    assert((await request(env.pi.port, 'GET', '/api/lights')).body.settings.look === 'rainforest', 'the Pi has it');
-    assert(/Rainforest on the floor lamp and bars/.test((await sub(page)).text), 'the head says ' + (await sub(page)).text);
-    await key(page, 'ArrowUp');
-    assert(await focused(page) === 'scene:lights-on', 'Up: ' + await focused(page));
-  });
-
-  await check('parts: Floor lamp, Bar 1, Bar 2 under the presets; OK turns Bar 1 off at once (Bar 2 keeps the preset), Right lights it in the next color, Up goes back', async () => {
+  await check('parts: Floor lamp, Bar 1, Bar 2 under the scenes; OK turns Bar 1 off at once (Bar 2 keeps the preset), Right lights it in the next color, Up goes back', async () => {
+    // A preset on first, as a look would set it.
+    await request(env.pi.port, 'POST', '/api/lights', { look: 'rainforest' });
+    await sleep(400);
     await key(page, 'ArrowDown', 2);
-    await key(page, 'ArrowDown');
     assert(await focused(page) === 'part:bar1', 'on Bar 1: ' + await focused(page));
     const names = await page.evaluate(() => [].map.call(document.querySelectorAll('#panel .am-pcard'), (c) => c.querySelector('.am-lcard-name').textContent));
     assert(names.join(',') === 'Floor lamp,Bar 1,Bar 2', 'parts ' + names);
@@ -421,7 +414,7 @@ async function main() {
     await until(async () => (await request(env.pi.port, 'GET', '/api/lights/part')).body.parts.items[1].color === 'warm', 4000, 'the color did not reach the Pi');
     p = (await request(env.pi.port, 'GET', '/api/lights/part')).body.parts;
     assert(p.items[1].on === true, 'Bar 1 back on');
-    await key(page, 'ArrowUp', 3);
+    await key(page, 'ArrowUp', 2);
     assert(await focused(page) === 'scene:lights-on', 'Up to the scene: ' + await focused(page));
   });
 
@@ -449,7 +442,7 @@ async function main() {
   });
 
   await check('a light: Right shows the new level at once, the lamp follows, focus stays', async () => {
-    await key(page, 'ArrowDown', 5);
+    await key(page, 'ArrowDown', 4);
     assert(await focused(page) === 'light:geeni', 'on the Geeni lamp');
     await page.keyboard.press('ArrowRight');
     await sleep(40);
@@ -474,7 +467,7 @@ async function main() {
   });
 
   await check('rollback: no light answers a scene; Reading stays the active one, "Nothing changed"', async () => {
-    await key(page, 'ArrowUp', 5);
+    await key(page, 'ArrowUp', 4);
     assert(await focused(page) === 'scene:reading', 'back on Reading: ' + await focused(page));
     await key(page, 'ArrowRight');
     assert(await focused(page) === 'scene:movie', 'on Movie');
@@ -539,7 +532,7 @@ async function main() {
     await until(async () => !/Home Assistant/.test(await tileText(page)), 4000, 'the note stayed');
   });
 
-  await check('full screen: the three sections, bigger', async () => {
+  await check('full screen: the sections bigger, five looks a row', async () => {
     await openPanel(page);
     for (let i = 0; i < 6; i++) {
       const on = await page.evaluate(() => { const f = document.querySelector('#panel .is-focused'); return !!f && !document.querySelector('#panel .panel-body').contains(f); });
@@ -554,19 +547,21 @@ async function main() {
       secs: document.querySelectorAll('#panel .am-sec').length,
       card: document.querySelector('#panel .am-card').getBoundingClientRect().width,
       parts: document.querySelector('#panel .am-pcard').getBoundingClientRect().height,
-      lights: document.querySelector('#panel .am-sec-lights .am-label').getBoundingClientRect().bottom <= window.innerHeight,
-      room: document.querySelector('#panel .am-sec-room').getBoundingClientRect().height
+      looks: document.querySelectorAll('#panel .am-lk').length,
+      more: !!document.querySelector('#panel .am-lmore'),
+      cols: (() => { const c = [].slice.call(document.querySelectorAll('#panel .am-lk')); return c.filter((x) => x.offsetTop === c[0].offsetTop).length; })(),
+      lookW: document.querySelector('#panel .am-lk').getBoundingClientRect().width
     }));
-    // The parts take one line each here; Whole room is one line (its label
-    // beside it). The room lights start on the first screen; their cards and
-    // the plant wall's chips may sit below the fold (the panel scrolls with focus).
-    assert(r.full && r.secs === 6 && r.card > 180 && r.lights && r.parts < 80 && r.room < 90, 'the sections, the room lights on the first screen, one-line parts and Whole room: ' + JSON.stringify(r));
+    // Looks: five a row and three rows at first; the parts take one line each.
+    assert(r.full && r.secs === 5 && r.card > 180 && r.parts < 80 && r.looks === 15 && r.more && r.cols === 5 && r.lookW > 250, 'the sections, five looks a row, one-line parts: ' + JSON.stringify(r));
     await key(page, 'ArrowDown');
     assert(await focused(page) === 'vibes:off', 'Down from the button: Everything off: ' + await focused(page));
     await key(page, 'ArrowDown');
-    assert(await focused(page) === 'room:night-light', 'Down from Everything off: ' + await focused(page));
+    assert(await focused(page) === 'inc:wall', 'Down from Everything off: the Wall switch: ' + await focused(page));
     await key(page, 'ArrowDown');
-    assert(/^scene:/.test(await focused(page)), 'Down from Whole room: ' + await focused(page));
+    assert(await focused(page) === 'lf:all', 'Down: the filter chosen: ' + await focused(page));
+    await key(page, 'ArrowDown');
+    assert(/^lk:/.test(await focused(page)), 'Down: a look: ' + await focused(page));
     await key(page, 'Escape');
     await key(page, 'Escape');
   });
@@ -599,10 +594,12 @@ async function main() {
     assert(r.every((c) => c.inside && !c.nameClipped && !c.valClipped), 'clipped or outside: ' + JSON.stringify(r));
     assert(!r[0].bar && r[1].bar && r[2].bar, 'only the dimmable lamps have a level bar: ' + JSON.stringify(r));
     assert(r[0].h === r[1].h && r[1].h === r[2].h, 'cards one height: ' + JSON.stringify(r));
+    const widths = await p.evaluate(() => [].map.call(document.querySelectorAll('#panel .am-lcard'), (c) => Math.round(c.getBoundingClientRect().width)));
+    assert(widths[0] > 150 && widths[0] === widths[1] && widths[1] === widths[2], 'cards one width, each filling its cell: ' + widths);
     const clears = await p.evaluate(() => document.querySelectorAll('#panel .am-lights .am-lclear').length);
     assert(clears === 1, 'each row of cards ends with a clear: ' + clears);
     assert(/^Encendido/.test(r[0].text) && /Luces de cultivo/.test(r[0].text), 'the plug reads on, its name under it: ' + r[0].text);
-    for (let i = 0; i < 4 && (await focused(p)) !== 'light:grow'; i++) await key(p, 'ArrowDown');
+    for (let i = 0; i < 30 && (await focused(p)) !== 'light:grow'; i++) await key(p, 'ArrowDown');
     assert(await focused(p) === 'light:grow', 'Down to the plug: ' + await focused(p));
     await key(p, 'ArrowRight');
     assert(await focused(p) === 'light:genie', 'Right from a plug goes to the next card: ' + await focused(p));
@@ -632,7 +629,7 @@ async function main() {
     await bare.server.close();
   });
 
-  await check('Now: four cells and a picture on top; Everything off (Up from the scenes), then Undo for 10 s, then back', async () => {
+  await check('Now: four cells and a picture on top; Everything off (Up from Looks), then Undo for 10 s, then back', async () => {
     await request(env.pi.port, 'POST', '/api/ambience/scene', { id: 'chill' });
     await settle();
     await openPanel(page);
@@ -655,11 +652,12 @@ async function main() {
     assert(/^\d of 3 on$/.test(r.vals[2]) && r.vals[3] === 'Quiet', 'values ' + r.vals);
     assert(r.panels === 3 && r.bulbs === 3 && r.lit >= 1, 'the picture ' + JSON.stringify(r));
     assert(r.btn === 'Everything off', 'button ' + r.btn);
-    // Up from the scene on: Whole room, then Everything off; its hint says what it ends.
+    // Up from the filters: the switches, then Everything off; its hint says what it ends.
+    assert(await goTo(page, 'lf:all') === 'lf:all', 'on the filter: ' + await focused(page));
     await key(page, 'ArrowUp');
-    assert(await focused(page) === 'room:night-light', 'Up from the scenes: ' + await focused(page));
+    assert(await focused(page) === 'inc:wall', 'Up from the filters: ' + await focused(page));
     await key(page, 'ArrowUp');
-    assert(await focused(page) === 'vibes:off', 'Up from Whole room: ' + await focused(page));
+    assert(await focused(page) === 'vibes:off', 'Up from the switches: ' + await focused(page));
     await until(async () => /^OK turns off the wall, floor lamp, bars, room lights, mood sound and Follow music$/.test((await sub(page)).text), 7000, 'the hint for Everything off');
     const before = (await request(env.pi.port, 'GET', '/api/ambience')).body.ambience.lights.filter((l) => l.on).map((l) => l.id).sort();
     assert(before.length >= 1, 'a light on before');
@@ -715,82 +713,168 @@ async function main() {
     await p.ctx.close();
   });
 
-  await check('Whole room: Night light and Wall/Lamp/Bars/Kitchen switches under Now; OK on a switch leaves that part out; OK on the look sets the rest', async () => {
+  await check('Looks: Wall/Lamp/Bars/Kitchen switches under Now; OK on a switch leaves that part out; a filter keeps to its looks; OK on a look sets the rest and marks it on', async () => {
     await openPanel(page);
-    await until(() => page.evaluate(() => !!document.querySelector('#panel .am-sec-room .am-rlook')), 4000, 'no Whole room row');
+    await until(() => page.evaluate(() => !!document.querySelector('#panel .am-sec-lk .am-lk')), 4000, 'no Looks section');
     const r = await page.evaluate(() => {
-      const sec = document.querySelector('#panel .am-sec-room');
+      const sec = document.querySelector('#panel .am-sec-lk');
       const now = document.querySelector('#panel .am-now');
       return {
         afterNow: now && now.nextElementSibling === sec,
         label: sec.querySelector('.am-label').textContent,
-        look: sec.querySelector('.am-rlook-name').textContent,
-        how: sec.querySelector('.am-rlook-how').textContent,
+        filters: [].map.call(sec.querySelectorAll('.am-lf'), (t) => t.getAttribute('data-lf') + ':' + t.textContent).join('|'),
         togs: [].map.call(sec.querySelectorAll('.am-rtog'), (t) => t.textContent + ':' + t.getAttribute('aria-checked') + (/is-na/.test(t.className) ? ':na' : '')),
-        roles: [].map.call(sec.querySelectorAll('.am-rtog'), (t) => t.getAttribute('role')).join()
+        roles: [].map.call(sec.querySelectorAll('.am-rtog'), (t) => t.getAttribute('role')).join(),
+        first: sec.querySelector('.am-lk .am-lk-name').textContent,
+        band: sec.querySelector('.am-lk .am-lk-band').style.background
       };
     });
-    assert(r.afterNow, 'Whole room sits right under Now');
-    assert(r.label === 'Whole room' && r.look === 'Night light', JSON.stringify(r));
-    assert(r.how === 'Wall · Lamp · Bars · Kitchen', 'what it changes: ' + r.how);
+    assert(r.afterNow, 'Looks sits right under Now');
+    assert(r.label === 'Looks64' && r.first === 'Match the art' && /gradient/.test(r.band), JSON.stringify(r));
+    assert(r.filters === 'all:All64|still:Still21|moving:Moving31|music:With music12|favs:Favourites0|edit:Pick favourites', 'filters ' + r.filters);
     // This Pi has no kitchen bulbs (KITCHEN_HA_LIGHTS): Kitchen dashed; Wall as the Pi says.
     const can = (await request(env.pi.port, 'GET', '/api/vibes/looks')).body.roomLooks.can;
     assert(r.togs.join('|') === 'Wall:true' + (can.wall ? '' : ':na') + '|Lamp:true|Bars:true|Kitchen:true:na', 'switches ' + r.togs.join('|'));
     assert(r.roles === 'switch,switch,switch,switch', 'roles ' + r.roles);
-    // Down from Everything off: the look; Right along the switches.
-    await key(page, 'ArrowUp', 6);
-    let f = await focused(page);
-    if (f !== 'vibes:off') { await key(page, 'ArrowDown'); f = await focused(page); }
-    assert(f === 'vibes:off', 'start on Everything off: ' + f);
-    await key(page, 'ArrowDown');
-    assert(await focused(page) === 'room:night-light', 'Down from Everything off: ' + await focused(page));
-    await until(async () => /^OK sets the look on every part switched on below$/.test((await sub(page)).text), 7000, 'the hint for the look');
-    await key(page, 'ArrowRight', 2);
-    assert(await focused(page) === 'inc:lamp', 'Right twice: ' + await focused(page));
+    assert(await goTo(page, 'lf:all') === 'lf:all', 'on the filter: ' + await focused(page));
+    await key(page, 'ArrowUp');
+    assert(await focused(page) === 'inc:wall', 'Up from the filter: ' + await focused(page));
+    await key(page, 'ArrowRight');
+    assert(await focused(page) === 'inc:lamp', 'Right: ' + await focused(page));
     await until(async () => /^OK leaves Lamp out: a look won’t touch it$/.test((await sub(page)).text), 7000, 'the hint for a switch: ' + (await sub(page)).text);
     await key(page, 'Enter');
     await until(() => page.evaluate(() => document.querySelector('#panel [data-inc="lamp"]').getAttribute('aria-checked') === 'false'), 4000, 'the Lamp switch did not flip');
     assert(await focused(page) === 'inc:lamp', 'focus stays on the switch: ' + await focused(page));
     await until(async () => (await request(env.pi.port, 'GET', '/api/vibes/looks')).body.roomLooks.include.lamp === false, 4000, 'the Pi kept lamp on');
-    await until(() => page.evaluate(() => document.querySelector('#panel .am-rlook-how').textContent === 'Wall · Bars · Kitchen'), 4000, 'the card did not follow');
-    // Up: Everything off; Down comes back to the switch focused last.
-    await key(page, 'ArrowUp');
-    assert(await focused(page) === 'vibes:off', 'Up from the row: ' + await focused(page));
+    // Down to the filters; Right twice: Moving (kept on this screen), its looks only.
     await key(page, 'ArrowDown');
-    assert(await focused(page) === 'inc:lamp', 'Down back to the last switch: ' + await focused(page));
-    await sleep(1600);   // the screens' rate limit
-    await key(page, 'ArrowLeft', 2);
-    assert(await focused(page) === 'room:night-light', 'Left back to the look: ' + await focused(page));
+    assert(await focused(page) === 'lf:all', 'Down: ' + await focused(page));
+    await key(page, 'ArrowRight', 2);
     await key(page, 'Enter');
-    await until(async () => /^Night light is on$/.test((await sub(page)).text), 8000, 'no result note: ' + (await sub(page)).text);
+    await until(() => page.evaluate(() => document.querySelector('#panel [data-lf="moving"]').getAttribute('aria-checked') === 'true'), 4000, 'Moving not chosen');
+    assert(await focused(page) === 'lf:moving', 'focus stays on the filter: ' + await focused(page));
+    const mv = await page.evaluate(() => [].map.call(document.querySelectorAll('#panel .am-lk'), (c) => c.getAttribute('data-lk')));
+    assert(mv.indexOf('match-the-art') < 0 && mv.indexOf('paint-splash') === 0 && mv.indexOf('gravimeter') < 0, 'moving looks only: ' + mv);
+    assert(await page.evaluate(() => localStorage.getItem('homeHub.vibes.looksFilter.v1')) === '"moving"', 'the filter is kept');
+    // "N more" draws the next ones, focus on the first new one; OK sets it.
+    await sleep(1600);   // the screens' rate limit
+    for (let i = 0; i < 6 && await focused(page) !== 'lmore'; i++) await key(page, 'ArrowDown');
+    assert(await focused(page) === 'lmore', 'on "more": ' + await focused(page));
+    assert(/^OK shows more looks$/.test((await sub(page)).text), 'the hint: ' + (await sub(page)).text);
+    await key(page, 'Enter');
+    await until(() => page.evaluate(() => document.querySelectorAll('#panel .am-lk').length === 24), 4000, 'no more looks');
+    const id = mv[12] ? mv[12] : '';
+    const next = await page.evaluate(() => [].map.call(document.querySelectorAll('#panel .am-lk'), (c) => c.getAttribute('data-lk')));
+    assert(await focused(page) === 'lk:' + next[12], 'focus on the first new look: ' + await focused(page) + ' ' + id);
+    const name = await page.evaluate((k) => document.querySelector('#panel [data-lk="' + k + '"] .am-lk-name').textContent, next[12]);
+    await until(async () => /^OK sets it on: Wall · Bars · Kitchen$/.test((await sub(page)).text), 7000, 'the hint for a look: ' + (await sub(page)).text);
+    await key(page, 'Enter');
+    await until(async () => (await sub(page)).text.indexOf(name + ' is on') === 0, 8000, 'no result note: ' + (await sub(page)).text);
     const v = (await request(env.pi.port, 'GET', '/api/vibes/looks')).body.roomLooks;
-    assert(v.last && v.last.id === 'night-light' && v.last.parts.lamp === 'left' && v.last.parts.bars === 'ok' && v.last.parts.kitchen === 'skipped' && v.last.parts.wall === (can.wall ? 'ok' : 'skipped'), JSON.stringify(v.last));
+    assert(v.last && v.last.id === next[12] && v.last.parts.lamp === 'left' && v.last.parts.bars === 'ok' && v.last.parts.kitchen === 'skipped', JSON.stringify(v.last));
+    await until(() => page.evaluate((k) => { const c = document.querySelector('#panel [data-lk="' + k + '"]'); return c && /is-active/.test(c.className) && /On now/.test(c.textContent); }, next[12]), 5000, name + ' not marked on').catch(async (e) => {
+      const st = (await request(env.pi.port, 'GET', '/api/vibes/now')).body;
+      throw new Error(e.message + ' ' + JSON.stringify({ wall: st.wall, lamps: st.lamps, last: st.roomLooks && st.roomLooks.last }));
+    });
+    assert(await focused(page) === 'lk:' + next[12], 'focus stays: ' + await focused(page));
     // Back as it was for the checks after this one.
     await request(env.pi.port, 'POST', '/api/vibes/looks', { part: 'lamp', on: true });
     await request(env.pi.port, 'POST', '/api/lights', { look: '' });
+    await page.evaluate(() => localStorage.removeItem('homeHub.vibes.looksFilter.v1'));
     await key(page, 'Escape');
   });
 
-  await check('Whole room in Spanish +25%: "Toda la sala", "Luz nocturna", every switch name whole, nothing clipped or outside the pane', async () => {
+  await check('favourites: Pick favourites, OK on a look stars it (kept by the Pi for every screen), Back ends picking, the Favourites filter shows it; a tablet finger taps a star', async () => {
+    const p = await open({});
+    await openPanel(p);
+    await until(() => p.evaluate(() => !!document.querySelector('#panel .am-sec-lk .am-lk')), 4000, 'no Looks section');
+    assert(await goTo(p, 'lf:all') === 'lf:all', 'on All: ' + await focused(p));
+    await key(p, 'ArrowRight', 5);
+    assert(await focused(p) === 'lf:edit', 'on Pick favourites: ' + await focused(p));
+    await key(p, 'Enter');
+    await until(() => p.evaluate(() => /is-editing/.test(document.querySelector('#panel .am-sec-lk').className)), 4000, 'not picking');
+    assert(/^Picking favourites: OK on a look stars it\. Back when done\.$/.test((await sub(p)).text), 'the head: ' + (await sub(p)).text);
+    await key(p, 'ArrowDown');
+    const star = (await focused(p)).replace(/^lk:/, '');
+    const starName = await p.evaluate((k) => document.querySelector('#panel [data-lk="' + k + '"] .am-lk-name').textContent, star);
+    const lastBefore = JSON.stringify((await request(env.pi.port, 'GET', '/api/vibes/looks')).body.roomLooks.last);
+    await until(async () => (await sub(p)).text === 'OK stars ' + starName, 7000, 'the hint: ' + (await sub(p)).text);
+    await key(p, 'Enter');
+    await until(() => p.evaluate((k) => /is-on/.test(document.querySelector('#panel [data-lk="' + k + '"] .am-lk-star').className), star), 4000, 'no star');
+    await until(async () => (await request(env.pi.port, 'GET', '/api/vibes/looks')).body.roomLooks.favs.join() === star, 4000, 'the Pi has no favourite');
+    assert(JSON.stringify((await request(env.pi.port, 'GET', '/api/vibes/looks')).body.roomLooks.last) === lastBefore, 'starring set a look');
+    // Back ends picking, the panel stays open; the Favourites filter shows the one star.
+    await key(p, 'Escape');
+    await until(() => p.evaluate(() => !/is-editing/.test(document.querySelector('#panel .am-sec-lk').className)), 4000, 'still picking');
+    assert(await p.evaluate(() => window.HUB_TEST.open()) === 'ambience', 'the panel closed');
+    await key(p, 'ArrowUp');
+    assert(await focused(p) === 'lf:all', 'Up: ' + await focused(p));
+    await key(p, 'ArrowRight', 4);
+    await key(p, 'Enter');
+    await until(() => p.evaluate((k) => [].map.call(document.querySelectorAll('#panel .am-lk'), (c) => c.getAttribute('data-lk')).join() === k, star), 4000, 'Favourites shows the wrong looks');
+    assert(await p.evaluate(() => document.querySelector('#panel [data-lf="favs"] .am-lf-n').textContent) === '1', 'the count');
+    // Picking again under Favourites: OK takes the star off, the card stays (focus too) until picking ends.
+    await key(p, 'ArrowRight');
+    await key(p, 'Enter');
+    await key(p, 'ArrowDown');
+    assert(await focused(p) === 'lk:' + star, 'on the favourite: ' + await focused(p));
+    await sleep(200);
+    await key(p, 'Enter');
+    await until(async () => (await request(env.pi.port, 'GET', '/api/vibes/looks')).body.roomLooks.favs.length === 0, 4000, 'the star stayed');
+    await sleep(300);
+    assert(await focused(p) === 'lk:' + star, 'focus stays on the card: ' + await focused(p));
+    assert(await p.evaluate(() => document.querySelector('#panel [data-lf="favs"] .am-lf-n').textContent) === '0', 'the count follows');
+    await key(p, 'Escape');
+    await until(() => p.evaluate(() => !document.querySelector('#panel .am-lk')), 4000, 'the card stayed after picking');
+    await request(env.pi.port, 'POST', '/api/vibes/looks', { fav: star, on: true });
+    // "On now": the Aurora mood and the Aurora effect share an id; a look set with the Wall off is still the one on.
+    const act = (v) => p.evaluate((x) => window.HUB_AMBIENCE_DEBUG.activeFor(x), v);
+    const base = (await request(env.pi.port, 'GET', '/live/state', undefined, { headers: { Origin: env.PAGE }, token: false })).body.resources.vibes.data;
+    const mk = (wall, lamps, last) => Object.assign({}, base, { wall: wall, lamps: lamps, roomLooks: Object.assign({}, base.roomLooks, { last: last }) });
+    assert(await act(mk({ state: 'on', kind: 'fx', id: 'aurora' }, { state: 'off' }, null)) === 'aurora-curtains', 'the Aurora effect');
+    assert(await act(mk({ state: 'on', kind: 'mood', id: 'aurora' }, { state: 'off' }, null)) === 'aurora', 'the Aurora mood');
+    assert(await act(mk({ state: 'on', kind: 'fx', id: 'colorwaves' }, { state: 'on', id: 'octane' }, null)) === 'octane', 'Colorwaves and the Octane preset: Octane');
+    assert(await act(mk({ state: 'on', kind: 'mood', id: 'moonlight' }, { state: 'on', id: 'room-octane-bars' }, { id: 'octane', result: 'ok', parts: { wall: 'left' } })) === 'octane', 'Octane with the Wall off');
+    assert(await act(mk({ state: 'on', kind: 'mood', id: 'moonlight' }, { state: 'on', id: 'room-octane-bars' }, null)) === 'moonlight', 'no last look: the wall wins');
+    assert(await act(mk({ state: 'off' }, { state: 'idle' }, { id: 'octane', result: 'ok', parts: {} })) === '', 'nothing on');
+    await p.evaluate(() => localStorage.removeItem('homeHub.vibes.looksFilter.v1'));
+    await p.ctx.close();
+    // A tablet: a finger on a star stars it (it does not set the look).
+    const t = await open({ viewport: { width: 1280, height: 800 }, touch: true, query: '&as=tablet' });
+    await openPanel(t);
+    const tap = star === 'rose-glow' ? 'greenhouse' : 'rose-glow';
+    await until(() => t.evaluate((k) => !!document.querySelector('#panel [data-lk="' + k + '"] .am-lk-star'), tap), 4000, 'no ' + tap);
+    await t.evaluate((k) => document.querySelector('#panel [data-lk="' + k + '"]').scrollIntoView(), tap);
+    await t.tap('#panel [data-lk="' + tap + '"] .am-lk-star');
+    await until(async () => (await request(env.pi.port, 'GET', '/api/vibes/looks')).body.roomLooks.favs.indexOf(tap) >= 0, 4000, 'the tap did not star it');
+    assert(JSON.stringify((await request(env.pi.port, 'GET', '/api/vibes/looks')).body.roomLooks.last) === lastBefore, 'the tap set the look');
+    assert(!t.ctx.errors.length, 'console: ' + t.ctx.errors.join(' | '));
+    await t.ctx.close();
+    for (const id of [star, tap]) await request(env.pi.port, 'POST', '/api/vibes/looks', { fav: id, on: false });
+  });
+
+  await check('Looks in Spanish +25%: "Ambientes", filters, switches and names whole, nothing clipped or outside the pane', async () => {
     const p = await open({ lang: 'es', grow: true });
     await openPanel(p);
-    await until(() => p.evaluate(() => !!document.querySelector('#panel .am-sec-room .am-rtog')), 4000, 'no Whole room row');
+    await until(() => p.evaluate(() => !!document.querySelector('#panel .am-sec-lk .am-lk')), 4000, 'no Looks section');
     const r = await p.evaluate(() => {
       const out = [];
-      const sec = document.querySelector('#panel .am-sec-room');
+      const sec = document.querySelector('#panel .am-sec-lk');
       const pane = document.querySelector('#panel .am-page').getBoundingClientRect();
-      [].forEach.call(sec.querySelectorAll('.am-rlook, .am-rtog'), (el) => {
+      [].forEach.call(sec.querySelectorAll('.am-lk, .am-lmore, .am-rtog, .am-lf'), (el) => {
         const b = el.getBoundingClientRect();
         if (b.right > pane.right + 1 || b.left < pane.left - 1) out.push('outside: ' + el.textContent.slice(0, 30));
       });
-      [].forEach.call(sec.querySelectorAll('.am-rtog-tx, .am-rlook-name, .am-rlook-how, .am-label'), (el) => {
+      [].forEach.call(sec.querySelectorAll('.am-rtog-tx, .am-lf-tx, .am-lk-name, .am-lk-tx, .am-lmore-tx, .am-label'), (el) => {
         if (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1) out.push('clipped: ' + el.textContent);
       });
-      return { bad: out, label: sec.querySelector('.am-label').textContent, look: sec.querySelector('.am-rlook-name').textContent,
-        togs: [].map.call(sec.querySelectorAll('.am-rtog-tx'), (t) => t.textContent).join('|') };
+      return { bad: out, label: sec.querySelector('.am-label').textContent,
+        filters: [].map.call(sec.querySelectorAll('.am-lf-tx'), (t) => t.textContent).join('|'),
+        togs: [].map.call(sec.querySelectorAll('.am-rtog-tx'), (t) => t.textContent).join('|'),
+        names: [].map.call(sec.querySelectorAll('.am-lk-name'), (t) => t.textContent).join('|') };
     });
     assert(!r.bad.length, r.bad.join('; '));
-    assert(/^Toda la sala/.test(r.label) && /^Luz nocturna/.test(r.look) && /^Pared/.test(r.togs) && /Cocina/.test(r.togs), JSON.stringify(r));
+    assert(/^Ambientes/.test(r.label) && /^Todos/.test(r.filters) && /Con música/.test(r.filters) && /^Pared/.test(r.togs) && /Cocina/.test(r.togs) && /A juego con el arte/.test(r.names), JSON.stringify(r));
     assert(!p.ctx.errors.length, 'console: ' + p.ctx.errors.join(' | '));
     await p.ctx.close();
   });
@@ -848,7 +932,7 @@ async function main() {
         await sleep(1500);
         assert((await fsw(pg)).on === 'false' && (await lightsNow()).follow === false, 'it turned on by itself');
         // Reached from the moods by Down, like every other row.
-        for (let i = 0; i < 12 && (await focused(pg)) !== 'follow:switch'; i++) await key(pg, 'ArrowDown');
+        for (let i = 0; i < 30 && (await focused(pg)) !== 'follow:switch'; i++) await key(pg, 'ArrowDown');
         assert(await focused(pg) === 'follow:switch', 'Down never reached it: ' + await focused(pg));
         const vis = await pg.evaluate(() => { const r = document.querySelector('#panel .am-fsw').getBoundingClientRect(); const b = document.querySelector('#panel .panel-body').getBoundingClientRect(); return r.top >= b.top - 1 && r.bottom <= b.bottom + 1; });
         assert(vis, 'the focused switch is scrolled into view');
@@ -1012,7 +1096,7 @@ async function main() {
       const pg = await open({ pi: fp, init: strip });
       try {
         await pg.evaluate(() => window.HUB_TEST.openPanel('ambience'));
-        await until(() => pg.evaluate(() => window.HUB_TEST.open() === 'ambience' && !window.HUB_TEST.busy() && !!document.querySelector('#panel .am-sec-looks')), 5000, 'no panel');
+        await until(() => pg.evaluate(() => window.HUB_TEST.open() === 'ambience' && !window.HUB_TEST.busy() && !!document.querySelector('#panel .am-sec-parts')), 5000, 'no panel');
         assert(!(await pg.evaluate(() => !!document.querySelector('#panel .am-sec-follow'))), 'a section without the Pi\'s word');
         assert(!pg.ctx.errors.length, 'console: ' + pg.ctx.errors.join(' | '));
       } finally { await pg.ctx.close(); }
