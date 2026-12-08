@@ -281,6 +281,16 @@ check('kitchen in the catalog: 50%; one-colour looks both bulbs the same; Night 
   rl.LOOKS.filter((l) => l.id !== 'night-light').forEach((l) => assert.strictEqual(l.kitchen.pct, 50, l.id));
 });
 
+check('Menorah lighting and Menorah glow: Kitchen 1 is the floor lamp\'s amber, Kitchen 2 the main blue', () => {
+  ['menorah-lighting', 'menorah-glow'].forEach((id) => {
+    const l = rl.lookById(id);
+    assert.deepStrictEqual(l.lamp.color, [255, 150, 0], id);
+    assert.deepStrictEqual(l.kitchen, { colors: [[29, 79, 224], l.lamp.color], pct: 50 }, id);
+    const c = rl.catalog().find((x) => x.id === id).parts.kitchen;
+    assert.deepStrictEqual(c, { kitchen2: '#1d4fe0', kitchen1: '#ff9600', pct: 50 }, id);
+  });
+});
+
 check('lamp and bars presets for the store: all pass its check; both, lamp only (bars kept), bars only (lamp kept)', () => {
   const ids = rl.LIGHT_LOOKS.map((l) => l.id);
   assert.strictEqual(ids.length, 64 * 3);
