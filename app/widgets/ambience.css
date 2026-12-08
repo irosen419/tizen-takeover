@@ -372,6 +372,8 @@
 .am-card.is-dark .am-card-icon { color: var(--text-3); }
 .am-card-name {
   position: relative;
+  -webkit-flex-shrink: 0;
+  flex-shrink: 0;
   margin-top: 0.55rem;
   font-size: 1.15rem;
   line-height: 1.3;
@@ -479,92 +481,6 @@
 /* A finger needs a bigger target on a tablet. */
 body.tablet .am-part-dot { width: 1.1rem; height: 1.1rem; margin-right: 0.5rem; }
 
-/* Plant wall moods: chips. */
-.am-chips { display: flex; flex-wrap: wrap; }
-.am-chip {
-  flex: 0 0 auto;
-  max-width: 14rem;
-  margin: 0 0.7rem 0.5rem 0;
-  padding: 0.4rem 1.1rem 0.45rem;
-  border-radius: 2rem;
-  border: var(--edge) solid rgba(255, 255, 255, 0.14);
-  background: rgba(255, 255, 255, 0.03);
-}
-.am-chip-text {
-  display: block;
-  font-size: 1rem;
-  line-height: 1.35;
-  color: var(--text);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.am-chip.is-active { background: rgba(120, 210, 150, 0.16); border-color: rgba(140, 220, 165, 0.6); }
-.am-chip.is-focused { border-color: var(--focus); background: var(--card-2); }
-.am-chip.is-active.is-focused { background: rgba(120, 210, 150, 0.24); }
-.am-chip.is-pending { opacity: 0.7; }
-
-/* Lamp and bars presets: a rail of cards (like the scenes), each with a
-   small picture of the floor lamp (bottom to top) and the two light bars.
-   Names may take two lines (Spanish runs longer); line-height leaves room
-   for accents. */
-.am-looks-rail { padding-bottom: 0.1rem; }
-.am-looks { display: flex; flex-wrap: nowrap; }
-.am-look {
-  position: relative;
-  display: flex;
-  align-items: center;
-  flex: 0 0 auto;
-  width: 13.2rem;
-  min-height: 3.6rem;
-  margin: 0 0.7rem 0.3rem 0;
-  padding: 0.5rem 0.9rem 0.5rem 0.7rem;
-  border-radius: 1rem;
-  border: var(--edge) solid rgba(255, 255, 255, 0.12);
-  background: rgba(255, 255, 255, 0.03);
-  -webkit-box-sizing: border-box;
-  box-sizing: border-box;
-}
-.am-look-sw {
-  display: flex;
-  align-items: flex-end;
-  flex: 0 0 auto;
-  height: 2.5rem;
-  margin-right: 0.8rem;
-}
-.am-look-lamp,
-.am-look-bar {
-  display: block;
-  border-radius: 0.3rem;
-  background: rgba(255, 255, 255, 0.12);
-}
-.am-look-lamp { width: 0.5rem; height: 2.5rem; margin-right: 0.35rem; }
-.am-look-bar { width: 0.32rem; height: 1.7rem; margin-left: 0.2rem; }
-/* A Govee app scene: the colors live in the app, so a quiet stripe. */
-.am-look-lamp.is-app,
-.am-look-bar.is-app {
-  background: -webkit-repeating-linear-gradient(135deg, rgba(200, 170, 255, 0.55) 0, rgba(200, 170, 255, 0.55) 0.18rem, rgba(120, 140, 255, 0.25) 0.18rem, rgba(120, 140, 255, 0.25) 0.36rem);
-  background: repeating-linear-gradient(135deg, rgba(200, 170, 255, 0.55) 0, rgba(200, 170, 255, 0.55) 0.18rem, rgba(120, 140, 255, 0.25) 0.18rem, rgba(120, 140, 255, 0.25) 0.36rem);
-}
-.am-look-words { display: block; min-width: 0; -webkit-box-flex: 1; flex: 1 1 auto; }
-.am-look-name {
-  display: block;
-  font-size: 1rem;
-  line-height: 1.3;
-  padding-top: 0.08rem;
-  color: var(--text);
-  overflow: hidden;
-  max-height: 2.7rem;
-  word-wrap: break-word;
-}
-.am-look-how { display: block; font-size: 0.8rem; line-height: 1.3; min-height: 1.05rem; color: var(--text-3); }
-.am-look.is-active { background: rgba(120, 210, 150, 0.14); border-color: rgba(140, 220, 165, 0.6); }
-.am-look.is-active .am-look-how { color: rgba(160, 230, 185, 0.95); }
-.am-look.is-focused { border-color: var(--focus); background: var(--card-2); }
-.am-look.is-active.is-focused { background: rgba(120, 210, 150, 0.22); }
-.am-look.is-pending { opacity: 0.7; }
-.am-label-quiet { color: var(--text-3); }
-
 .am-nolights { margin-top: 0.8rem; }
 
 /* Not set up, or waiting: a calm card with what to do. */
@@ -594,26 +510,6 @@ body.tablet .am-part-dot { width: 1.1rem; height: 1.1rem; margin-right: 0.5rem; 
 .am-page.is-full .am-lcard-name { font-size: 1.15rem; max-height: 3.2rem; }
 .am-page.is-full .am-lcard-dot { width: 0.7rem; height: 0.7rem; }
 .am-page.is-full .am-lcard-track .am-bar { height: 0.32rem; }
-.am-page.is-full .am-chip-text { font-size: 1.2rem; }
-.am-page.is-full .am-chip { padding: 0.5rem 1.3rem 0.55rem; }
-.am-page.is-full .am-chips { padding-bottom: 1.4rem; }
-.am-page.is-full .am-look { width: 15.6rem; min-height: 4.4rem; padding: 0.6rem 1.1rem 0.6rem 0.8rem; margin: 0 0.9rem 0.4rem 0; }
-.am-page.is-full .am-look-sw { height: 3.1rem; margin-right: 1rem; }
-.am-page.is-full .am-look-lamp { width: 0.62rem; height: 3.1rem; }
-.am-page.is-full .am-look-bar { width: 0.4rem; height: 2.1rem; }
-.am-page.is-full .am-look-name { font-size: 1.2rem; max-height: 3.2rem; }
-.am-page.is-full .am-look-how { font-size: 0.95rem; min-height: 1.25rem; }
-/* Four sections in full screen: each a little tighter so all fit on one screen. */
-.am-page.is-full.has-looks .am-label { margin-top: 0.35rem; margin-bottom: 0.35rem; }
-.am-page.is-full.has-looks .am-card { height: 7.4rem; padding-top: 0.85rem; }
-.am-page.is-full.has-looks .am-card-icon { width: 2.1rem; height: 2.1rem; }
-.am-page.is-full.has-looks .am-card-name { margin-top: 0.5rem; }
-.am-page.is-full.has-looks .am-look { min-height: 3.6rem; padding-top: 0.45rem; padding-bottom: 0.45rem; }
-.am-page.is-full.has-looks .am-look-sw { height: 2.6rem; }
-.am-page.is-full.has-looks .am-look-lamp { height: 2.6rem; }
-.am-page.is-full.has-looks .am-look-bar { height: 1.8rem; }
-.am-page.is-full.has-looks .am-lcard, .am-page.is-full.has-looks .am-pcard { padding-top: 0.5rem; padding-bottom: 0.45rem; }
-.am-page.is-full.has-looks .am-chips { padding-bottom: 0.4rem; }
 /* The parts in full screen: each on one line (its color, its name, the
    color dots on the right), so the row costs as little height as it can.
    The name gives way with an ellipsis before the dots do. */
@@ -875,45 +771,6 @@ body.tablet .am-part-dot { width: 1.1rem; height: 1.1rem; margin-right: 0.5rem; 
   .am-off { -webkit-flex-basis: 100%; flex-basis: 100%; max-width: none; margin: 0.3rem 0 0; }
 }
 
-/* Whole room (pi/roomlooks.js): one look card (a glowing ember swatch, the
-   name, what it will change) and a switch per part. Switched-off parts look
-   empty and dim; a part the Pi has not set up is dashed. Names wrap rather
-   than clip (Spanish runs longer); line-height leaves room for accents. */
-.am-room { display: flex; flex-wrap: wrap; align-items: stretch; }
-.am-rlook {
-  display: flex;
-  align-items: center;
-  flex: 0 0 auto;
-  width: 15rem;
-  min-height: 3.6rem;
-  margin: 0 1rem 0.4rem 0;
-  padding: 0.5rem 0.9rem 0.5rem 0.8rem;
-  border-radius: 1rem;
-  border: var(--edge) solid rgba(255, 150, 80, 0.32);
-  background: rgba(255, 120, 40, 0.07);
-  -webkit-box-sizing: border-box;
-  box-sizing: border-box;
-}
-.am-rlook-sw {
-  flex: 0 0 auto;
-  width: 1.5rem;
-  height: 1.5rem;
-  margin-right: 0.85rem;
-  border-radius: 50%;
-}
-.am-rlook-words { display: block; min-width: 0; flex: 1 1 auto; }
-.am-rlook-name {
-  display: block;
-  font-size: 1.05rem;
-  font-weight: 600;
-  line-height: 1.35;
-  color: var(--text);
-  max-height: 2.8rem;
-  overflow: hidden;
-}
-.am-rlook-how { display: block; font-size: 0.8rem; line-height: 1.35; color: var(--text-3); max-height: 2.2rem; overflow: hidden; }
-.am-rlook.is-focused { border-color: var(--focus); background: rgba(255, 120, 40, 0.14); }
-.am-rlook.is-pending { opacity: 0.7; }
 .am-rtogs { display: flex; flex-wrap: wrap; align-items: center; flex: 1 1 18rem; min-width: 0; }
 .am-rtog {
   display: flex;
@@ -962,16 +819,159 @@ body.tablet .am-part-dot { width: 1.1rem; height: 1.1rem; margin-right: 0.5rem; 
 .am-rtog.is-na .am-rtog-tx { color: var(--text-3); }
 .am-rtog.is-focused { border-color: var(--focus); background: var(--card-2); }
 .am-rtog.is-pending { opacity: 0.7; }
-.am-page.is-full .am-rlook { width: 17.5rem; min-height: 3rem; margin-bottom: 0; padding-top: 0.3rem; padding-bottom: 0.3rem; }
-/* Full screen: the label sits beside the row, so the room lights stay on the first screen. */
-.am-page.is-full .am-sec-room { display: flex; align-items: center; margin-top: 0.6rem; }
-.am-page.is-full .am-sec-room .am-label { flex: 0 0 auto; max-width: 12rem; margin: 0 1.4rem 0 0; white-space: normal; }
-.am-page.is-full .am-sec-room .am-room { flex: 1 1 auto; min-width: 0; }
 .am-page.is-full .am-rtogs .am-rtog { margin-bottom: 0; }
-.am-page.is-full .am-rlook-name { font-size: 1.15rem; line-height: 1.3; }
-.am-page.is-full .am-rlook-how { font-size: 0.9rem; line-height: 1.3; }
 .am-page.is-full .am-rtog { padding: 0.4rem 1.2rem 0.45rem 0.7rem; }
 .am-page.is-full .am-rtog-tx { font-size: 1.15rem; }
 body.tablet .am-rtog { padding-top: 0.6rem; padding-bottom: 0.65rem; }
+
+/* Looks (pi/roomlooks.js): every whole-room look in one place. The head
+   holds the label (with the count) and the part switches; then the filters;
+   then the looks as cards in rows (3 a row in the panel, 5 at full screen,
+   2 on a phone held upright). Rows are flex with padding, never grid or
+   gap. A card leads with its colours (a band through its swatches over a
+   faint wash of its main colour), then the name (two lines at most: Spanish
+   runs longer, line-height leaves room for accents), then how it moves.
+   The look on now gets a ring and glow in its own colour, so focus (white)
+   and "on now" never hide each other. Only transform and opacity animate. */
+.am-label-quiet { color: var(--text-3); }
+.am-label-count {
+  display: inline-block;
+  margin-left: 0.55rem;
+  padding: 0 0.45rem;
+  border-radius: 1rem;
+  background: rgba(255, 255, 255, 0.08);
+  letter-spacing: 0.04em;
+  color: var(--text-2);
+}
+.am-lhead { display: flex; flex-wrap: wrap; align-items: center; margin-top: 0.7rem; }
+.am-lhead-lab { flex: 0 0 auto; margin: 0 1.2rem 0.4rem 0; overflow: visible; }
+.am-lhead .am-rtogs { -webkit-box-flex: 1; flex: 1 1 auto; -webkit-box-pack: end; justify-content: flex-end; }
+.am-rtogs-lead {
+  flex: 0 0 auto;
+  margin: 0 0.7rem 0.4rem 0;
+  font-size: 0.8rem;
+  line-height: 1.4;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+.am-lfilters { display: flex; flex-wrap: wrap; align-items: center; margin: 0.15rem 0 0.35rem; }
+.am-lf {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  max-width: 16rem;
+  margin: 0 0.55rem 0.45rem 0;
+  padding: 0.32rem 0.75rem 0.36rem 0.95rem;
+  border-radius: 2rem;
+  border: var(--edge) solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.03);
+}
+.am-lf-tx { display: block; font-size: 0.95rem; line-height: 1.4; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.am-lf-n { flex: 0 0 auto; margin-left: 0.5rem; font-size: 0.8rem; line-height: 1.4; color: var(--text-3); }
+.am-lf-star { flex: 0 0 auto; width: 0.95rem; height: 0.95rem; margin-right: 0.35rem; color: #f2c14e; }
+.am-lf.is-on { background: rgba(255, 255, 255, 0.92); border-color: rgba(255, 255, 255, 0.92); }
+.am-lf.is-on .am-lf-tx { color: #12141a; font-weight: 600; }
+.am-lf.is-on .am-lf-n { color: rgba(18, 20, 26, 0.6); }
+.am-lf.is-on .am-lf-star { color: #b8860b; }
+.am-lf.is-focused { border-color: var(--focus); background: var(--card-2); }
+.am-lf.is-on.is-focused { background: #ffffff; box-shadow: 0 0 0 0.16rem rgba(255, 255, 255, 0.35); }
+.am-lf-edit { border-style: dashed; padding-left: 0.85rem; padding-right: 0.95rem; }
+.am-lf-edit.is-on { background: rgba(242, 193, 78, 0.2); border-color: #f2c14e; border-style: solid; }
+.am-lf-edit.is-on .am-lf-tx { color: #ffe1a0; }
+.am-lempty { padding: 0.6rem 0 0.8rem; font-size: 1rem; line-height: 1.45; color: var(--text-3); max-width: 36rem; }
+
+.am-lgrid { display: flex; flex-wrap: wrap; margin-right: -0.6rem; }
+.am-lkcell { display: flex; width: 33.333%; padding: 0 0.6rem 0.6rem 0; -webkit-box-sizing: border-box; box-sizing: border-box; }
+.am-lk,
+.am-lmore {
+  position: relative;
+  display: block;
+  -webkit-box-flex: 1;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 5.6rem;
+  padding: 0.95rem 0.95rem 0.6rem;
+  border-radius: 1rem;
+  border: var(--edge) solid rgba(255, 255, 255, 0.09);
+  background: rgba(255, 255, 255, 0.025);
+  overflow: hidden;
+  -webkit-box-sizing: border-box;
+  box-sizing: border-box;
+}
+.am-lk-tint { position: absolute; left: 0; top: 0; right: 0; bottom: 0; border-radius: 0.85rem; }
+.am-lk-ring { position: absolute; left: 0.14rem; top: 0.14rem; right: 0.14rem; bottom: 0.14rem; border-radius: 0.75rem; border: 0.12rem solid transparent; }
+.am-lk-band {
+  position: relative;
+  display: block;
+  height: 0.55rem;
+  margin-right: 1.6rem;
+  border-radius: 0.4rem;
+  -webkit-transform-origin: 0 50%;
+  transform-origin: 0 50%;
+  -webkit-transition: -webkit-transform 0.18s ease-out;
+  transition: transform 0.18s ease-out;
+}
+.am-lk-star {
+  position: absolute;
+  top: 0.6rem;
+  right: 0.6rem;
+  width: 1.15rem;
+  height: 1.15rem;
+  color: rgba(255, 255, 255, 0.35);
+  opacity: 0;
+  -webkit-transition: opacity 0.16s ease-out, -webkit-transform 0.16s ease-out;
+  transition: opacity 0.16s ease-out, transform 0.16s ease-out;
+}
+.am-lk-star.is-on { opacity: 1; color: #f2c14e; }
+.am-lk-star.is-on svg { fill: #f2c14e; }
+.is-editing .am-lk-star { opacity: 1; }
+.is-editing .am-lk.is-focused .am-lk-star { -webkit-transform: scale(1.25); transform: scale(1.25); color: #ffe1a0; }
+body.tablet .am-lk-star { opacity: 1; width: 1.5rem; height: 1.5rem; top: 0.45rem; right: 0.45rem; }
+.am-lk-words { position: relative; display: block; margin-top: 0.6rem; }
+.am-lk-name {
+  display: block;
+  font-size: 1.02rem;
+  font-weight: 600;
+  line-height: 1.32;
+  color: var(--text);
+  max-height: 2.7rem;
+  overflow: hidden;
+  word-wrap: break-word;
+}
+.am-lk-how { display: flex; align-items: center; margin-top: 0.15rem; min-height: 1.15rem; }
+.am-lk-tx { display: block; font-size: 0.8rem; line-height: 1.4; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.am-lk-mark { display: flex; align-items: flex-end; flex: 0 0 auto; width: 0.85rem; height: 0.7rem; margin-right: 0.4rem; }
+.am-lk-mark i { display: block; background: rgba(255, 255, 255, 0.5); }
+.am-lk-still i { width: 0.42rem; height: 0.42rem; margin: 0 0 0.14rem 0.2rem; border-radius: 50%; }
+.am-lk-moving { align-items: center; }
+.am-lk-moving i { width: 0.2rem; height: 0.2rem; margin-right: 0.08rem; border-radius: 50%; }
+.am-lk-moving i + i { opacity: 0.7; }
+.am-lk-moving i + i + i { opacity: 0.4; }
+.am-lk-music i { width: 0.16rem; margin-right: 0.1rem; border-radius: 0.1rem; height: 0.4rem; }
+.am-lk-music i + i { height: 0.7rem; }
+.am-lk-music i + i + i { height: 0.5rem; }
+.am-lk.is-active .am-lk-tx { color: var(--text); font-weight: 600; }
+.am-lk.is-active .am-lk-mark i { background: var(--text); }
+.am-lk.is-focused { border-color: var(--focus); background: var(--card-2); }
+.am-lk.is-focused .am-lk-band { -webkit-transform: scaleY(1.45); transform: scaleY(1.45); }
+.am-lk.is-pending { opacity: 0.7; }
+.am-lmore { border-style: dashed; border-color: rgba(255, 255, 255, 0.16); text-align: left; padding-top: 1.05rem; }
+.am-lmore-n { display: block; font-size: 1.5rem; font-weight: 600; line-height: 1.25; color: var(--text); }
+.am-lmore-tx { display: block; font-size: 0.9rem; line-height: 1.4; color: var(--text-3); }
+.am-lmore.is-focused { border-color: var(--focus); border-style: solid; background: var(--card-2); }
+
+.am-page.is-full .am-lkcell { width: 20%; }
+.am-page.is-full .am-lk, .am-page.is-full .am-lmore { min-height: 6.4rem; padding: 1.1rem 1.1rem 0.7rem; border-radius: 1.2rem; }
+.am-page.is-full .am-lk-name { font-size: 1.2rem; max-height: 3.2rem; }
+.am-page.is-full .am-lk-tx { font-size: 0.92rem; }
+.am-page.is-full .am-lk-band { height: 0.65rem; }
+.am-page.is-full .am-lf-tx { font-size: 1.1rem; }
+.am-page.is-full .am-rtog-tx { font-size: 1.1rem; }
+.am-page.is-full .am-lhead { margin-top: 0.9rem; }
+@media (max-width: 700px) {
+  .am-lkcell, .am-page.is-full .am-lkcell { width: 50%; }
+  .am-lhead .am-rtogs { -webkit-box-pack: start; justify-content: flex-start; }
+}
 
 .css-end { top: 0; }
