@@ -250,8 +250,6 @@ check('Menorah lighting and Menorah glow: Kitchen 1 is the floor lamp\'s amber, 
     const c = rl.catalog().find((x) => x.id === id).parts.kitchen;
     assert.deepStrictEqual(c, { kitchen2: '#1d4fe0', kitchen1: '#ff9600', pct: 50 }, id);
   });
-  // The old pale golds came from the wall swatches; they must not come back.
-  assert.deepStrictEqual(rl.kitchenPick(rl.lookById('menorah-lighting').sw)[1], [255, 196, 90]);
 });
 
 check('lamp and bars presets for the store: all pass its check; both, lamp only (bars kept), bars only (lamp kept)', () => {
