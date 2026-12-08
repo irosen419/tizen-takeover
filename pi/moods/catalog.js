@@ -55,7 +55,7 @@ const OVERRIDE_FILE = 'moods-wall.json';
 const OVERRIDE_KEYS = ['zones', 'sides', 'menorah', 'power'];
 
 const LIMITS = { name: 32, es: 40, desc: 90, descEs: 115 };
-const VASE_DESIGNS = ['v-static', 'v-breathe', 'v-cycle', 'v-candle', 'v-fireflies', 'v-rain', 'v-twinkle', 'v-meter'];
+const VASE_DESIGNS = ['v-static', 'v-breathe', 'v-cycle', 'v-candle', 'v-breathe-slow', 'v-candle-calm', 'v-fireflies', 'v-rain', 'v-twinkle', 'v-meter'];
 const PAINTINGS = ['guitar', 'drum', 'mic'];
 const SIDE_NAMES = ['top', 'left', 'right', 'bottom'];
 const LAYER_KINDS = ['solid', 'breathe', 'sparkle', 'chase', 'palette', 'candle', 'strike', 'pixels', 'sweep'];
@@ -515,7 +515,29 @@ function checkLayers(d, id, catalog, p) {
     if (L.palette !== undefined && !(catalog.palettes || {})[L.palette]) p(what + ' palette ' + L.palette + ' is not in palettes');
     if (L.shamashLevel !== undefined && !(typeof L.shamashLevel === 'number' && L.shamashLevel >= 0 && L.shamashLevel <= 1)) p(what + ' shamashLevel must be 0 to 1');
     if (L.kind === 'sweep') checkSweep(L, d, what, p);
+    if (L.kind === 'candle') checkCandle(L, what, p);
   });
+}
+
+// A candle's own timing (flicker) and its brighter sparkle (lift), both optional.
+function checkCandle(L, what, p) {
+  const num = (v, lo, hi) => typeof v === 'number' && isFinite(v) && v >= lo && v <= hi;
+  const timing = (o, w) => {
+    if (!num(o.density, 0.01, 1)) p(w + ' density must be 0.01 to 1');
+    if (!num(o.rise, 0.01, 10) || !num(o.fall, 0.01, 10)) p(w + ' rise and fall must be 0.01 to 10 s');
+    if (!(Array.isArray(o.hold) && o.hold.length === 2 && num(o.hold[0], 0, 10) && num(o.hold[1], o.hold[0], 10))) p(w + ' hold must be [min, max] seconds');
+  };
+  if (L.low !== undefined && !num(L.low, 0, 1)) p(what + ' candle low must be 0 to 1');
+  if (L.flicker !== undefined) {
+    if (!isObj(L.flicker)) p(what + ' candle flicker must be an object');
+    else timing(L.flicker, what + ' candle flicker');
+  }
+  if (L.lift !== undefined) {
+    if (!isObj(L.lift)) { p(what + ' candle lift must be an object'); return; }
+    checkColour(L.lift.color, what + ' candle lift', p, true);
+    if (!num(L.lift.level, 0, 2)) p(what + ' candle lift level must be 0 to 2 (times the design\'s level)');
+    timing(L.lift, what + ' candle lift');
+  }
 }
 
 function validateCatalog(catalog, wall, opt, problems) {
@@ -617,6 +639,7 @@ function validateCatalog(catalog, wall, opt, problems) {
       if (r.engine !== 'forest' && r.engine !== 'mood') p(what + ' render engine must be forest or mood');
       if (r.engine === 'forest' && !(catalog.palettes || {})[r.palette]) p(what + ' render palette ' + r.palette + ' is not in palettes');
       if (!(r.fps > 0 && r.fps <= 60)) p(what + ' render fps');
+      if (r.dither !== undefined && (r.engine !== 'mood' || typeof r.dither !== 'boolean')) p(what + ' render dither is true or false, for the mood engine only');
       if (wall && wall.power && !(r.maxMa > 0 && r.maxMa <= wall.power.budgetMa)) p(what + ' render maxMa over the budget');
       Object.keys(r.events || {}).forEach((e) => {
         const ev = r.events[e];

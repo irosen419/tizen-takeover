@@ -32,7 +32,11 @@
  *            ones move only with Lights follow).
  *   kitchen  kitchenPick on the same three colours, 50%.
  *   An effect id a mood already uses gets FX_IDS' id and name instead
- *   (the Aurora effect is "Aurora curtains", aurora-curtains).
+ *   (the Aurora effect is "Aurora curtains", aurora-curtains). A mood with
+ *   the effect's own id takes the effect look's place (Breathe: the Pi-drawn
+ *   smooth fade). FX_DROPPED effects are no look at all (Candle: its whole
+ *   sections flickered as one; Ian dropped it 12-07, Candle flicker, a
+ *   Pi-drawn mood, replaces it).
  * Every built-in lamp and bars preset (lights/looks.json) that no mood
  * uses is a look too (presetBuild), after the effects: Octane and Warm drift.
  *   lamp     the preset itself (the screens show that preset on)
@@ -117,7 +121,13 @@ const HAND = {
   // Kitchen 1 matches the floor lamp's amber #ff9600 (Ian 12-07); the wall's
   // candle golds (#ffc45a, #ffa53c) look pale and green next to the lamp.
   'menorah-lighting': { kitchen: { colors: [[29, 79, 224], [255, 150, 0]], pct: KITCHEN_PCT } },
-  'menorah-glow': { kitchen: { colors: [[29, 79, 224], [255, 150, 0]], pct: KITCHEN_PCT } }
+  'menorah-glow': { kitchen: { colors: [[29, 79, 224], [255, 150, 0]], pct: KITCHEN_PCT } },
+  // Breathe and Candle flicker are Pi-drawn moods now (12-08); Breathe keeps the
+  // effect look's id (the mood takes its place). Breathe's kitchen as Ian locked it 12-07: Kitchen 2 the
+  // standard amber 255,120,0 at 75%, Kitchen 1 255,135,0 at 50% (pcts: one per
+  // colour, main bulb first). Candle flicker's the same until Ian picks.
+  breathe: { kitchen: { colors: [[255, 120, 0], [255, 135, 0]], pct: 75, pcts: [75, 50] } },
+  'candle-flicker': { kitchen: { colors: [[255, 120, 0], [255, 135, 0]], pct: 75, pcts: [75, 50] } }
 };
 
 const isObj = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
@@ -193,6 +203,8 @@ const FX_BRI = { sound: 45, calm: 35, saved: 35 };
 const FX_MOTION = { drift: 'drift', moving: 'drift', twinkle: 'wave', chase: 'wave', breathe: 'wave', flicker: 'still', beat: 'still', still: 'still' };
 // An effect id a mood already holds: the look's own id and name.
 const FX_IDS = { aurora: { id: 'aurora-curtains', name: 'Aurora curtains', es: 'Cortinas de aurora' } };
+// Effects that are no look (still wall effects on their own).
+const FX_DROPPED = ['candle'];
 // A bad effects.json leaves the effect looks out (the Moods controller answers 503
 // for effects then too); the hub still starts.
 const FX_DATA = FX.load().data;
@@ -231,7 +243,7 @@ function fxBuild(e, kind) {
 const MOOD_IDS = {};
 MOOD_LOOKS.forEach((l) => { MOOD_IDS[l.id] = true; });
 const FX_LOOKS = !FX_DATA ? [] : FX_DATA.effects.map((e) => fxBuild(e, 'effect')).concat(FX_DATA.presets.map((e) => fxBuild(e, 'preset')))
-  .filter((l) => !MOOD_IDS[l.id] && l.id.length <= 30);
+  .filter((l) => !MOOD_IDS[l.id] && FX_DROPPED.indexOf(l.id) < 0 && l.id.length <= 30);
 
 // Lamp and bars presets as looks: the wall plays a calm effect in the
 // preset's colours (slow Colorwaves; Ian likes a little motion).
@@ -320,7 +332,8 @@ function partsOf(look) {
     bar1: half(0, 6),
     bar2: half(6, 12),
     motion: look.motion,
-    kitchen: { kitchen2: hexOf(look.kitchen.colors[0]), kitchen1: hexOf(look.kitchen.colors[1 % look.kitchen.colors.length]), pct: look.kitchen.pct }
+    kitchen: Object.assign({ kitchen2: hexOf(look.kitchen.colors[0]), kitchen1: hexOf(look.kitchen.colors[1 % look.kitchen.colors.length]), pct: kitchenPcts(look, 2)[0] },
+      kitchenPcts(look, 2)[1] !== kitchenPcts(look, 2)[0] ? { pct1: kitchenPcts(look, 2)[1] } : {})
   };
 }
 
@@ -367,6 +380,14 @@ function checkCommand(body) {
 
 // The kitchen bulbs' colours for a look: one colour -> every bulb the same;
 // two -> the first bulb the first, the next the second, and so on.
+// Each bulb's brightness (percent): kitchen.pcts by the same rule as the colours, else kitchen.pct.
+function kitchenPcts(look, n) {
+  const k = look.kitchen || {};
+  const out = [];
+  for (let i = 0; i < n; i++) out.push(Array.isArray(k.pcts) && k.pcts.length ? k.pcts[i % k.pcts.length] : k.pct);
+  return out;
+}
+
 function kitchenColors(look, n) {
   const cs = look.kitchen && Array.isArray(look.kitchen.colors) && look.kitchen.colors.length ? look.kitchen.colors : [[255, 255, 255]];
   const out = [];
@@ -505,8 +526,9 @@ function createRoomLooks(deps) {
       if (todo.indexOf('kitchen') >= 0) {
         parts.kitchen = await safe(async () => {
           const colors = kitchenColors(look, kitchen.length);
+          const pcts = kitchenPcts(look, kitchen.length);
           const ok = await Promise.all(kitchen.map((e, i) => safe(() => d.ha.service('light', 'turn_on', {
-            entity_id: e, rgb_color: colors[i], brightness_pct: look.kitchen.pct
+            entity_id: e, rgb_color: colors[i], brightness_pct: pcts[i]
           })).then((r) => r !== 'failed' && r !== false)));
           return ok.every(Boolean) ? 'ok' : ok.some(Boolean) ? 'partial' : 'failed';
         });
@@ -553,8 +575,8 @@ function catalogLines(v) {
     const w = p.wall || {};
     return l.id + ': ' + l.name + (l.preset ? ' (with the ' + l.preset + ' lamp and bars preset)' : '') +
       (w.fx ? (w.kind === 'preset' ? ' (the board\'s saved preset ' + w.fx + ')' : ' (the wall effect ' + w.fx + (w.colors ? ' in the ' + w.colors + ' colors' : '') + ')') : '') +
-      '; kitchen ' + k.kitchen2 + (k.kitchen1 && k.kitchen1 !== k.kitchen2 ? ' and ' + k.kitchen1 : '') + ' at ' + k.pct + '%';
+      '; kitchen ' + k.kitchen2 + (k.kitchen1 && k.kitchen1 !== k.kitchen2 ? ' and ' + k.kitchen1 : '') + ' at ' + k.pct + '%' + (k.pct1 != null ? ' and ' + k.pct1 + '%' : '');
   });
 }
 
-module.exports = { FILE, PARTS, LABELS, LOOKS, MOOD_LOOKS, FX_LOOKS, PRESET_LOOKS, PRESET_WALL, FX_IDS, LIGHT_LOOKS, SCREEN, NEAR, KITCHEN_PCT, lookById, lightsIdFor, kitchenPick, catalog, defaults, cleanInclude, kitchenFromEnv, checkCommand, kitchenColors, createRoomLooks, lines, catalogLines };
+module.exports = { FILE, PARTS, LABELS, LOOKS, MOOD_LOOKS, FX_LOOKS, PRESET_LOOKS, PRESET_WALL, FX_IDS, FX_DROPPED, LIGHT_LOOKS, SCREEN, NEAR, KITCHEN_PCT, lookById, lightsIdFor, kitchenPick, catalog, defaults, cleanInclude, kitchenFromEnv, checkCommand, kitchenColors, kitchenPcts, createRoomLooks, lines, catalogLines };

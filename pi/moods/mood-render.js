@@ -31,6 +31,12 @@
 // Every layer has `ranges: [[first, last], ...]` (inclusive, 0..161). Bulbs no
 // layer covers, `plan.black` and 162-163 stay dark. Only the "thunder" event
 // (forest-render's dim groups) is drawn.
+// plan.dither (true/false, default false): every frame is rounded with
+// temporal dithering (a per-bulb, per-channel error carried to the next
+// frame), so a slow fade at a very low level moves in steps smaller than one
+// brightness step instead of visible jumps. A channel under 1 is rounded as
+// usual (no lone blips of a colour that is barely there). Without it frames
+// are rounded exactly as before.
 'use strict';
 
 const F = require('./forest-render.js');
@@ -110,6 +116,7 @@ function checkPlan(plan) {
   }
   if (plan.black != null && !(Array.isArray(plan.black) && plan.black.every((r) => Array.isArray(r) && r.length === 2 &&
       Number.isInteger(r[0]) && Number.isInteger(r[1]) && r[0] >= 0 && r[1] >= r[0] && r[1] < F.LED_COUNT))) return 'black ranges not readable';
+  if (plan.dither != null && typeof plan.dither !== 'boolean') return 'dither must be true or false';
   const d = plan.drift || {};
   if (d.cycleSeconds != null && !(isNum(d.cycleSeconds) && d.cycleSeconds > 1)) return 'drift cycle must be above 1';
   if (!optIn(d.spans, 0.1, 8)) return 'drift spans must be 0.1 to 8';
@@ -299,6 +306,47 @@ function renderPlanFrame(plan, t, o, mult) {
   return out;
 }
 
+// The same frame before rounding: Float64Array, dimmed, black bulbs and 162-163 at 0.
+function renderPlanFloat(plan, t, o, mult) {
+  const base = renderPlanBase(plan, t, o);
+  if (mult) {
+    for (let led = 0; led < F.LED_COUNT; led++) {
+      const m = mult[led];
+      base[led * 3] *= m; base[led * 3 + 1] *= m; base[led * 3 + 2] *= m;
+    }
+  }
+  for (const r of compile(plan).black) base.fill(0, r[0] * 3, (r[1] + 1) * 3);
+  base.fill(0, F.WALL.spare[0] * 3, (F.WALL.spare[1] + 1) * 3);
+  return base;
+}
+
+// ---------- dithering ----------
+
+// Temporal dithering: frame(float) -> Uint8Array. Each channel carries what
+// rounding left over into the next frame (first-order error feedback), so over
+// a few frames it averages to the exact value. The starting errors come from
+// the seed, different for every bulb, so neighbours never step together.
+// Channels under 1 are rounded as usual.
+function createDither(seed) {
+  const s = (seed == null ? 1 : seed) >>> 0;
+  const err = new Float64Array(F.LED_COUNT * 3);
+  for (let k = 0; k < err.length; k++) err[k] = hash01(s, k, 7);
+  return {
+    frame(v) {
+      const out = new Uint8Array(F.LED_COUNT * 3);
+      for (let k = 0; k < out.length; k++) {
+        const x = v[k];
+        if (!(x >= 1)) { out[k] = x >= 0.5 ? 1 : 0; continue; }
+        if (x >= 255) { out[k] = 255; continue; }
+        const q = Math.floor(x + err[k]);
+        err[k] = x + err[k] - q;
+        out[k] = q > 255 ? 255 : q;
+      }
+      return out;
+    },
+  };
+}
+
 // ---------- power ----------
 
 // Brightest each bulb can ever be (per channel, linear): a blend never exceeds its brightest layer.
@@ -424,7 +472,7 @@ const USAGE = 'usage: node mood-render.js --plan <file|-> ' + F.USAGE.replace(/^
 module.exports = {
   NAME, KINDS, LAST_LIT, STOPPED_LINE, USAGE, forest: F,
   checkPlan, isForestWash, compile, paletteColorOf, hash01, sparkleAlpha, chaseAlpha, sweepAlpha, breatheLevel,
-  renderLinearPlan, renderPlanBase, renderPlanFrame, peakLinear, powerFrames, planScale, peakMa,
+  renderLinearPlan, renderPlanBase, renderPlanFrame, renderPlanFloat, createDither, peakLinear, powerFrames, planScale, peakMa,
   parseMoodTrigger, parseMoodArgs, streamingLine, thunderLine,
 };
 
@@ -599,6 +647,8 @@ if (require.main === module) {
     const estPeak = peakMa(plan, powerOpts, scale);
     const render = { cycle, spans: opts.spans, gamma, scale, seed };
     const rng = F.mulberry32(seed);
+    const dither = plan.dither === true ? createDither(seed) : null;
+    if (dither) log('dithering on, fades move in steps smaller than one level');
     const hasThunder = !!(plan.events && plan.events.thunder);
     if (quitting) return;
 
@@ -648,7 +698,8 @@ if (require.main === module) {
         for (const g of r.added) console.log(thunderLine(g));
         if (r.dropped > 0 && t - lastDropLog >= 10) { log('thunder cue dropped, too many at once'); lastDropLog = t; }
       }
-      const frame = renderPlanFrame(plan, t, render, groups.length ? F.dimMultipliers(groups, t) : null);
+      const mult = groups.length ? F.dimMultipliers(groups, t) : null;
+      const frame = dither ? dither.frame(renderPlanFloat(plan, t, render, mult)) : renderPlanFrame(plan, t, render, mult);
       if (udp && target) {
         try { udp.send(F.buildFramePacket(frame), target.port, target.address, onSent); } catch (e) { onSent(e); }
       }

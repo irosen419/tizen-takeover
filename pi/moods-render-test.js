@@ -396,6 +396,77 @@ function run(args, stdin) {
 const THUNDER = /^mood-render: thunder, LEDs \d+-\d+ down \d+% for \d\.\d s$/gm;
 const countThunder = (s) => (s.match(THUNDER) || []).length;
 
+check('dither: off by default (frames as before); on, each channel averages to the exact value, no lone blips under 1, neighbours not in step', () => {
+  const plan = nightPlan();
+  assert.strictEqual(M.checkPlan(Object.assign({}, plan, { dither: true })), '');
+  assert.strictEqual(M.checkPlan(Object.assign({}, plan, { dither: 'yes' })), 'dither must be true or false');
+  const o = { cycle: 65.5, spans: 1, gamma: 2.8, scale: 1, seed: 4 };
+  // The float frame rounds to renderPlanFrame's bytes.
+  const f = M.renderPlanFloat(plan, 1.3, o, null);
+  assert.deepStrictEqual(Array.from(f, (v) => Math.round(v)), Array.from(M.renderPlanFrame(plan, 1.3, o, null)));
+  const d = M.createDither(9);
+  const v = new Float64Array(164 * 3);
+  for (let led = 0; led < 160; led++) { v[led * 3] = 1 + led / 20; v[led * 3 + 1] = 0.3; v[led * 3 + 2] = 0.7; }
+  const sum = new Float64Array(v.length);
+  const N = 400;
+  const firsts = [];
+  for (let i = 0; i < N; i++) {
+    const out = d.frame(v);
+    for (let k = 0; k < out.length; k++) sum[k] += out[k];
+    if (i === 0) for (let led = 0; led < 20; led++) firsts.push(out[led * 3]);
+  }
+  for (let led = 0; led < 160; led++) {
+    assert.ok(Math.abs(sum[led * 3] / N - v[led * 3]) < 0.01, 'led ' + led + ' averages ' + sum[led * 3] / N + ' for ' + v[led * 3]);
+    assert.strictEqual(sum[led * 3 + 1], 0, 'under 0.5: always 0');
+    assert.strictEqual(sum[led * 3 + 2], N, '0.5 to 1: always 1');
+  }
+  assert.strictEqual(sum[162 * 3], 0, 'spare bulbs dark');
+  // Bulbs at the same level do not all step on the same frame.
+  const same = new Float64Array(164 * 3).fill(4.5);
+  const one = M.createDither(2).frame(same);
+  const ups = Array.from({ length: 160 }, (x, led) => one[led * 3]).filter((x) => x === 5).length;
+  assert.ok(ups > 40 && ups < 120, ups + ' of 160 up on the first frame');
+  assert.ok(new Set(firsts).size > 1);
+});
+
+check('Breathe and Candle flicker: their real plans draw, dithered at 60 fps, smooth (Breathe moves under a level a frame), dim', () => {
+  const C = require('./moods/catalog.js');
+  const R = require('./moods/render.js');
+  const { catalog, wall } = C.load();
+  const mood = (id) => catalog.moods.find((m) => m.id === id);
+  const o = { cycle: 65.5, spans: 1, gamma: 2.8, scale: 1, seed: 3 };
+  ['breathe', 'candle-flicker'].forEach((id) => {
+    const plan = R.compileRender(mood(id), { catalog, wall });
+    assert.strictEqual(M.checkPlan(plan), '', id);
+    assert.strictEqual(plan.dither, true, id);
+    assert.strictEqual(plan.fps, 60, id);
+    let top = 0;
+    let prev = null;
+    let jump = 0;
+    for (let t = 0; t < 12; t += 1 / 60) {
+      const f = M.renderPlanFloat(plan, t, o, null);
+      for (let k = 0; k < f.length; k++) top = Math.max(top, f[k]);
+      if (prev) for (let k = 0; k < f.length; k++) jump = Math.max(jump, Math.abs(f[k] - prev[k]));
+      prev = f;
+    }
+    assert.ok(top < 60, id + ' brightest channel ' + top.toFixed(1) + ' (stays dim)');
+    // Breathe: under one level a frame; the candle's slow flicker under 4.
+    assert.ok(jump < (id === 'breathe' ? 1 : 4), id + ' largest change between frames ' + jump.toFixed(2));
+  });
+  // Breathe: one bulb climbs from its low to its top and back over the period, in small steps.
+  const plan = R.compileRender(mood('breathe'), { catalog, wall });
+  const drumTop = wall.sides['halo.drum'].s.find((x) => x[0] === 'top')[1];
+  const red = (t) => M.renderPlanFloat(plan, t, o, null)[drumTop * 3];
+  assert.ok(red(4.5) > 5 * red(0), 'swells: ' + red(0).toFixed(2) + ' to ' + red(4.5).toFixed(2));
+  assert.ok(Math.abs(red(9) - red(0)) < 0.01, 'back at a full period');
+  // Candle flicker: bulbs of one section do not move as one block.
+  const cp = R.compileRender(mood('candle-flicker'), { catalog, wall });
+  const a = M.renderPlanFloat(cp, 3, o, null);
+  const halo = [];
+  for (let led = 50; led <= 111; led++) halo.push(Math.round(a[led * 3] * 10));
+  assert.ok(new Set(halo).size > 5, 'per-bulb flicker, ' + new Set(halo).size + ' levels in the drum halo');
+});
+
 check('CLI: --plan file, dry run, "event thunder 2" then "quit" on the control port', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-mood-render-'));
   const file = path.join(dir, 'plan.json');

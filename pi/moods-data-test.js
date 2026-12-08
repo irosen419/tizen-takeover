@@ -139,7 +139,10 @@ catalog.moods.forEach((m) => { byId[m.id] = m; });
 const fxId = (key) => catalog.fx[key].id;
 // The plan's moods; the still ones (Still light, 2026-11-29) are checked on their own below.
 // The Time lapse moods (Sunrise) are checked in pi/moods-sunrise-test.js.
-const visible = catalog.moods.filter((m) => !m.hidden && !m.still && m.group !== 'timelapse');
+// The smooth Pi-drawn moods (Breathe, Candle flicker, 2026-12-08) are checked on their own below.
+const SMOOTH = ['breathe', 'candle-flicker'];
+const visible = catalog.moods.filter((m) => !m.hidden && !m.still && m.group !== 'timelapse' && SMOOTH.indexOf(m.id) < 0);
+const smooth = catalog.moods.filter((m) => SMOOTH.indexOf(m.id) >= 0);
 const still = catalog.moods.filter((m) => !m.hidden && m.still);
 const timelapse = catalog.moods.filter((m) => !m.hidden && m.group === 'timelapse');
 const lookIds = looksLib.BUILT_IN.map((l) => l.id);
@@ -163,6 +166,8 @@ check('26 visible moods: the ids of plan 2.3, the Menorah variants and Chill mov
   assert.deepStrictEqual(still.map((m) => m.n), still.map((x, i) => 27 + i));
   // Then the Time lapse moods.
   assert.deepStrictEqual(timelapse.map((m) => [m.id, m.n]), [['sunrise', 42]]);
+  // Then the smooth Pi-drawn moods.
+  assert.deepStrictEqual(smooth.map((m) => [m.id, m.n]), [['breathe', 43], ['candle-flicker', 44]]);
   const order = catalog.moods.map((m) => m.id);
   assert.ok(still.every((m) => order.indexOf(m.id) < order.indexOf('rainforest')), 'still moods before Rainforest');
   assert.strictEqual(new Set(catalog.moods.map((m) => m.id)).size, catalog.moods.length);
@@ -189,6 +194,26 @@ check('15 still moods: whole wall, steady vases and halos, a lamp and bars look,
   assert.strictEqual(byId['color-splash'].halos.guitar, 'h-splash');
 });
 
+check('smooth moods: Breathe and Candle flicker, Pi-drawn at 60 fps with dithering, master 100%, candle colours, lamp and bars as the old effect looks', () => {
+  const grad = [[255, 155, 61], [255, 184, 102], [201, 100, 28]];
+  smooth.forEach((m) => {
+    assert.deepStrictEqual([m.render.type, m.render.engine, m.render.fps, m.render.dither], ['pi-drawn', 'mood', 60, true], m.id);
+    assert.strictEqual(m.bri, 100, m.id + ': the Pi holds the dimming, not the master');
+    assert.strictEqual(m.group, 'wall', m.id);
+    assert.ok(m.halos.bri <= 100 && m.vases.bri <= 120, m.id + ' stays dim');
+    assert.deepStrictEqual([m.govee.look.lamp, m.govee.look.bars], [{ brightness: 35, gradient: grad }, { brightness: 35, gradient: grad }], m.id);
+    assert.strictEqual(m.ha.expose, true, m.id);
+  });
+  assert.strictEqual(byId.breathe.govee.look.motion, 'wave');
+  assert.strictEqual(byId['candle-flicker'].govee.look.motion, 'still');
+  assert.deepStrictEqual(['guitar', 'drum', 'mic'].map((p) => byId.breathe.halos[p]), ['h-breathe-ember', 'h-breathe-ember', 'h-breathe-ember']);
+  assert.deepStrictEqual(['guitar', 'drum', 'mic'].map((p) => byId['candle-flicker'].halos[p]), ['h-candle-calm', 'h-candle-calm', 'h-candle-calm']);
+  // Slower and calmer than Dinner party's candle (rise 0.08 s, hold 0.05-0.3 s, fall 0.2 s).
+  const f = catalog.designs['h-candle-calm'].pi[0].flicker;
+  assert.ok(f.rise > 0.08 && f.hold[0] > 0.05 && f.hold[1] > 0.3 && f.fall > 0.2 && f.density < 0.5, 'calmer than Dinner party');
+  assert.ok(catalog.designs['h-breathe-ember'].pi[0].period >= 8, 'a slow breath');
+});
+
 check('the hidden check mood: 20%, red green blue yellow vases, white drops, gold candles, not in HA', () => {
   const m = byId.check;
   assert.strictEqual(m.hidden, true);
@@ -207,13 +232,14 @@ check('the hidden check mood: 20%, red green blue yellow vases, white drops, gol
   });
 });
 
-check('all 8 vase and 26 halo designs present, plus the two Menorah variant designs (and only the hidden check design)', () => {
+check('all 8 vase and 26 halo designs present, plus the Menorah variants, Chill and the smooth designs (and only the hidden check design)', () => {
   const vase = Object.keys(catalog.designs).filter((k) => catalog.designs[k].for === 'vase');
   const halo = Object.keys(catalog.designs).filter((k) => catalog.designs[k].for === 'halo' && !catalog.designs[k].hidden);
-  assert.deepStrictEqual(vase, FX.map((f) => 'v-' + f[0]));
+  const SMOOTH_V = ['v-breathe-slow', 'v-candle-calm'];
+  assert.deepStrictEqual(vase.filter((k) => SMOOTH_V.indexOf(k) < 0), FX.map((f) => 'v-' + f[0]));
   assert.deepStrictEqual(vase, catalogLib.VASE_DESIGNS);
-  assert.deepStrictEqual(halo, Object.keys(HALOS).map((k) => 'h-' + k).concat(['h-menorah-glow', 'h-menorah-silver', 'h-chill', 'h-chill-sweep']));
-  assert.strictEqual(halo.length, 30);
+  assert.deepStrictEqual(halo.filter((k) => ['h-breathe-ember', 'h-candle-calm'].indexOf(k) < 0), Object.keys(HALOS).map((k) => 'h-' + k).concat(['h-menorah-glow', 'h-menorah-silver', 'h-chill', 'h-chill-sweep']));
+  assert.strictEqual(halo.length, 32);
   assert.deepStrictEqual(Object.keys(catalog.designs).filter((k) => catalog.designs[k].hidden), ['h-check']);
 });
 
