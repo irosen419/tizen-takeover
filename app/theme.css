@@ -27,6 +27,9 @@
   --ok-optional: #d6a20a;  /* OKLCH 0.74 0.15 85  */
   --ok-passive: #5ac576;   /* OKLCH 0.74 0.15 150 */
   --ok-sky: #53b6eb;       /* OKLCH 0.74 0.12 235 */
+  /* The standard amber (Ian 12-08): the kitchen bulbs' match for the floor
+     lamp. Same value as KITCHEN_AMBER in pi/roomlooks.js (a test checks). */
+  --project-amber: #ff7800;
   --todo-must: var(--ok-must);
   --todo-optional: var(--ok-optional);
   --todo-passive: var(--ok-passive);

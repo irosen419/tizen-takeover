@@ -617,6 +617,7 @@ function validateCatalog(catalog, wall, opt, problems) {
       if (r.engine !== 'forest' && r.engine !== 'mood') p(what + ' render engine must be forest or mood');
       if (r.engine === 'forest' && !(catalog.palettes || {})[r.palette]) p(what + ' render palette ' + r.palette + ' is not in palettes');
       if (!(r.fps > 0 && r.fps <= 60)) p(what + ' render fps');
+      if (r.candleSlow != null && !(typeof r.candleSlow === 'number' && r.candleSlow >= 1 && r.candleSlow <= 4)) p(what + ' render candleSlow must be 1 to 4');
       if (wall && wall.power && !(r.maxMa > 0 && r.maxMa <= wall.power.budgetMa)) p(what + ' render maxMa over the budget');
       Object.keys(r.events || {}).forEach((e) => {
         const ev = r.events[e];

@@ -348,7 +348,7 @@ function roomPackageYaml(opt) {
     '        name: Favourite',
     '        default: true',
     '        selector:',
-    '          boolean: {}',
+    '          boolean:',
     '    sequence:'
   );
   out.push.apply(out, roomCall('{"fav": "{{ look }}", "on": "{{ \'true\' if (favourite | default(true)) else \'false\' }}"}', 6));
