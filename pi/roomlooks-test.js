@@ -568,6 +568,38 @@ check('Room switch state: on while the wall or the lamp and bars show anything',
   assert.strictEqual(rl.createRoomLooks(fakes({ lightsView: { on: false, look: '', follow: true, followPaused: true } }).d).view().power, 'off');
 });
 
+check('Room switch: a failed look is not the one On puts back; the kitchen flag counts only while the kitchen is set up', async () => {
+  const f = fakes({ failWall: true, failLights: true, failKitchen: 'light.k2' });
+  f.d.kitchen = ['light.k2'];
+  const a = rl.createRoomLooks(f.d);
+  const r = await a.apply('chill');
+  assert.strictEqual(r.result, 'failed');
+  assert.strictEqual(a.view().next, 'night-light');
+  const g = fakes();
+  const b = rl.createRoomLooks(g.d);
+  await b.apply('chill');
+  assert.strictEqual(b.view().power, 'on');
+  const c = rl.createRoomLooks(fakes({ dataDir: g.d.dataDir, kitchen: [] }).d);
+  assert.strictEqual(c.view().power, 'off');
+});
+
+check('Room switch: the second "off" to the lamp and bars is skipped when something lit them since', async () => {
+  const timers = [];
+  const f = fakes();
+  f.d.timers = { setTimeout: (fn) => { timers.push(fn); return {}; }, clearTimeout: () => {} };
+  const a = rl.createRoomLooks(f.d);
+  await a.power(false);
+  const before = f.calls.filter((c) => /^ha restore/.test(c)).length;
+  f.d.musicLights.settings = () => ({ on: false, look: 'chill', follow: false });
+  timers.forEach((fn) => fn());
+  await new Promise((r) => setTimeout(r, 10));
+  assert.strictEqual(f.calls.filter((c) => /^ha restore/.test(c)).length, before);
+  f.d.musicLights.settings = () => ({ on: false, look: '', follow: false });
+  timers.forEach((fn) => fn());
+  await new Promise((r) => setTimeout(r, 10));
+  assert.strictEqual(f.calls.filter((c) => /^ha restore/.test(c)).length, before + 2);
+});
+
 check('Room switch: kitchen not set up is skipped; a second tap while one runs sends nothing more; checkCommand takes power', async () => {
   const f = fakes({ kitchen: [] });
   const a = rl.createRoomLooks(f.d);

@@ -392,7 +392,7 @@ function hueOf(hex) {
   const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
   const mx = Math.max(c[0], c[1], c[2]);
   const d = mx - Math.min(c[0], c[1], c[2]);
-  if (!d) return 0;
+  if (!d) return 30;   // a white or grey: with the warm whites
   let h = mx === c[0] ? ((c[1] - c[2]) / d) % 6 : mx === c[1] ? (c[2] - c[0]) / d + 2 : (c[0] - c[1]) / d + 4;
   h *= 60;
   return h < 0 ? h + 360 : h;

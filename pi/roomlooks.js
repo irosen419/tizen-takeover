@@ -530,7 +530,8 @@ function createRoomLooks(deps) {
     const wallOn = !!(w && w.configured && (w.outside || w.fx || w.raw || w.wall === 'sections' || (w.id && w.id !== 'off')));
     const l = d.musicLights && d.musicLights.roomView ? d.musicLights.roomView() : null;
     const lampsOn = !!(l && (l.on || l.look || (l.follow && l.followPaused !== true)));
-    return wallOn || lampsOn || kitchenLit;
+    // The kitchen counts only while it is set up (a removed KITCHEN_HA_LIGHTS cannot keep it on).
+    return wallOn || lampsOn || (kitchenLit && can().kitchen);
   }
 
   // Which parts this Pi can change at all.
@@ -667,7 +668,7 @@ function createRoomLooks(deps) {
       const result = word(parts);
       last = { id: look.id, result: result, parts: parts, at: clock() };
       // The Room switch's On puts this one back; the kitchen counts as lit once a look set it.
-      lastId = look.id;
+      if (result !== 'failed') lastId = look.id;
       if (parts.kitchen === 'ok' || parts.kitchen === 'partial') kitchenLit = true;
       save();
       log('room looks: ' + look.name.toLowerCase() + ' (' + result + '; ' + PARTS.map((p) => LABELS[p].name.toLowerCase() + ' ' + parts[p]).join(', ') + ')' +
@@ -693,7 +694,13 @@ function createRoomLooks(deps) {
     const send = () => Promise.all(keys.map((k) => ha.restore(k, { on: false })));
     return send().then((r) => {
       if (resend) timers.clearTimeout(resend);
-      resend = timers.setTimeout(() => { resend = null; send().catch(() => {}); }, RESEND_MS);
+      resend = timers.setTimeout(() => {
+        resend = null;
+        // Something else lit them since (a preset, music lights, Follow music): leave them on.
+        const ls = d.musicLights && d.musicLights.settings ? d.musicLights.settings() : {};
+        if (ls.on || ls.look || (ls.follow && ls.followPaused !== true)) return;
+        send().catch(() => {});
+      }, RESEND_MS);
       if (resend && resend.unref) resend.unref();
       return r.every(Boolean) ? 'ok' : r.some(Boolean) ? 'partial' : 'failed';
     });
@@ -715,9 +722,11 @@ function createRoomLooks(deps) {
       onChange();
       // 1. Music lights and Follow music first: neither may light the lamp,
       // bars or wall again (as Everything off).
+      let lampsWere = false;
       if (c.lamp || c.bars) {
         await safe(async () => {
           const ls = d.musicLights.settings ? d.musicLights.settings() : {};
+          lampsWere = !!(ls.on || ls.look);
           if ((ls.on || ls.look) && d.musicLights.giveWay) await d.musicLights.giveWay('alloff');
           if (ls.follow && d.followSet) await d.followSet({ on: false });
         });
@@ -728,7 +737,9 @@ function createRoomLooks(deps) {
         return r && r.result === 'ok' ? 'ok' : 'partial';
       });
       // 3. The floor lamp and both bars themselves.
-      const lr = !(c.lamp || c.bars) ? 'skipped' : await safe(lampsOff);
+      let lr = !(c.lamp || c.bars) ? 'skipped' : await safe(lampsOff);
+      // Home Assistant cannot reach them but a preset or music lights had them on: say so.
+      if (lr === 'skipped' && lampsWere) lr = 'partial';
       parts.lamp = lr;
       parts.bars = lr;
       // 4. Every kitchen bulb.
