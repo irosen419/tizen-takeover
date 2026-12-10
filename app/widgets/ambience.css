@@ -855,6 +855,50 @@ body.tablet .am-rtog { padding-top: 0.6rem; padding-bottom: 0.65rem; }
   text-transform: uppercase;
   color: var(--text-3);
 }
+/* The Room switch: a track and knob (the knob moves by transform only), set
+   apart from the part checkboxes because it acts on the whole room now. */
+.am-rpow {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  max-width: 16rem;
+  margin: 0 1.2rem 0.4rem 0;
+  padding: 0.4rem 1.1rem 0.45rem 0.6rem;
+  border-radius: 2rem;
+  border: var(--edge) solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.05);
+}
+.am-rpow-trk {
+  position: relative;
+  flex: 0 0 auto;
+  width: 2.2rem;
+  height: 1.2rem;
+  margin-right: 0.6rem;
+  border-radius: 1rem;
+  background: rgba(255, 255, 255, 0.18);
+}
+.am-rpow-knob {
+  position: absolute;
+  left: 0.15rem;
+  top: 0.15rem;
+  width: 0.9rem;
+  height: 0.9rem;
+  border-radius: 50%;
+  background: #f4efe9;
+  -webkit-transition: -webkit-transform 0.18s ease-out;
+  transition: transform 0.18s ease-out;
+}
+.am-rpow.is-on .am-rpow-trk { background: #ffb067; }
+.am-rpow.is-on .am-rpow-knob { -webkit-transform: translateX(1rem); transform: translateX(1rem); background: #1a1208; }
+.am-rpow-name { display: block; flex: 0 0 auto; margin-right: 0.5rem; font-size: 1rem; line-height: 1.35; font-weight: 600; color: var(--text); white-space: nowrap; }
+.am-rpow-st { display: block; min-width: 0; font-size: 0.9rem; line-height: 1.35; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.am-rpow.is-on { background: rgba(255, 150, 80, 0.14); border-color: rgba(255, 170, 100, 0.6); }
+.am-rpow.is-on .am-rpow-st { color: #ffc894; }
+.am-rpow.is-focused { border-color: var(--focus); background: var(--card-2); }
+.am-rpow.is-pending { opacity: 0.7; }
+.am-page.is-full .am-rpow-name { font-size: 1.15rem; }
+.am-page.is-full .am-rpow-st { font-size: 1rem; }
+body.tablet .am-rpow { padding-top: 0.6rem; padding-bottom: 0.65rem; }
 .am-lfilters { display: flex; flex-wrap: wrap; align-items: center; margin: 0.15rem 0 0.35rem; }
 .am-lf {
   display: flex;

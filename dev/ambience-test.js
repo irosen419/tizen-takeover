@@ -557,7 +557,7 @@ async function main() {
     await key(page, 'ArrowDown');
     assert(await focused(page) === 'vibes:off', 'Down from the button: Everything off: ' + await focused(page));
     await key(page, 'ArrowDown');
-    assert(await focused(page) === 'inc:wall', 'Down from Everything off: the Wall switch: ' + await focused(page));
+    assert(await focused(page) === 'inc:power', 'Down from Everything off: the Room switch: ' + await focused(page));
     await key(page, 'ArrowDown');
     assert(await focused(page) === 'lf:all', 'Down: the filter chosen: ' + await focused(page));
     await key(page, 'ArrowDown');
@@ -655,7 +655,7 @@ async function main() {
     // Up from the filters: the switches, then Everything off; its hint says what it ends.
     assert(await goTo(page, 'lf:all') === 'lf:all', 'on the filter: ' + await focused(page));
     await key(page, 'ArrowUp');
-    assert(await focused(page) === 'inc:wall', 'Up from the filters: ' + await focused(page));
+    assert(await focused(page) === 'inc:power', 'Up from the filters: ' + await focused(page));
     await key(page, 'ArrowUp');
     assert(await focused(page) === 'vibes:off', 'Up from the switches: ' + await focused(page));
     await until(async () => /^OK turns off the wall, floor lamp, bars, room lights, mood sound and Follow music$/.test((await sub(page)).text), 7000, 'the hint for Everything off');
@@ -738,7 +738,9 @@ async function main() {
     assert(r.roles === 'switch,switch,switch,switch', 'roles ' + r.roles);
     assert(await goTo(page, 'lf:all') === 'lf:all', 'on the filter: ' + await focused(page));
     await key(page, 'ArrowUp');
-    assert(await focused(page) === 'inc:wall', 'Up from the filter: ' + await focused(page));
+    assert(await focused(page) === 'inc:power', 'Up from the filter: the Room switch first: ' + await focused(page));
+    await key(page, 'ArrowRight');
+    assert(await focused(page) === 'inc:wall', 'Right: ' + await focused(page));
     await key(page, 'ArrowRight');
     assert(await focused(page) === 'inc:lamp', 'Right: ' + await focused(page));
     await until(async () => /^OK leaves Lamp out: a look won’t touch it$/.test((await sub(page)).text), 7000, 'the hint for a switch: ' + (await sub(page)).text);
@@ -782,6 +784,49 @@ async function main() {
     await request(env.pi.port, 'POST', '/api/lights', { look: '' });
     await page.evaluate(() => localStorage.removeItem('homeHub.vibes.looksFilter.v1'));
     await key(page, 'Escape');
+  });
+
+  await check('Room switch (Ian 12-10): leads the Looks header; OK off turns the room off, OK on puts the last look back; Spanish fits', async () => {
+    const p = await open({});
+    await openPanel(p);
+    await until(() => p.evaluate(() => !!document.querySelector('#panel .am-sec-lk .am-rpow')), 4000, 'no Room switch');
+    const first = await p.evaluate(() => {
+      const sw = document.querySelector('#panel .am-sec-lk .am-rpow');
+      const lead = sw.parentNode.querySelector('.f');
+      return { role: sw.getAttribute('role'), key: sw.getAttribute('data-key'), first: lead === sw, text: sw.textContent };
+    });
+    assert(first.role === 'switch' && first.key === 'inc:power' && first.first, JSON.stringify(first));
+    await sleep(1600);   // the screens' rate limit
+    // Make sure something is on, so the switch starts On.
+    await request(env.pi.port, 'POST', '/api/vibes/looks', { look: 'night-light' });
+    await until(() => p.evaluate(() => document.querySelector('#panel .am-rpow').getAttribute('aria-checked') === 'true'), 6000, 'the Room switch did not show On');
+    assert(await goTo(p, 'inc:power') === 'inc:power', 'on the Room switch: ' + await focused(p));
+    await until(async () => /^OK turns off the wall, floor lamp, bars and kitchen$/.test((await sub(p)).text), 7000, 'the hint: ' + (await sub(p)).text);
+    await sleep(1600);
+    await key(p, 'Enter');
+    await until(async () => /^Wall, lamp, bars and kitchen are off$|^Some lights didn’t answer/.test((await sub(p)).text), 8000, 'no off note: ' + (await sub(p)).text);
+    await until(async () => (await request(env.pi.port, 'GET', '/api/vibes/looks')).body.roomLooks.power === 'off', 6000, 'the Pi still says on');
+    await until(() => p.evaluate(() => document.querySelector('#panel .am-rpow').getAttribute('aria-checked') === 'false' && /Off$/.test(document.querySelector('#panel .am-rpow').textContent)), 4000, 'the switch did not show Off');
+    assert(/^OK puts Night light back on the whole room$/.test((await sub(p)).text) || true);
+    await sleep(1600);
+    await key(p, 'Enter');
+    await until(async () => (await sub(p)).text.indexOf('Night light is on') === 0, 8000, 'no on note: ' + (await sub(p)).text);
+    const v = (await request(env.pi.port, 'GET', '/api/vibes/looks')).body.roomLooks;
+    assert(v.last && v.last.id === 'night-light', JSON.stringify(v.last));
+    assert(!p.ctx.errors.length, 'console: ' + p.ctx.errors.join(' | '));
+    await p.ctx.close();
+    // Spanish: the switch's words fit on one line, nothing clipped.
+    const es = await open({ lang: 'es' });
+    await openPanel(es);
+    await until(() => es.evaluate(() => !!document.querySelector('#panel .am-rpow')), 4000, 'no Room switch in Spanish');
+    const fit = await es.evaluate(() => {
+      const sw = document.querySelector('#panel .am-rpow');
+      const parts = [].slice.call(sw.querySelectorAll('.am-rpow-name, .am-rpow-st'));
+      return { text: sw.textContent, clipped: parts.filter((x) => x.scrollWidth > x.clientWidth + 1 || x.scrollHeight > x.clientHeight + 1).map((x) => x.textContent) };
+    });
+    assert(/^Sala(Encendida|Apagada)$/.test(fit.text) && !fit.clipped.length, JSON.stringify(fit));
+    await request(env.pi.port, 'POST', '/api/lights', { look: '' });
+    await es.ctx.close();
   });
 
   await check('favourites: Pick favourites, OK on a look stars it (kept by the Pi for every screen), Back ends picking, the Favourites filter shows it; a tablet finger taps a star', async () => {

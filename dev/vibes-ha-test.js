@@ -125,11 +125,16 @@ check('whole room package: sensor.vibes_room, script.vibes_night_light and the h
     assert.ok(y.indexOf('        unique_id: vibes_room_' + p + '\n') >= 0, p);
     assert.ok(y.indexOf('data: {"part": "' + p + '", "on": true}') >= 0 && y.indexOf('data: {"part": "' + p + '", "on": false}') >= 0, p);
   });
-  // One script per look in the catalog (from pi/roomlooks.js), the favourite script, plus on and off per switch, each followed by a fresh read.
+  // One script per look in the catalog (from pi/roomlooks.js), the favourite script, plus on and off per switch (four parts and the Room switch), each followed by a fresh read.
   const rl0 = require('../pi/roomlooks');
-  const n = rl0.LOOKS.length + 1 + 8;
+  const n = rl0.LOOKS.length + 1 + 10;
+  // The Room switch (Ian 12-10): off = every part off, on = the last look back; its state from the sensor's power attribute.
+  assert.ok(y.indexOf('        unique_id: vibes_room_power\n') >= 0);
+  assert.ok(y.indexOf('data: {"power": true}') >= 0 && y.indexOf('data: {"power": false}') >= 0);
+  assert.ok(y.indexOf("state: \"{{ state_attr('sensor.vibes_room', 'power') == 'on' }}\"") >= 0);
+  assert.deepStrictEqual(rl0.checkCommand({ power: 'false' }), { power: false });
   // Favourites: an attribute (not the list of looks: too big for the recorder) and a script with the look as a field.
-  assert.ok(y.indexOf('        json_attributes: [favs, parts, include, can, last]\n') >= 0);
+  assert.ok(y.indexOf('        json_attributes: [favs, parts, include, can, last, power, next]\n') >= 0);
   assert.ok(y.indexOf('  vibes_favourite:\n') >= 0 && y.indexOf('data: {"fav": "{{ look }}", "on": "{{ \'true\' if (favourite | default(true)) else \'false\' }}"}') >= 0);
   rl0.LOOKS.forEach((l) => assert.ok(y.indexOf('                value: ' + l.id + '\n') >= 0, 'favourite option ' + l.id));
   assert.deepStrictEqual(rl0.checkCommand({ fav: 'chill', on: 'true' }), { fav: 'chill', on: true });
@@ -165,10 +170,23 @@ check('whole room package: sensor.vibes_room, script.vibes_night_light and the h
 
 check('whole room card: stock cards, the script and the four switches; nothing private in either file', () => {
   const c = ha.roomCardYaml();
-  (c.match(/type: ([a-z-]+)/g) || []).forEach((t) => assert.ok(['type: vertical-stack', 'type: button', 'type: grid', 'type: tile'].indexOf(t) >= 0, t));
+  (c.match(/type: ([a-z-]+)/g) || []).forEach((t) => assert.ok(['type: vertical-stack', 'type: button', 'type: grid', 'type: tile', 'type: heading'].indexOf(t) >= 0, t));
   assert.ok(c.indexOf('perform_action: script.vibes_night_light') >= 0);
   require('../pi/roomlooks').LOOKS.forEach((l) => assert.ok(c.indexOf('perform_action: script.vibes_' + l.id.replace(/-/g, '_') + '\n') >= 0, l.id));
   ['wall', 'lamp', 'bars', 'kitchen'].forEach((p) => assert.ok(c.indexOf('entity: switch.vibes_room_' + p) >= 0, p));
+  // The Room switch comes first, before any look.
+  assert.ok(c.indexOf('entity: switch.vibes_room_power') >= 0 && c.indexOf('entity: switch.vibes_room_power') < c.indexOf('type: button'));
+  // The looks in colour groups under stock heading cards (Ian 12-10); every look once.
+  const all = require('../pi/roomlooks').LOOKS;
+  const groups = ha.colourGroups();
+  assert.deepStrictEqual(groups.map((g) => g.name), ['Warm whites and ambers', 'Reds and pinks', 'Greens and teals', 'Blues and purples', 'Moves with music']);
+  const ids = [].concat.apply([], groups.map((g) => g.looks.map((l) => l.id)));
+  assert.deepStrictEqual(ids.slice().sort(), all.map((l) => l.id).sort());
+  const where = (id) => groups.find((g) => g.looks.some((l) => l.id === id)).id;
+  [['warm-glow', 'warm'], ['night-light', 'warm'], ['rose-glow', 'red'], ['christmas', 'red'], ['rainforest', 'green'], ['teal-amber', 'green'],
+    ['moonlight', 'blue'], ['lavender-dusk', 'blue'], ['menorah', 'blue'], ['gravimeter', 'music']].forEach((x) => assert.strictEqual(where(x[0]), x[1], x[0]));
+  groups.forEach((g) => assert.ok(c.indexOf('    heading: "' + g.name + '"\n') >= 0, g.name));
+  assert.strictEqual((c.match(/^        name: "/gm) || []).length, all.length);
   const t = ha.roomPackageYaml({}) + c;
   assert.ok(!/\d+\.\d+\.\d+\.\d+|https?:\/\/|light\.|Bearer/.test(t));
 });

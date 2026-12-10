@@ -30,15 +30,23 @@ function fakes(o) {
     log: (s) => calls.push('log ' + s),
     now: () => 1000,
     onChange: () => calls.push('changed'),
+    timers: { setTimeout: (fn) => { calls.push('timer'); return { fn }; }, clearTimeout: () => {} },
+    followSet: async (b) => { calls.push('follow ' + JSON.stringify(b)); return { status: 200 }; },
     moods: {
-      roomView: () => ({ configured: x.wall !== false }),
+      roomView: () => Object.assign({ configured: x.wall !== false }, x.wallView || {}),
+      base: async (w) => { calls.push('wall ' + w); return { result: 'ok' }; },
       set: async (id, opt) => { calls.push('mood ' + id + ' ' + JSON.stringify(opt)); if (x.failWall) throw new Error('no answer'); return { result: 'ok' }; }
     },
     musicLights: {
+      settings: () => x.lightsSettings || { on: false, look: '', follow: false },
+      roomView: () => x.lightsView || { on: false, look: '' },
+      giveWay: async (who) => { calls.push('giveWay ' + who); },
       change: (b, by) => { calls.push('lights ' + JSON.stringify(b) + ' ' + by); if (x.failLights) throw new Error('no'); return {}; }
     },
     ha: {
       configured: x.ha !== false,
+      has: (k) => k === 'lamp' || k === 'bars',
+      restore: async (k, st) => { calls.push('ha restore ' + k + ' ' + JSON.stringify(st)); return true; },
       service: async (dom, name, body) => { calls.push('ha ' + dom + '.' + name + ' ' + JSON.stringify(body)); return !(x.failKitchen && body.entity_id === x.failKitchen); }
     },
     kitchen: x.kitchen === undefined ? ['light.k2', 'light.k1'] : x.kitchen
@@ -483,7 +491,7 @@ check('view and lines: names in both languages, the switches, the last look', as
   assert.deepStrictEqual([nl.es, v.last.id, v.last.result, v.busy], ['Luz nocturna', 'night-light', 'ok', false]);
   assert.deepStrictEqual([v.looks, v.catalog.length, v.total, a.view().looks.length], [undefined, 64, 64, 64]);
   a.setFav('night-light', true);
-  assert.deepStrictEqual(rl.lines(a.view()), ['Whole-room looks: 64 (./hub vibes looks lists them). They change: Wall, Lamp, Kitchen.', 'Favourites: Night light.', 'Last look: Night light (ok).']);
+  assert.deepStrictEqual(rl.lines(a.view()), ['Whole-room looks: 64 (./hub vibes looks lists them). They change: Wall, Lamp, Kitchen.', 'Favourites: Night light.', 'Last look: Night light (ok).', 'Room switch: on (./hub vibes room on|off).']);
   assert.deepStrictEqual(rl.lines(rl.createRoomLooks(fakes({ kitchen: [] }).d).view()).slice(0, 2), ['Whole-room looks: 64 (./hub vibes looks lists them). They change: Wall, Lamp, Bars, Kitchen (not set up).', 'Favourites: none yet.']);
   const cl = rl.catalogLines(v);
   assert.strictEqual(cl.length, 64);
@@ -502,6 +510,77 @@ check('log lines hold fixed words only (never an entity id)', async () => {
   await a.apply('night-light', 'Home Assistant');
   const logs = f.calls.filter((c) => /^log/.test(c));
   assert.deepStrictEqual(logs, ['log room looks: wall left out', 'log room looks: night light (ok; wall left, lamp ok, bars ok, kitchen ok) from Home Assistant']);
+});
+
+/* --- the Room switch --- */
+
+check('Room switch off: music lights and Follow give way, then wall, lamp and bars, every kitchen bulb off (whatever the four switches say)', async () => {
+  const f = fakes({ lightsSettings: { on: false, look: 'room-chill', follow: true } });
+  const a = rl.createRoomLooks(f.d);
+  a.setInclude('kitchen', false);
+  const r = await a.power(false, 'Home Assistant');
+  assert.deepStrictEqual(r, { ok: true, result: 'ok', parts: { wall: 'ok', lamp: 'ok', bars: 'ok', kitchen: 'ok' } });
+  const did = f.calls.filter((c) => !/^log|^changed|^timer/.test(c));
+  assert.deepStrictEqual(did, [
+    'giveWay alloff',
+    'follow {"on":false}',
+    'wall off',
+    'ha restore lamp {"on":false}',
+    'ha restore bars {"on":false}',
+    'ha light.turn_off {"entity_id":"light.k2"}',
+    'ha light.turn_off {"entity_id":"light.k1"}'
+  ]);
+  // The lamp and bars get "off" once more a moment later, as Everything off does.
+  assert.ok(f.calls.indexOf('timer') >= 0);
+  assert.ok(f.calls.indexOf('log room looks: room off (ok; wall ok, lamp ok, bars ok, kitchen ok) from Home Assistant') >= 0, f.calls.join('\n'));
+});
+
+check('Room switch on: Night light before any look; then the last look picked, on all four parts, kept over a restart', async () => {
+  const f = fakes();
+  const a = rl.createRoomLooks(f.d);
+  assert.strictEqual(a.view().next, 'night-light');
+  assert.strictEqual(a.view().power, 'off');
+  a.setInclude('lamp', false);
+  const r = await a.power(true, 'a screen');
+  assert.strictEqual(r.look, 'night-light');
+  // On ignores the four switches: every part comes back.
+  assert.deepStrictEqual(r.parts, { wall: 'ok', lamp: 'ok', bars: 'ok', kitchen: 'ok' });
+  await a.apply('chill');
+  assert.strictEqual(a.view().next, 'chill');
+  // The kitchen bulbs a look lit count as on until the Room switch turns them off.
+  assert.strictEqual(a.view().power, 'on');
+  await a.power(false);
+  assert.strictEqual(a.view().power, 'off');
+  const b = rl.createRoomLooks(fakes({ dataDir: f.d.dataDir }).d);
+  assert.strictEqual(b.view().next, 'chill');
+  assert.strictEqual(b.view().power, 'off');
+  const f2 = fakes({ dataDir: f.d.dataDir });
+  const r2 = await rl.createRoomLooks(f2.d).power(true);
+  assert.strictEqual(r2.look, 'chill');
+  assert.ok(f2.calls.some((c) => /^mood chill /.test(c)), f2.calls.join('\n'));
+});
+
+check('Room switch state: on while the wall or the lamp and bars show anything', () => {
+  assert.strictEqual(rl.createRoomLooks(fakes({ wallView: { id: 'rainforest' } }).d).view().power, 'on');
+  assert.strictEqual(rl.createRoomLooks(fakes({ wallView: { fx: 'pacifica' } }).d).view().power, 'on');
+  assert.strictEqual(rl.createRoomLooks(fakes({ wallView: { id: 'off', wall: 'off' } }).d).view().power, 'off');
+  assert.strictEqual(rl.createRoomLooks(fakes({ lightsView: { on: false, look: 'chill' } }).d).view().power, 'on');
+  assert.strictEqual(rl.createRoomLooks(fakes({ lightsView: { on: false, look: '', follow: true, followPaused: true } }).d).view().power, 'off');
+});
+
+check('Room switch: kitchen not set up is skipped; a second tap while one runs sends nothing more; checkCommand takes power', async () => {
+  const f = fakes({ kitchen: [] });
+  const a = rl.createRoomLooks(f.d);
+  const p1 = a.power(false);
+  const p2 = await a.power(false);
+  assert.strictEqual(p2.result, 'busy');
+  const r = await p1;
+  assert.strictEqual(r.parts.kitchen, 'skipped');
+  assert.ok(!f.calls.some((c) => /turn_off/.test(c)));
+  assert.deepStrictEqual(rl.checkCommand({ power: false }), { power: false });
+  assert.deepStrictEqual(rl.checkCommand({ power: 'true' }), { power: true });
+  assert.throws(() => rl.checkCommand({ power: 1 }), (e) => e.status === 400);
+  assert.ok(rl.lines(a.view()).some((l) => /^Room switch: off; on puts back Night light/.test(l)), rl.lines(a.view()).join('\n'));
 });
 
 /* --- the server --- */
@@ -557,6 +636,24 @@ check('server: /vibes/include, /vibes/look and /vibes/fav from a screen, /api/vi
     const c = await h.api('POST', '/api/command', { type: 'roomlook', data: { part: 'lamp', on: true } });
     assert.ok(c.body.ok && c.body.roomLooks.include.lamp === true, JSON.stringify(c.body));
     assert.strictEqual((await h.api('POST', '/api/command', { type: 'roomlook', data: { look: 'disco' } })).status, 400);
+    // The Room switch from a screen and from Home Assistant (its template sends text).
+    // A screen's taps are rate-limited (like Ambience): wait for a token when the earlier asks used them up.
+    const screenPost = async (route, body) => {
+      for (let i = 0; i < 40; i++) {
+        const x = await request(P, 'POST', route, body, ORIGIN);
+        if (x.status !== 429) return x;
+        await new Promise((r) => setTimeout(r, 150));
+      }
+      throw new Error('still slowed down');
+    };
+    const off = await screenPost('/vibes/power', { on: false });
+    assert.strictEqual(off.status, 200, off.text);
+    assert.strictEqual(off.json.parts.kitchen, 'ok');
+    assert.strictEqual(off.json.roomLooks.next, 'night-light');
+    assert.strictEqual(m.calls.filter((c) => /\/api\/services\/light\/turn_off/.test(c.path) && c.body && /example_(geeni_2|sengled_2)/.test(c.body.entity_id)).length, 2);
+    const pon = await h.api('POST', '/api/command', { type: 'roomlook', data: { power: 'true' } });
+    assert.ok(pon.body.ok && pon.body.look === 'night-light', JSON.stringify(pon.body));
+    assert.strictEqual((await screenPost('/vibes/power', { on: 'maybe' })).status, 400);
     // A favourite from a screen and from Home Assistant (its template sends text).
     const fav = await request(P, 'POST', '/vibes/fav', { id: 'chill', on: true }, ORIGIN);
     assert.strictEqual(fav.status, 200, fav.text);
