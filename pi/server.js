@@ -168,7 +168,8 @@
  *   GET  /api/vibes/looks     whole-room looks (roomlooks.js): the looks and the Wall/Lamp/Bars/Kitchen
  *                        switches and favourites; POST { look } applies one, { part, on } flips a switch, { fav, on } stars one;
  *                        POST /api/command { type: "roomlook" } is the same (Home Assistant);
- *                        screens use POST /vibes/look { id }, /vibes/include { part, on } and /vibes/fav { id, on }
+ *                        screens use POST /vibes/look { id }, /vibes/include { part, on }, /vibes/fav { id, on }
+ *                        and /vibes/power { on } (the Room switch: off = wall, lamp, bars, kitchen off; on = last look)
  *   GET  /health         no token, just "is it running", and app: the BUILD of the
  *                        hub.js it serves (server 0.32.0; app/appver.js compares it
  *                        with its own, so the tablet and phone reload after a pull)
@@ -245,7 +246,7 @@ const prefs = require('./prefs');
 const screenreport = require('./screenreport');
 const moodsLib = require('./moods/controller');
 
-const SERVER_VERSION = '0.88.0';
+const SERVER_VERSION = '0.89.0';
 const PROTOCOL = 1;
 
 const DEFAULT_PORT = 8097;
@@ -1515,6 +1516,7 @@ function start(options) {
   // kitchen, with a switch per part. Shown in Vibes (the live "vibes" resource).
   const roomLooks = roomLooksLib.createRoomLooks({
     dataDir: dataDir, log: log, moods: moods, musicLights: musicLights, ha: lightsHa,
+    followSet: (b) => followSet(b, true),
     kitchen: roomLooksLib.kitchenFromEnv(opt.ambienceEnv || {}), onChange: () => vibesSoon()
   });
   // Stars from a screen: 10 at once, then one every 150 ms (each one writes data/room-looks.json).
@@ -1534,6 +1536,7 @@ function start(options) {
       const c = roomLooksLib.checkCommand(body);
       if (c.part) return { status: 200, body: { ok: true, roomLooks: roomLooks.setInclude(c.part, c.on), vibes: vibesSafe() }, note: 'room look ' + c.part + (c.on ? ' on' : ' off') };
       if (c.fav) return { status: 200, body: { ok: true, roomLooks: roomLooks.setFav(c.fav, c.on), vibes: vibesSafe() }, note: 'favourite ' + (c.on ? 'added' : 'taken out') };
+      if (c.power !== undefined) return roomLooks.power(c.power, by).then((r) => ({ status: 200, body: Object.assign({ roomLooks: roomLooks.view(), vibes: vibesSafe() }, r), note: 'room ' + (c.power ? 'on' : 'off') + ', ' + r.result }));
       return roomLooks.apply(c.look, by).then((r) => ({ status: 200, body: Object.assign({ roomLooks: roomLooks.view(), vibes: vibesSafe() }, r), note: 'room look, ' + r.result }));
     }).catch((e) => ({ status: e && e.status ? e.status : 500, body: { ok: false, error: e && e.status ? e.message : 'the server had a problem' }, note: 'room look refused' }));
   }
@@ -3233,7 +3236,7 @@ function start(options) {
       return res.end();
     }
     if (route === '/spotify/callback' && req.method === 'GET') return spotifyCallback(res, query);
-    const want = route === '/todo/ops' || route === '/translate' || route === '/linktests' || route === '/tvremote/run' || route === '/tv/launch' || route === '/echo/run' || route === '/awws/resync' || route === '/budget/goal' || route === '/budget/planned' || route === '/budget/split' || route === '/prefs' || route === '/shows/watched' || route === '/shows/unwatch' || route === '/shows/upto' || route === '/shows/caughtup' || route === '/guest/pin' || route === '/lights/look' || route === '/lights/part' || route === '/lights/follow' || route === '/vibes/off' || route === '/vibes/undo' || route === '/vibes/look' || route === '/vibes/include' || route === '/vibes/fav' || route === '/screen/report' || route.indexOf('/ambience/') === 0 ? 'POST' : 'GET';
+    const want = route === '/todo/ops' || route === '/translate' || route === '/linktests' || route === '/tvremote/run' || route === '/tv/launch' || route === '/echo/run' || route === '/awws/resync' || route === '/budget/goal' || route === '/budget/planned' || route === '/budget/split' || route === '/prefs' || route === '/shows/watched' || route === '/shows/unwatch' || route === '/shows/upto' || route === '/shows/caughtup' || route === '/guest/pin' || route === '/lights/look' || route === '/lights/part' || route === '/lights/follow' || route === '/vibes/off' || route === '/vibes/undo' || route === '/vibes/look' || route === '/vibes/include' || route === '/vibes/fav' || route === '/vibes/power' || route === '/screen/report' || route.indexOf('/ambience/') === 0 ? 'POST' : 'GET';
     if (req.method !== want) {
       return sendJson(res, 405, { ok: false, error: 'use ' + want + ' for ' + route }, Object.assign({ Allow: want }, cors));
     }
@@ -3491,8 +3494,8 @@ function start(options) {
       });
       return undefined;
     }
-    if (route === '/vibes/look' || route === '/vibes/include' || route === '/vibes/fav') {
-      // A whole-room look ({ id }), one of its part switches ({ part, on }) or a favourite ({ id, on }) from a screen.
+    if (route === '/vibes/look' || route === '/vibes/include' || route === '/vibes/fav' || route === '/vibes/power') {
+      // A whole-room look ({ id }), one of its part switches ({ part, on }), a favourite ({ id, on }) or the Room switch ({ on }) from a screen.
       // Rate-limited like Ambience; a star touches no light, so stars have their own, quicker limit.
       if (route === '/vibes/fav' ? !favAllowed() : !lights.screenAllowed()) {
         req.resume();
@@ -3500,7 +3503,7 @@ function start(options) {
       }
       readBody(req, res, (body) => {
         const b = isObj(body) ? body : {};
-        const ask = route === '/vibes/look' ? { look: b.id } : route === '/vibes/fav' ? { fav: b.id, on: b.on } : { part: b.part, on: b.on };
+        const ask = route === '/vibes/look' ? { look: b.id } : route === '/vibes/fav' ? { fav: b.id, on: b.on } : route === '/vibes/power' ? { power: b.on } : { part: b.part, on: b.on };
         roomLookCall(ask, 'a screen').then((a) => sendJson(res, a.status, a.body, cors));
       });
       return undefined;
@@ -3568,7 +3571,7 @@ function start(options) {
   const SCREEN_ROUTES = {
     '/live/state': 1, '/live/events': 1, '/live/poll': 1, '/todo/ops': 1, '/translate': 1, '/linktests': 1, '/tvremote/run': 1, '/tv/launch': 1, '/awws/resync': 1, '/budget/goal': 1, '/budget/planned': 1, '/budget/split': 1, '/prefs': 1, '/shows/watched': 1, '/shows/unwatch': 1, '/shows/upto': 1, '/shows/caughtup': 1, '/shows/episodes': 1, '/spotify/callback': 1,
     '/ambience/scene': 1, '/ambience/light': 1, '/ambience/mood': 1,
-    '/echo/run': 1, '/guest/pin': 1, '/lights/look': 1, '/lights/part': 1, '/lights/follow': 1, '/vibes/off': 1, '/vibes/undo': 1, '/vibes/look': 1, '/vibes/include': 1, '/vibes/fav': 1, '/screen/report': 1
+    '/echo/run': 1, '/guest/pin': 1, '/lights/look': 1, '/lights/part': 1, '/lights/follow': 1, '/vibes/off': 1, '/vibes/undo': 1, '/vibes/look': 1, '/vibes/include': 1, '/vibes/fav': 1, '/vibes/power': 1, '/screen/report': 1
   };
 
   // POST /moods/set is a touch route only, so the TV, the tablet and the phone
@@ -3740,6 +3743,7 @@ function start(options) {
     lights.close();
     moods.close(); // stops the Pi-drawn renderer, if one runs
     if (vibes) vibes.close();
+    if (roomLooks) roomLooks.close();
     if (vibesTimer) { clearTimeout(vibesTimer); vibesTimer = null; }
     catalog.close();
     if (pantry) pantry.close();

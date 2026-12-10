@@ -1322,6 +1322,11 @@
   // [{ id, name, es }] (Wall, Lamp, Bars, Kitchen), include: { part: true|false },
   // can: { part: true|false } (set up on this Pi), favs: [look ids], last }.
   //
+  // The Room switch (Ian 12-10) leads the header: OK posts /vibes/power { on }.
+  // Off turns the wall, floor lamp, bars and kitchen off (whatever the four
+  // part switches say); on puts the last look back (Night light before any).
+  // Shown only when the Pi sends power (an older Pi does not).
+  //
   // One section: the four part switches (role=switch; OK posts /vibes/include
   // { part, on }; a part switched off is left exactly as it is), the filters
   // (All, Still, Moving, With music, Favourites; the pick is kept on this
@@ -1333,6 +1338,7 @@
   // Now's wall and lamp (the last look picked wins a tie). Nothing here runs
   // by itself.
   var roomAsk = null;       // { id, at } a look on its way
+  var powAsk = null;        // { on, at } the Room switch on its way
   var incAsk = {};          // part -> { on, at } a switch on its way
   var favAsk = {};          // look id -> { on, at } a star on its way
   var favEdit = false;      // Pick favourites is on: OK on a look stars it
@@ -1354,6 +1360,11 @@
     var a = incAsk[id];
     if (a && now() - a.at < PENDING_MS) return a.on;
     return !!(r.include && r.include[id] === true);
+  }
+
+  function powShown(r) {
+    if (powAsk && now() - powAsk.at < PENDING_MS) return powAsk.on;
+    return r.power === 'on';
   }
 
   function roomParts(r) {
@@ -1498,6 +1509,21 @@
     var head = el('div', 'am-lhead', sec);
     var lab = el('div', 'am-label am-lhead-lab', head, T('looksTitle', 'Looks'));
     el('span', 'am-label-count', lab, String(all.length));
+    // The Room switch: the whole room off, or the last look back on.
+    if (r.power === 'on' || r.power === 'off') {
+      var pon = powShown(r);
+      var ppend = !!powAsk && now() - powAsk.at < PENDING_MS;
+      var pw = el('div', 'f am-rpow' + (pon ? ' is-on' : ' is-off') + (ppend ? ' is-pending' : ''), head);
+      pw.setAttribute('role', 'switch');
+      pw.setAttribute('aria-checked', pon ? 'true' : 'false');
+      pw.setAttribute('data-key', 'inc:power');
+      pw.setAttribute('data-inc', 'power');
+      var trk = el('i', 'am-rpow-trk', pw);
+      el('i', 'am-rpow-knob', trk);
+      el('span', 'am-rpow-name', pw, T('roomPower', 'Room'));
+      el('span', 'am-rpow-st', pw, ppend ? T('sending', 'Sending…') : pon ? T('roomPowerOn', 'On') : T('roomPowerOff', 'Off'));
+      page.lsw.push(pw);
+    }
     // The part switches: what a look changes.
     var tg = el('div', 'am-rtogs', head);
     tg.setAttribute('role', 'group');
@@ -1631,6 +1657,11 @@
     var r = roomOf();
     if (!r) return '';
     var id = target.getAttribute('data-inc');
+    if (id === 'power') {
+      if (powShown(r)) return T('hintPowerOn', 'OK turns off the wall, floor lamp, bars and kitchen');
+      var nx = lookOf(r, r.next);
+      return T('hintPowerOff', 'OK puts {name} back on the whole room', { name: nx ? lookName(nx) : T('roomPowerLast', 'the last look') });
+    }
     if (id) {
       var ps = roomParts(r), name = id;
       for (var i = 0; i < ps.length; i++) if (ps[i].id === id) name = lookName(ps[i]);
@@ -1674,7 +1705,34 @@
     }));
   }
 
+  // The Room switch: moves at once, settles on the Pi's answer.
+  function pressPower() {
+    var r = roomOf();
+    if (!r || (r.power !== 'on' && r.power !== 'off')) return;
+    var mine = { on: !powShown(r), at: now() };
+    powAsk = mine;
+    setNote(T('sending', 'Sending…'), 'ok');
+    redraw();
+    post('/vibes/power', { on: mine.on }, safe(function (err, res, code) {
+      if (powAsk !== mine) return;
+      powAsk = null;
+      if (err || !res) setNote(failText(err, code), 'bad');
+      else {
+        if (res.vibes) takeVibes(res.vibes);
+        var good = res.result === 'ok' || res.result === 'skipped';
+        if (res.result === 'busy') setNote(T('nowBusy', 'Still working on it. Try again in a moment.'), 'warn');
+        else if (mine.on) {
+          var l = lookOf(roomOf() || r, res.look);
+          var name = l ? lookName(l) : T('roomPower', 'Room');
+          setNote(good ? T('roomOk', '{name} is on', { name: name }) : T('roomPart', '{name} is on, but some lights didn’t answer', { name: name }), good ? 'ok' : 'warn');
+        } else setNote(good ? T('roomPowerOffOk', 'Wall, lamp, bars and kitchen are off') : T('roomPowerOffPart', 'Some lights didn’t answer. The rest are off.'), good ? 'ok' : 'warn');
+      }
+      redraw();
+    }));
+  }
+
   function pressInc(id) {
+    if (id === 'power') { pressPower(); return; }
     var r = roomOf();
     if (!r) return;
     var mine = { on: !incShown(r, id), at: now() };

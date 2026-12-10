@@ -68,18 +68,29 @@
  * colours. Favourites (a star on the screens) are app-wide like the switches,
  * kept in the same file; nothing about them runs by itself either.
  *
+ * The Room switch (power(on)): one switch for the whole room, beside the four.
+ * Off turns the plant wall, the floor lamp, both bars and the kitchen bulbs
+ * off (whatever the four switches say), ending music lights and Follow music
+ * first so nothing lights them again. On puts the last look picked back on
+ * all four (kept in data/room-looks.json, so it survives a restart); with no
+ * look picked yet, Night light (POWER_DEFAULT). view().power is "on" while
+ * the wall or the lamp and bars show anything, or the kitchen bulbs were last
+ * set by a look; view().next is the look On would put back. Nothing runs by
+ * itself: only a tap on the switch (a screen, Home Assistant, ./hub vibes room).
+ *
  * Home Assistant's side: node dev/vibes-ha.js (script.vibes_<id> per look,
- * the four switches).
+ * the four switches, switch.vibes_room_power).
  *
  * The kitchen bulbs: KITCHEN_HA_LIGHTS in pi/.env, the Home Assistant entity
  * ids, comma separated, the main bulb first (Kitchen 2, then Kitchen 1).
  * Without the setting the Kitchen switch says "not set up" and the kitchen is
  * skipped. Entity ids never appear in a log line or in the repo.
  *
- * createRoomLooks(deps) -> { view(), setInclude(part, on, by), setFav(id, on), apply(id, by), busy() }
- *   deps: { dataDir, log, moods (controller: roomView, set), musicLights
- *           (store: change), ha ({ configured, service(domain, name, body) }),
- *           kitchen ([entity ids]), onChange (), now () }
+ * createRoomLooks(deps) -> { view(), setInclude(part, on, by), setFav(id, on), apply(id, by), power(on, by), busy() }
+ *   deps: { dataDir, log, moods (controller: roomView, set, fx, base), musicLights
+ *           (store: change, settings, roomView, giveWay), ha ({ configured, has,
+ *           restore, service(domain, name, body) }), followSet ({ on }) ->
+ *           { status }, kitchen ([entity ids]), onChange (), now (), timers }
  * Log lines start "room looks:" and hold fixed words only.
  *
  * Node 14 or newer, no npm packages.
@@ -396,6 +407,8 @@ function screenLook(l) {
 const SCREEN_LOOKS = LOOKS.map(screenLook);
 
 function lookById(id) { return LOOKS.find((l) => l.id === id) || null; }
+const POWER_DEFAULT = 'night-light';   // the Room switch's On before any look was picked
+const RESEND_MS = 1500;                // the lamp and bars get "off" once more after this (as Everything off)
 const NO_LOOK = 'look must be a look id, such as night-light (./hub vibes looks lists them)';
 
 function defaults() { return { wall: true, lamp: true, bars: true, kitchen: true }; }
@@ -421,8 +434,14 @@ function kitchenFromEnv(env) {
 
 // A screen's or Home Assistant's ask: { look: id }, { part, on } or { fav: id, on }.
 function checkCommand(body) {
-  if (!isObj(body)) throw bad('send { "look": "night-light" }, { "part": "kitchen", "on": false } or { "fav": "chill", "on": true }');
+  if (!isObj(body)) throw bad('send { "look": "night-light" }, { "part": "kitchen", "on": false }, { "fav": "chill", "on": true } or { "power": false }');
   const keys = Object.keys(body);
+  if (keys.length === 1 && keys[0] === 'power') {
+    // Home Assistant's templates may send it as text.
+    const on = body.power === 'true' ? true : body.power === 'false' ? false : body.power;
+    if (typeof on !== 'boolean') throw bad('power must be true or false');
+    return { power: on };
+  }
   if (keys.length === 1 && keys[0] === 'look') {
     if (typeof body.look !== 'string' || !lookById(body.look)) throw bad(NO_LOOK);
     return { look: body.look };
@@ -440,7 +459,7 @@ function checkCommand(body) {
     if (typeof on !== 'boolean') throw bad('on must be true or false');
     return { part: body.part, on: on };
   }
-  throw bad('send { "look": "night-light" }, { "part": "kitchen", "on": false } or { "fav": "chill", "on": true }');
+  throw bad('send { "look": "night-light" }, { "part": "kitchen", "on": false }, { "fav": "chill", "on": true } or { "power": false }');
 }
 
 // The kitchen bulbs' colours for a look: one colour -> every bulb the same;
@@ -475,25 +494,44 @@ function createRoomLooks(deps) {
   const clock = d.now || Date.now;
   const kitchen = Array.isArray(d.kitchen) ? d.kitchen.slice(0, MAX_KITCHEN) : [];
   const file = d.dataDir ? path.join(d.dataDir, FILE) : '';
+  const timers = d.timers || { setTimeout, clearTimeout };
   let include = defaults();
   let favs = [];
+  let lastId = '';      // the last look picked (the Room switch's On), kept in the file
+  let kitchenLit = false;   // a look set the kitchen bulbs and the Room switch has not turned them off since
   if (file) {
     let saved = null;
     try { saved = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { saved = null; }
     include = saved ? cleanInclude(saved.include) : defaults();
     favs = saved ? cleanFavs(saved.favs) : [];
+    lastId = saved && typeof saved.lastId === 'string' && lookById(saved.lastId) ? saved.lastId : '';
+    kitchenLit = !!(saved && saved.kitchenLit === true);
   }
   let last = null;      // { id, result, parts, at }
   let running = null;
+  let resend = null;
 
   function save() {
     if (!file) return;
     try {
-      fs.writeFileSync(file + '.tmp', JSON.stringify({ v: 1, include: include, favs: favs }, null, 2) + '\n');
+      fs.writeFileSync(file + '.tmp', JSON.stringify({ v: 1, include: include, favs: favs, lastId: lastId, kitchenLit: kitchenLit }, null, 2) + '\n');
       fs.renameSync(file + '.tmp', file);
     } catch (e) {
       log('room looks: could not save the switches and favourites (' + (e && e.code) + ')');
     }
+  }
+
+  // Is anything the Room switch turns off showing now? The wall (a mood, an
+  // effect, Wall sections, a Vibes chip, or changed outside the hub), the lamp
+  // and bars (a preset, music lights or Follow music), or the kitchen bulbs a
+  // look set. Read only.
+  function powerOn() {
+    const w = d.moods && d.moods.roomView ? d.moods.roomView() : null;
+    const wallOn = !!(w && w.configured && (w.outside || w.fx || w.raw || w.wall === 'sections' || (w.id && w.id !== 'off')));
+    const l = d.musicLights && d.musicLights.roomView ? d.musicLights.roomView() : null;
+    const lampsOn = !!(l && (l.on || l.look || (l.follow && l.followPaused !== true)));
+    // The kitchen counts only while it is set up (a removed KITCHEN_HA_LIGHTS cannot keep it on).
+    return wallOn || lampsOn || (kitchenLit && can().kitchen);
   }
 
   // Which parts this Pi can change at all.
@@ -520,6 +558,9 @@ function createRoomLooks(deps) {
       favs: favs.slice(),
       can: can(),
       last: last ? Object.assign({}, last, { parts: Object.assign({}, last.parts) }) : null,
+      // The Room switch: on or off, and the look On would put back.
+      power: powerOn() ? 'on' : 'off',
+      next: lastId || POWER_DEFAULT,
       busy: !!running,
       total: CATALOG.length
     };
@@ -553,21 +594,26 @@ function createRoomLooks(deps) {
 
   const safe = (fn) => Promise.resolve().then(fn).then((r) => r, () => 'failed');
 
-  function apply(id, by) {
+  // opts.all (the Room switch's On): every part set up, whatever the four switches say.
+  function apply(id, by, opts) {
     const look = lookById(id);
     if (!look) return Promise.reject(bad(NO_LOOK));
     if (running) return Promise.resolve({ ok: true, result: 'busy', parts: {} });
+    const all = !!(opts && opts.all);
+    const on = (p) => all || include[p];
     const c = can();
-    const todo = PARTS.filter((p) => include[p] && c[p]);
+    const todo = PARTS.filter((p) => on(p) && c[p]);
     if (!todo.length) {
-      const none = !PARTS.some((p) => include[p]);
+      const none = !PARTS.some(on);
       return Promise.reject(bad(none ? 'every part is switched off; switch on Wall, Lamp, Bars or Kitchen first' : 'none of the switched-on parts is set up on this Pi'));
     }
     const parts = {};
     running = (async () => {
       onChange();
       // Parts switched off (or not set up) are left exactly as they are.
-      PARTS.forEach((p) => { if (!include[p]) parts[p] = 'left'; else if (!c[p]) parts[p] = 'skipped'; });
+      PARTS.forEach((p) => { if (!on(p)) parts[p] = 'left'; else if (!c[p]) parts[p] = 'skipped'; });
+      // A pick from anywhere stops a pending second "off" to the lamp and bars.
+      if (resend) { timers.clearTimeout(resend); resend = null; }
       const lampOn = todo.indexOf('lamp') >= 0;
       const barsOn = todo.indexOf('bars') >= 0;
       // Sunrise with Wall, Lamp and Bars: the mood climbs the lamp and bars with the wall.
@@ -621,6 +667,10 @@ function createRoomLooks(deps) {
       }
       const result = word(parts);
       last = { id: look.id, result: result, parts: parts, at: clock() };
+      // The Room switch's On puts this one back; the kitchen counts as lit once a look set it.
+      if (result !== 'failed') lastId = look.id;
+      if (parts.kitchen === 'ok' || parts.kitchen === 'partial') kitchenLit = true;
+      save();
       log('room looks: ' + look.name.toLowerCase() + ' (' + result + '; ' + PARTS.map((p) => LABELS[p].name.toLowerCase() + ' ' + parts[p]).join(', ') + ')' +
         (by === 'Home Assistant' || by === 'a screen' || by === 'the control API' ? ' from ' + by : ''));
       return { ok: result !== 'failed', result: result, parts: Object.assign({}, parts) };
@@ -634,7 +684,90 @@ function createRoomLooks(deps) {
     });
   }
 
-  return { view: view, setInclude: setInclude, setFav: setFav, apply: apply, busy: () => !!running };
+  // The lamp and bars off through Home Assistant, sent again a moment later so
+  // a frame on its way cannot light them again (as Everything off does).
+  function lampsOff() {
+    const ha = d.ha;
+    if (!ha || !ha.configured || !ha.has || !ha.restore) return Promise.resolve('skipped');
+    const keys = ['lamp', 'bars'].filter((k) => ha.has(k));
+    if (!keys.length) return Promise.resolve('skipped');
+    const send = () => Promise.all(keys.map((k) => ha.restore(k, { on: false })));
+    return send().then((r) => {
+      if (resend) timers.clearTimeout(resend);
+      resend = timers.setTimeout(() => {
+        resend = null;
+        // Something else lit them since (a preset, music lights, Follow music): leave them on.
+        const ls = d.musicLights && d.musicLights.settings ? d.musicLights.settings() : {};
+        if (ls.on || ls.look || (ls.follow && ls.followPaused !== true)) return;
+        send().catch(() => {});
+      }, RESEND_MS);
+      if (resend && resend.unref) resend.unref();
+      return r.every(Boolean) ? 'ok' : r.some(Boolean) ? 'partial' : 'failed';
+    });
+  }
+
+  // The Room switch. Off: music lights and Follow music give way, then Wall
+  // off, the lamp and bars off, every kitchen bulb off. On: the last look
+  // (POWER_DEFAULT before any) on every part set up.
+  function power(want, by) {
+    if (typeof want !== 'boolean') return Promise.reject(bad('power must be true or false'));
+    if (want) {
+      const id = lastId || POWER_DEFAULT;
+      return apply(id, by, { all: true }).then((r) => Object.assign({ look: id }, r));
+    }
+    if (running) return Promise.resolve({ ok: true, result: 'busy', parts: {} });
+    const c = can();
+    const parts = {};
+    running = (async () => {
+      onChange();
+      // 1. Music lights and Follow music first: neither may light the lamp,
+      // bars or wall again (as Everything off).
+      let lampsWere = false;
+      if (c.lamp || c.bars) {
+        await safe(async () => {
+          const ls = d.musicLights.settings ? d.musicLights.settings() : {};
+          lampsWere = !!(ls.on || ls.look);
+          if ((ls.on || ls.look) && d.musicLights.giveWay) await d.musicLights.giveWay('alloff');
+          if (ls.follow && d.followSet) await d.followSet({ on: false });
+        });
+      }
+      // 2. The wall: Wall off (its mood, effect and sound stop).
+      parts.wall = !c.wall ? 'skipped' : await safe(async () => {
+        const r = await d.moods.base('off');
+        return r && r.result === 'ok' ? 'ok' : 'partial';
+      });
+      // 3. The floor lamp and both bars themselves.
+      let lr = !(c.lamp || c.bars) ? 'skipped' : await safe(lampsOff);
+      // Home Assistant cannot reach them but a preset or music lights had them on: say so.
+      if (lr === 'skipped' && lampsWere) lr = 'partial';
+      parts.lamp = lr;
+      parts.bars = lr;
+      // 4. Every kitchen bulb.
+      parts.kitchen = !c.kitchen ? 'skipped' : await safe(async () => {
+        const ok = await Promise.all(kitchen.map((e) => safe(() => d.ha.service('light', 'turn_off', { entity_id: e }))
+          .then((r) => r !== 'failed' && r !== false)));
+        return ok.every(Boolean) ? 'ok' : ok.some(Boolean) ? 'partial' : 'failed';
+      });
+      if (parts.kitchen === 'ok') kitchenLit = false;
+      save();
+      const vals = PARTS.map((p) => parts[p]).filter((v) => v !== 'skipped');
+      const result = !vals.length ? 'skipped' : vals.every((v) => v === 'ok') ? 'ok' : vals.some((v) => v === 'ok' || v === 'partial') ? 'partial' : 'failed';
+      log('room looks: room off (' + result + '; ' + PARTS.map((p) => LABELS[p].name.toLowerCase() + ' ' + parts[p]).join(', ') + ')' +
+        (by === 'Home Assistant' || by === 'a screen' || by === 'the control API' ? ' from ' + by : ''));
+      return { ok: result !== 'failed', result: result, parts: Object.assign({}, parts) };
+    })();
+    const p = running;
+    return p.then((r) => { running = null; onChange(); return r; }, () => {
+      running = null;
+      log('room looks: room off had a problem');
+      onChange();
+      return { ok: false, result: 'failed', parts: parts };
+    });
+  }
+
+  function close() { if (resend) { timers.clearTimeout(resend); resend = null; } }
+
+  return { view: view, setInclude: setInclude, setFav: setFav, apply: apply, power: power, busy: () => !!running, close: close };
 }
 
 // The lines ./hub vibes and the mailbox print.
@@ -649,6 +782,10 @@ function lines(v) {
   if (isObj(v.last)) {
     const l = lookById(v.last.id);
     out.push('Last look: ' + (l ? l.name : v.last.id) + ' (' + v.last.result + ').');
+  }
+  if (v.power === 'on' || v.power === 'off') {
+    const n = lookById(v.next);
+    out.push('Room switch: ' + v.power + (v.power === 'off' ? '; on puts back ' + (n ? n.name : v.next) : '') + ' (./hub vibes room on|off).');
   }
   return out;
 }
@@ -675,4 +812,4 @@ function catalogLines(v) {
   });
 }
 
-module.exports = { FILE, PARTS, LABELS, LOOKS, MOOD_LOOKS, FX_LOOKS, PRESET_LOOKS, PRESET_WALL, FX_IDS, LIGHT_LOOKS, SCREEN_LOOKS, NEAR, KITCHEN_PCT, KITCHEN_AMBER, KITCHEN_GOLD, KITCHEN_EMBER, FX_DROP, lookById, lightsIdFor, kitchenPick, catalog, defaults, cleanInclude, cleanFavs, kitchenFromEnv, checkCommand, kitchenColors, kitchenPcts, createRoomLooks, lines, catalogLines };
+module.exports = { FILE, PARTS, POWER_DEFAULT, LABELS, LOOKS, MOOD_LOOKS, FX_LOOKS, PRESET_LOOKS, PRESET_WALL, FX_IDS, LIGHT_LOOKS, SCREEN_LOOKS, NEAR, KITCHEN_PCT, KITCHEN_AMBER, KITCHEN_GOLD, KITCHEN_EMBER, FX_DROP, lookById, lightsIdFor, kitchenPick, catalog, defaults, cleanInclude, cleanFavs, kitchenFromEnv, checkCommand, kitchenColors, kitchenPcts, createRoomLooks, lines, catalogLines };
