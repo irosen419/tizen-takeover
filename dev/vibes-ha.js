@@ -735,7 +735,7 @@ function nowSection(lang) {
     cards: [
       { type: 'heading', heading: word('now', lang), icon: 'mdi:lightbulb-group-outline' },
       { type: 'markdown', content: nowTemplate(lang) },
-      { type: 'tile', entity: 'script.vibes_everything_off', name: word('allOff', lang), icon: 'mdi:power', hide_state: true, tap_action: tapScript('vibes_everything_off'), grid_options: { columns: 'full', rows: 1 } },
+      { type: 'tile', entity: 'script.vibes_everything_off', name: word('allOff', lang), icon: 'mdi:power', hide_state: true, tap_action: tapScript('vibes_everything_off'), icon_tap_action: tapScript('vibes_everything_off'), grid_options: { columns: 'full', rows: 1 } },
       {
         type: 'button', name: word('undo', lang), icon: 'mdi:undo', tap_action: tapScript('vibes_undo'), grid_options: { columns: 6 },
         visibility: [{ condition: 'state', entity: 'sensor.vibes_now', state: 'undo' }]
