@@ -87,8 +87,8 @@ function packageYaml(opt) {
       'Adds sensor.vibes_now ("Vibes now"), read every ' + scan + ' s from the hub\'s GET /api/vibes/now:',
       'state "on" while anything Everything off would end is on, "undo" while Undo is open, else "off"; attributes',
       ATTRS.join(', ') + ' (each part as the TV shows it, with English and Spanish names).',
-      'script.vibes_everything_off: the wall, floor lamp, bars, every Vibes room light (Grow Lights',
-      'too), a mood\'s sound and Follow music off; never Spotify. script.vibes_undo puts it back',
+      'script.vibes_everything_off: the wall, floor lamp, bars, every Vibes room light (real lights only, never a plug such as Grow Lights',
+      'or the humidifier), a mood\'s sound and Follow music off; never Spotify. script.vibes_undo puts it back',
       'within 15 seconds. Both call the existing rest_command.hub_command with type "vibes":',
       'no new rest_command.',
       'select.vibes_follow_music ("Vibes Follow music"): Off, Room mic or Pi music, the same',
@@ -735,7 +735,7 @@ function nowSection(lang) {
     cards: [
       { type: 'heading', heading: word('now', lang), icon: 'mdi:lightbulb-group-outline' },
       { type: 'markdown', content: nowTemplate(lang) },
-      { type: 'button', name: word('allOff', lang), icon: 'mdi:power', tap_action: tapScript('vibes_everything_off'), grid_options: { columns: 6 } },
+      { type: 'tile', entity: 'script.vibes_everything_off', name: word('allOff', lang), icon: 'mdi:power', hide_state: true, tap_action: tapScript('vibes_everything_off'), icon_tap_action: tapScript('vibes_everything_off'), grid_options: { columns: 'full', rows: 1 } },
       {
         type: 'button', name: word('undo', lang), icon: 'mdi:undo', tap_action: tapScript('vibes_undo'), grid_options: { columns: 6 },
         visibility: [{ condition: 'state', entity: 'sensor.vibes_now', state: 'undo' }]

@@ -39,7 +39,7 @@ check('nothing on: every cell off, any false', () => {
   const n = vibes.now(src());
   assert.strictEqual(n.wall.state, 'off');
   assert.strictEqual(n.lamps.state, 'idle');
-  assert.deepStrictEqual(n.room, { on: 0, of: 3, gone: 0, away: false });
+  assert.deepStrictEqual(n.room, { on: 0, of: 2, gone: 0, away: false });
   assert.strictEqual(n.sound.state, 'quiet');
   assert.strictEqual(n.any, false);
   assert.strictEqual(n.undo, null);
@@ -104,7 +104,7 @@ check('lines(): one per part, plain words, no ids', () => {
   const ls = vibes.lines(vibes.now(src({ wall: { configured: true, id: 'aurora', wall: '', fx: '' } })));
   assert.strictEqual(ls.length, 6);
   assert.ok(/^Wall: Aurora \(breathe, mood\)\.$/.test(ls[1]), ls[1]);
-  assert.strictEqual(ls[3], 'Room lights: 0 of 3 on.');
+  assert.strictEqual(ls[3], 'Room lights: 0 of 2 on.');
   assert.deepStrictEqual(vibes.lines(null), ['Vibes: the server does not know this yet (update the Pi).']);
 });
 
@@ -153,7 +153,9 @@ check('Everything off: music, wall, lamp and bars (twice), every room light on; 
   const r = await v.allOff('test');
   assert.strictEqual(r.result, 'ok');
   const acts = f.calls.filter((c) => !/^log|^changed/.test(c));
-  assert.deepStrictEqual(acts, ['wall off', 'ha lamp {"on":false}', 'ha bars {"on":false}', 'light desk {"on":false}', 'light grow {"on":false}']);
+  assert.deepStrictEqual(acts, ['wall off', 'ha lamp {"on":false}', 'ha bars {"on":false}', 'light desk {"on":false}']);
+  // Plugs (Grow Lights, humidifier) are never part of Everything off.
+  assert.ok(!f.calls.some((c) => /^light grow/.test(c)));
   assert.ok(f.calls.some((c) => /^log vibes: everything off \(ok; /.test(c)));
   assert.ok(f.calls.indexOf('changed') >= 0);
   assert.strictEqual(v.undoUntil(), 1000 + vibes.UNDO_MS);
@@ -182,7 +184,7 @@ check('Undo puts back the lights at their level, the mood with its sound', async
   const r = await v.undo('test');
   assert.strictEqual(r.result, 'ok');
   const acts = f.calls.filter((c) => !/^log|^changed/.test(c));
-  assert.deepStrictEqual(acts, ['light desk {"on":true,"pct":40}', 'light grow {"on":true}', 'mood aurora {"bri":60,"sound":true}']);
+  assert.deepStrictEqual(acts, ['light desk {"on":true,"pct":40}', 'mood aurora {"bri":60,"sound":true}']);
   assert.strictEqual(v.undoUntil(), 0);
   assert.strictEqual((await v.undo()).result, 'expired');
 });
@@ -226,7 +228,7 @@ check('A second Everything off while Undo is open keeps what the first turned of
   f.calls.length = 0;
   await v.undo();
   const back = f.calls.filter((c) => /^(light|mood)/.test(c));
-  assert.deepStrictEqual(back, ['light desk {"on":true,"pct":40}', 'light grow {"on":true}', 'mood aurora {"bri":60,"sound":false}']);
+  assert.deepStrictEqual(back, ['light desk {"on":true,"pct":40}', 'mood aurora {"bri":60,"sound":false}']);
 });
 
 check('The floor lamp and bars lit outside the hub are read first and put back on Undo', async () => {
@@ -277,14 +279,14 @@ check('Undo after its time: nothing put back', async () => {
 });
 
 check('one part failing: the rest still goes off, result partial', async () => {
-  const f = fakes({ failLight: 'desk' });
+  const f = fakes({ failLight: 'desk', room: [{ id: 'desk', on: true, pct: 40, reachable: true }, { id: 'bulb', on: true, pct: 50, reachable: true }] });
   f.d.moods.base = async () => { throw new Error('no answer'); };
   const v = vibes.createVibes(f.d);
   const r = await v.allOff();
   assert.strictEqual(r.result, 'partial');
   assert.strictEqual(r.parts.wall, 'failed');
   assert.strictEqual(r.parts.room, 'partial');
-  assert.ok(f.calls.indexOf('light grow {"on":false}') >= 0);
+  assert.ok(f.calls.indexOf('light bulb {"on":false}') >= 0);
 });
 
 check('a second Everything off while one runs waits and changes nothing more', async () => {
