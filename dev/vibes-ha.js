@@ -26,6 +26,15 @@
  *                       It replaces Home Assistant's own room_looks.yaml (its
  *                       input_boolean.room_look_include_* and script.room_night_light).
  *   vibes-room-card.yaml      a button per look (a grid) and the four switches
+ *                       The room package also has four favourite slots for the phone widget:
+ *                       sensor.vibes_favourite_1..4 (the nth starred look: id, name, es, from
+ *                       the hub's favNames) and script.vibes_favourite_slot_1..4 (sets it).
+ *   vibes-dashboard.yaml, vibes-dashboard-es.yaml
+ *                       the whole Vibes dashboard (English, Spanish), generated from the
+ *                       catalog: Looks (Now, Everything off, Room switch, what a look
+ *                       changes, favourites, every look in colour groups) and Lamp and bars.
+ *                       Every control calls the hub, never a Govee scene or a light
+ *                       straight (sync fix E). Spanish comes from app/i18n.js.
  *
  *   node dev/vibes-ha.js --out <dir>
  *
@@ -46,6 +55,8 @@ const PARTS_FILE = 'vibes-parts-package.yaml';
 const PARTS_CARD = 'vibes-parts-card.yaml';
 const ROOM_FILE = 'vibes-room-package.yaml';
 const ROOM_CARD = 'vibes-room-card.yaml';
+const DASH = 'vibes-dashboard.yaml';
+const DASH_ES = 'vibes-dashboard-es.yaml';
 const roomLooks = require('../pi/roomlooks');
 const ROOM_ICONS = { wall: 'mdi:wall-sconce-flat', lamp: 'mdi:floor-lamp', bars: 'mdi:led-strip-variant', kitchen: 'mdi:silverware-fork-knife' };
 // Order matches GET /api/lights/part items (pi/lights/parts.js IDS).
@@ -55,6 +66,7 @@ const PARTS = [
   { id: 'bar2', name: 'Vibes Bar 2', entity: 'vibes_bar_2', icon: 'mdi:led-strip-variant' }
 ];
 const COMMAND = 'rest_command.hub_command';
+const FAV_SLOTS = 4;   // favourite slots for the phone widget: script.vibes_favourite_slot_1 to 4
 const ATTRS = ['wall', 'lamps', 'room', 'sound', 'follow', 'ear', 'undo'];
 // Follow music (step 6): Home Assistant's three-way select, the same switch as the hub's.
 const FOLLOW_OPTIONS = [
@@ -310,11 +322,33 @@ function roomCall(data, indent) {
     p + '  data:',
     p + '    type: roomlook',
     p + '    data: ' + data,
+    p + '  response_variable: hub',
+    // The hub not answering (timeout, refused) still reaches the check below.
+    p + '  continue_on_error: true',
+    // A refusal (such as "every part is switched off") shows on screen as a
+    // notification instead of nothing happening (Ian, 12-11: Octane did nothing);
+    // the next call that works takes it away.
+    p + '- if:',
+    p + '    - condition: template',
+    // Refused (4xx), every part failed or another look still running (200 with
+    // ok false or result busy), or no answer at all.
+    p + '      value_template: "{{ hub is not defined or (hub.status | int(0)) >= 400 or (hub.content is mapping and (hub.content.ok == false or hub.content.result == \'busy\')) }}"',
+    p + '  then:',
+    p + '    - action: persistent_notification.create',
+    p + '      data:',
+    p + '        notification_id: ' + REFUSED_ID,
+    p + '        title: "Vibes"',
+    p + '        message: "{{ \'The hub did not answer.\' if hub is not defined else (hub.content.error if hub.content is mapping and hub.content.error else (\'Another look is still being set. Try again in a moment.\' if hub.content is mapping and hub.content.result == \'busy\' else (\'No light answered.\' if hub.content is mapping and hub.content.result == \'failed\' else (hub.content | default(\'The hub did not take it.\', true))))) }}"',
+    p + '  else:',
+    p + '    - action: persistent_notification.dismiss',
+    p + '      data:',
+    p + '        notification_id: ' + REFUSED_ID,
     p + '- action: homeassistant.update_entity',
     p + '  target:',
     p + '    entity_id: sensor.vibes_room'
   ];
 }
+const REFUSED_ID = 'vibes_hub_refused';
 
 function roomPackageYaml(opt) {
   const scan = (opt && opt.scanInterval) || SCAN;
@@ -356,7 +390,7 @@ function roomPackageYaml(opt) {
     '        icon: mdi:home-lightbulb-outline',
     '        value_template: "{{ \'on\' if (value_json.roomLooks.include.values() | select | list | count) > 0 else \'off\' }}"',
     '        json_attributes_path: "$.roomLooks"',
-    '        json_attributes: [favs, parts, include, can, last, power, next]',
+    '        json_attributes: [favs, favNames, parts, include, can, last, power, next]',
     '',
     'script:'
   ];
@@ -396,7 +430,40 @@ function roomPackageYaml(opt) {
     '    sequence:'
   );
   out.push.apply(out, roomCall('{"fav": "{{ look }}", "on": "{{ \'true\' if (favourite | default(true)) else \'false\' }}"}', 6));
-  out.push('', 'template:', '  - switch:');
+  // Favourite slots 1 to FAV_SLOTS: the nth starred look, whatever it is now (the
+  // phone widget's buttons; star another look and the slot follows).
+  for (let n = 1; n <= FAV_SLOTS; n++) {
+    out.push(
+      '  vibes_favourite_slot_' + n + ':',
+      '    alias: "Vibes: favourite ' + n + '"',
+      '    icon: mdi:star',
+      '    mode: single',
+      '    sequence:',
+      '      - variables:',
+      '          look: "{{ (state_attr(\'sensor.vibes_room\', \'favs\') or [])[' + (n - 1) + '] | default(\'\') }}"',
+      '      - condition: template',
+      '        value_template: "{{ look != \'\' }}"'
+    );
+    out.push.apply(out, roomCall('{"look": "{{ look }}"}', 6));
+  }
+  out.push('', 'template:');
+  // One sensor per slot: state the look id ("none" when there are fewer
+  // favourites), attributes name and es (each dashboard shows its language's).
+  out.push('  - sensor:');
+  for (let n = 1; n <= FAV_SLOTS; n++) {
+    const item = "((state_attr('sensor.vibes_room', 'favNames') or [])[" + (n - 1) + '] | default({}))';
+    out.push(
+      '      - name: "Vibes favourite ' + n + '"',
+      '        unique_id: vibes_favourite_' + n,
+      '        icon: mdi:star',
+      '        availability: "{{ has_value(\'sensor.vibes_room\') }}"',
+      '        state: "{{ ' + item + ".get('id', 'none') }}\"",
+      '        attributes:',
+      '          look_name: "{{ ' + item + ".get('name', '') }}\"",
+      '          look_es: "{{ ' + item + ".get('es', '') }}\""
+    );
+  }
+  out.push('  - switch:');
   // The Room switch: off = wall, floor lamp, both bars and kitchen bulbs off;
   // on = the last look back on all four (Night light before any).
   out.push(
@@ -518,6 +585,250 @@ function roomCardYaml() {
   return out.join('\n');
 }
 
+/* ---- The Vibes dashboard (one-Looks plan, step 7) ----
+ * One Home Assistant dashboard that works like the hub's Vibes panel, built
+ * from the same catalog, in English and in Spanish (Ian pastes the one his
+ * profile uses). Every button and switch calls the hub, never a Govee scene or
+ * a device straight (sync fix E): the hub always knows what the lights do. */
+
+// The hub's own Spanish (app/i18n.js), so Home Assistant says what the TV says.
+let hubEs = null;
+function hubSpanish() {
+  if (hubEs) return hubEs;
+  const vm = require('vm');
+  const box = { window: {}, location: { search: '' }, navigator: {} };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'app', 'i18n.js'), 'utf8'), box);
+  hubEs = box.window.HUB_I18N.strings.es;
+  return hubEs;
+}
+
+// [English, Spanish]: a string is an app/i18n.js key, an array the Spanish itself
+// (words the hub's screens never show).
+const WORDS = {
+  title: ['Vibes', 'ambience.title'],
+  looks: ['Looks', 'ambience.looksTitle'],
+  az: ['A to Z', ['De la A a la Z']],
+  modeOff: ['Off', 'ambience.mode.off'],
+  modeRoom: ['Room mic', 'ambience.mode.room'],
+  modePi: ['Pi music', 'ambience.mode.pi'],
+  followOffLine: ['Lights stay as you set them.', 'ambience.followOffLine'],
+  followRoomLine: ['The floor lamp, bars and wall effect hear the room with their own mics.', 'ambience.followRoomLine'],
+  followOnLine: ['The floor lamp and bars move with the music the Pi plays.', 'ambience.followOnLine'],
+  parts: ['Lamp and bars', ['Lámpara y barras']],
+  partsLine: ['Floor lamp and bars, one by one', 'ambience.partsLabel'],
+  follow: ['Follow music', 'ambience.follow'],
+  now: ['Now', 'ambience.now'],
+  wall: ['Wall', 'ambience.nowWall'],
+  lamps: ['Floor lamp and bars', 'ambience.looks'],
+  roomLights: ['Room lights', 'ambience.lights'],
+  sound: ['Sound', 'ambience.nowSound'],
+  off: ['Off', 'ambience.nowOff'],
+  on: ['On', ['Encendido']],
+  idle: ['Not in use', 'ambience.nowIdle'],
+  notSet: ['Not set up', 'ambience.nowNotSet'],
+  gone: ['Not answering', 'ambience.nowGone'],
+  outside: ['Changed outside', 'ambience.nowOutside'],
+  music: ['Music lights', 'ambience.nowMusic'],
+  following: ['Following music', 'ambience.followOn'],
+  waiting: ['Waiting for music', 'ambience.followWait'],
+  quiet: ['Quiet', 'ambience.nowQuiet'],
+  spotify: ['Spotify on Home Hub', 'ambience.nowSpotify'],
+  unknown: ['Not known', ['Desconocido']],
+  someOn: ['{n} of {m} on', 'ambience.someOn'],
+  allOff: ['Everything off', 'ambience.nowAllOff'],
+  undo: ['Undo', 'ambience.nowUndo'],
+  room: ['Room', 'ambience.roomPower'],
+  favs: ['Favourites', 'ambience.lf.favs'],
+  fav: ['Favourite', ['Favorito']],
+  favsNone: ['No favourites yet. Star looks on the TV or phone (Pick favourites).', ['Aún no hay favoritos. Ponles estrella en la TV o el teléfono (Elegir favoritos).']],
+  changes: ['What a look changes', 'ambience.roomIncludes'],
+  warm: ['Warm whites and ambers', ['Blancos cálidos y ámbar']],
+  red: ['Reds and pinks', ['Rojos y rosas']],
+  green: ['Greens and teals', ['Verdes y turquesas']],
+  blue: ['Blues and purples', ['Azules y morados']],
+  movesMusic: ['Moves with music', ['Se mueven con la música']]
+};
+function word(key, lang) {
+  const w = WORDS[key];
+  if (!w) throw new Error('no word ' + key);
+  if (lang !== 'es') return w[0];
+  if (Array.isArray(w[1])) return w[1][0];
+  const es = hubSpanish()[w[1]];
+  if (!es) throw new Error('app/i18n.js has no Spanish for ' + w[1]);
+  return es;
+}
+const GROUP_WORD = { warm: 'warm', red: 'red', green: 'green', blue: 'blue', music: 'movesMusic' };
+
+// A small YAML writer for the dashboard (plain objects, arrays, strings,
+// numbers, booleans). Strings are always double quoted (JSON escapes are YAML's).
+function toYaml(v, ind) {
+  const pad = ' '.repeat(ind || 0);
+  const scalar = (x) => (typeof x === 'string' ? JSON.stringify(x) : x === null ? 'null' : String(x));
+  const simple = (x) => x === null || typeof x !== 'object';
+  if (Array.isArray(v)) {
+    return v.map((x) => {
+      if (simple(x)) return pad + '- ' + scalar(x);
+      const inner = toYaml(x, (ind || 0) + 2);
+      return pad + '- ' + inner.slice((ind || 0) + 2);
+    }).join('\n');
+  }
+  return Object.keys(v).filter((k) => v[k] !== undefined).map((k) => {
+    const x = v[k];
+    if (simple(x)) return pad + k + ': ' + scalar(x);
+    if (Array.isArray(x) && !x.length) return pad + k + ': []';
+    return pad + k + ':\n' + toYaml(x, (ind || 0) + 2);
+  }).join('\n');
+}
+
+// The Now card's text: one line per part, from sensor.vibes_now's attributes.
+function nowTemplate(lang) {
+  const w = (k) => word(k, lang).replace(/'/g, '’');
+  const some = w('someOn').replace('{n}', "{{ (a.room or {}).get('on', 0) }}").replace('{m}', "{{ (a.room or {}).get('of', 0) }}");
+  return [
+    "{% set a = states.sensor.vibes_now.attributes if states.sensor.vibes_now else {} %}",
+    "{% macro part(p, w) %}{% if p and p.state == 'on' %}**{{ p." + (lang === 'es' ? 'es or p.name' : 'name') + " }}**{% else %}{{ w.get(p.state if p else 'none', '" + w('unknown') + "') }}{% endif %}{% endmacro %}",
+    w('wall') + ": {{ part(a.wall, {'off': '" + w('off') + "', 'none': '" + w('notSet') + "', 'gone': '" + w('gone') + "', 'outside': '" + w('outside') + "'}) }}<br>",
+    w('lamps') + ": {{ part(a.lamps, {'off': '" + w('off') + "', 'idle': '" + w('idle') + "', 'outside': '" + w('outside') + "', 'music': '" + w('music') + "', 'follow': '" + w('following') + "', 'waiting': '" + w('waiting') + "'}) }}<br>",
+    w('roomLights') + ': ' + some + '<br>',
+    w('sound') + ": {% set s = a.sound or {} %}{{ (s." + (lang === 'es' ? 'es or s.name' : 'name') + ") if s.get('state') == 'mood' else ('" + w('spotify') + "' if s.get('state') == 'spotify' else '" + w('quiet') + "') }}<br>",
+    w('follow') + ": {{ '" + w('modeOff') + "' if not a.follow else ('" + w('modeRoom') + "' if a.ear == 'room' else '" + w('modePi') + "') }}"
+  ].join('\n');
+}
+
+const tapScript = (id) => ({ action: 'perform-action', perform_action: 'script.' + id });
+const lookScript = (id) => 'vibes_' + id.replace(/-/g, '_');
+
+// The Now section, on top of every view: the Now lines, Everything off, and
+// Undo while the hub holds it (15 s).
+function nowSection(lang) {
+  return {
+    type: 'grid',
+    cards: [
+      { type: 'heading', heading: word('now', lang), icon: 'mdi:lightbulb-group-outline' },
+      { type: 'markdown', content: nowTemplate(lang) },
+      { type: 'button', name: word('allOff', lang), icon: 'mdi:power', tap_action: tapScript('vibes_everything_off'), grid_options: { columns: 6 } },
+      {
+        type: 'button', name: word('undo', lang), icon: 'mdi:undo', tap_action: tapScript('vibes_undo'), grid_options: { columns: 6 },
+        visibility: [{ condition: 'state', entity: 'sensor.vibes_now', state: 'undo' }]
+      }
+    ]
+  };
+}
+
+function looksView(lang) {
+  const sections = [nowSection(lang)];
+  // The Room switch, the four favourite slots (shown only while filled), and what a look changes.
+  const favCards = [];
+  for (let n = 1; n <= FAV_SLOTS; n++) {
+    favCards.push({
+      type: 'tile', entity: 'sensor.vibes_favourite_' + n, name: word('fav', lang) + ' ' + n, icon: 'mdi:star',
+      state_content: lang === 'es' ? 'look_es' : 'look_name', tap_action: tapScript('vibes_favourite_slot_' + n),
+      visibility: [{ condition: 'state', entity: 'sensor.vibes_favourite_' + n, state_not: 'none' }, { condition: 'state', entity: 'sensor.vibes_favourite_' + n, state_not: 'unavailable' }]
+    });
+  }
+  sections.push({
+    type: 'grid',
+    cards: [
+      { type: 'tile', entity: 'switch.vibes_room_power', name: word('room', lang), icon: 'mdi:home-lightbulb', tap_action: { action: 'toggle' }, features: [{ type: 'toggle' }] },
+      { type: 'heading', heading: word('changes', lang), heading_style: 'subtitle' }
+    ].concat(roomLooks.PARTS.map((p) => ({
+      type: 'tile', entity: 'switch.vibes_room_' + p, name: lang === 'es' ? roomLooks.LABELS[p].es : roomLooks.LABELS[p].name,
+      icon: ROOM_ICONS[p], vertical: true, tap_action: { action: 'toggle' }, grid_options: { columns: 3 }
+    }))).concat([
+      { type: 'heading', heading: word('favs', lang), icon: 'mdi:star', heading_style: 'subtitle' },
+      {
+        type: 'markdown', content: word('favsNone', lang),
+        visibility: [{ condition: 'state', entity: 'sensor.vibes_favourite_1', state: 'none' }]
+      }
+    ]).concat(favCards)
+  });
+  // Every look, in colour groups (Ian 12-10), names in the dashboard's language.
+  const byId = {};
+  roomLooks.LOOKS.forEach((l) => { byId[l.id] = l; });
+  colourGroups().forEach((g) => {
+    sections.push({
+      type: 'grid',
+      cards: [{ type: 'heading', heading: word(GROUP_WORD[g.id], lang) }].concat(g.looks.map((l) => ({
+        type: 'button', name: lang === 'es' ? (byId[l.id].es || l.name) : l.name, icon: l.icon,
+        tap_action: tapScript(lookScript(l.id)), grid_options: { columns: 4, rows: 2 }
+      })))
+    });
+  });
+  return { title: word('looks', lang), path: 'looks', icon: 'mdi:lightbulb-group', type: 'sections', max_columns: 3, sections: sections };
+}
+
+// Every look A to Z by its name in the dashboard's language (Ian 12-11: sort by
+// colour or alphabetically). Home Assistant's stock cards can't re-sort a page,
+// so A to Z is its own view next to Looks (the colour groups).
+function azView(lang) {
+  const es = lang === 'es';
+  const name = (l) => (es ? l.es || l.name : l.name);
+  const looks = roomLooks.LOOKS.slice().sort((a, b) => name(a).localeCompare(name(b), lang, { sensitivity: 'base' }));
+  return {
+    title: word('az', lang), path: 'a-to-z', icon: 'mdi:sort-alphabetical-ascending', type: 'sections', max_columns: 3,
+    sections: [nowSection(lang), {
+      type: 'grid',
+      column_span: 2,
+      cards: [{ type: 'heading', heading: word('az', lang), icon: 'mdi:sort-alphabetical-ascending' }].concat(looks.map((l) => ({
+        type: 'button', name: name(l), icon: l.icon, tap_action: tapScript(lookScript(l.id)), grid_options: { columns: 4, rows: 2 }
+      })))
+    }]
+  };
+}
+
+// Follow music (step 6): the hub's three-way switch as Home Assistant's
+// select.vibes_follow_music, with what each choice does.
+function followView(lang) {
+  const w = (k) => word(k, lang);
+  return {
+    title: w('follow'), path: 'follow-music', icon: 'mdi:music-circle-outline', type: 'sections', max_columns: 2,
+    sections: [nowSection(lang), {
+      type: 'grid',
+      cards: [
+        { type: 'heading', heading: w('follow'), icon: 'mdi:music-circle-outline' },
+        { type: 'tile', entity: 'select.vibes_follow_music', name: w('follow'), features: [{ type: 'select-options' }] },
+        { type: 'markdown', content: '**' + w('modeOff') + '**: ' + w('followOffLine') + '<br>**' + w('modeRoom') + '**: ' + w('followRoomLine') + '<br>**' + w('modePi') + '**: ' + w('followOnLine') }
+      ]
+    }]
+  };
+}
+
+function partsView(lang) {
+  return {
+    title: word('parts', lang), path: 'lamp-and-bars', icon: 'mdi:led-strip-variant', type: 'sections', max_columns: 2,
+    sections: [nowSection(lang), {
+      type: 'grid',
+      cards: [{ type: 'heading', heading: word('partsLine', lang), icon: 'mdi:led-strip-variant' }].concat(PARTS.map((p) => ({
+        type: 'tile', entity: 'light.' + p.entity,
+        name: lang === 'es' ? { lamp: 'Lámpara de pie', bar1: 'Barra 1', bar2: 'Barra 2' }[p.id] : p.name.replace('Vibes ', ''),
+        icon: p.icon, features: [{ type: 'light-brightness' }]
+      })))
+    }]
+  };
+}
+
+function dashboardData(lang) { return { title: word('title', lang), views: [looksView(lang), azView(lang), partsView(lang), followView(lang)] }; }
+
+function dashboardYaml(lang) {
+  const es = lang === 'es';
+  return [
+    head([
+      'Vibes dashboard (' + (es ? 'Spanish' : 'English') + '). Generated by dev/vibes-ha.js from the hub\'s Looks catalog; regenerate, never hand-edit.',
+      'Needs vibes-package.yaml, vibes-parts-package.yaml and vibes-room-package.yaml installed. The Follow music',
+      'select\'s choices stay in English (Off, Room mic, Pi music): they are its state.',
+      'Views: Looks (Now, Everything off, the Room switch, what a look changes, four favourite slots,',
+      roomLooks.LOOKS.length + ' looks in colour groups), A to Z (the same looks by name), Lamp and bars, and Follow music.',
+      'Every control calls the hub (rest_command.hub_command through the packages\' scripts and',
+      'switches), never a Govee scene or a light straight, so the hub\'s Now stays right.',
+      'Install: Settings, Dashboards, Add dashboard, "New dashboard from scratch", title ' + (es ? '"Vibras"' : '"Vibes"') + ',',
+      'url vibes; open it, Edit, three dots, Raw configuration editor, paste this file, Save.',
+      'Undo: delete the dashboard. Stock cards only.'
+    ]),
+    toYaml(dashboardData(lang)),
+    ''
+  ].join('\n');
+}
+
 function main(argv) {
   const i = argv.indexOf('--out');
   const dir = i >= 0 ? argv[i + 1] : '';
@@ -529,9 +840,11 @@ function main(argv) {
   fs.writeFileSync(path.join(dir, PARTS_CARD), partsCardYaml());
   fs.writeFileSync(path.join(dir, ROOM_FILE), roomPackageYaml({}));
   fs.writeFileSync(path.join(dir, ROOM_CARD), roomCardYaml());
-  console.log('wrote ' + [FILE, CARD, PARTS_FILE, PARTS_CARD, ROOM_FILE, ROOM_CARD].join(', '));
+  fs.writeFileSync(path.join(dir, DASH), dashboardYaml('en'));
+  fs.writeFileSync(path.join(dir, DASH_ES), dashboardYaml('es'));
+  console.log('wrote ' + [FILE, CARD, PARTS_FILE, PARTS_CARD, ROOM_FILE, ROOM_CARD, DASH, DASH_ES].join(', '));
 }
 
-module.exports = { colourGroups, COLOUR_GROUPS, packageYaml, cardYaml, partsPackageYaml, partsCardYaml, roomPackageYaml, roomCardYaml, FILE, CARD, PARTS_FILE, PARTS_CARD, ROOM_FILE, ROOM_CARD, PARTS, SCAN, ATTRS };
+module.exports = { dashboardYaml, dashboardData, nowTemplate, toYaml, WORDS, word, FAV_SLOTS, DASH, DASH_ES, colourGroups, COLOUR_GROUPS, packageYaml, cardYaml, partsPackageYaml, partsCardYaml, roomPackageYaml, roomCardYaml, FILE, CARD, PARTS_FILE, PARTS_CARD, ROOM_FILE, ROOM_CARD, PARTS, SCAN, ATTRS };
 
 if (require.main === module) main(process.argv.slice(2));
