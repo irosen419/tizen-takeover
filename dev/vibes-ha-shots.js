@@ -63,6 +63,13 @@ function card(c, lang) {
     const col = colourOf[c.tap_action.perform_action] || '#9aa4b2';
     return '<div class="cd bt" style="' + st + '"><i style="background:' + col + '"></i><span>' + esc(c.name) + '</span></div>';
   }
+  // The look cards (dev/vibes-look-card.js): Icons shows the look's colour on its icon (a dot here).
+  if (c.type === 'custom:vibes-look-card') {
+    return '<div class="cd bt" style="' + st + '"><i style="background:' + c.color + '"></i><span>' + esc(c.name) + '</span></div>';
+  }
+  if (c.type === 'custom:vibes-look-style-card') {
+    return '<div class="cd seg" style="' + st + '"><span>' + esc(c.label) + '</span><b class="on">' + esc(c.icons) + '</b><b>' + esc(c.colours) + '</b></div>';
+  }
   if (c.type === 'tile') {
     const on = STATE[c.entity] === 'on';
     let val = on ? (lang === 'es' ? 'Encendido' : 'On') : (lang === 'es' ? 'Apagado' : 'Off');
@@ -93,6 +100,7 @@ function page(lang, viewIx) {
     'section{flex:1 1 360px;max-width:520px;display:grid;grid-template-columns:repeat(12,1fr);gap:8px}' +
     '.hd{font-size:18px;font-weight:500;padding:10px 2px 2px}.hd.subtitle{font-size:14px;color:#9aa4b2;padding-top:12px}' +
     '.cd{background:#1c1f24;border-radius:12px;padding:12px;box-sizing:border-box;min-width:0}' +
+    '.seg{display:flex;align-items:center;gap:6px;padding:6px 6px 6px 14px}.seg span{flex:1;color:#9aa4b2}.seg b{font-weight:400;padding:7px 12px;border-radius:8px;color:#9aa4b2}.seg b.on{background:#03a9f4;color:#fff}' +
     '.md{line-height:1.6}.md b{color:#fff}' +
     '.bt{display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center;min-height:96px;justify-content:center}' +
     '.bt i{width:26px;height:26px;border-radius:50%;flex:none}.bt span{overflow-wrap:anywhere;padding-bottom:2px}' +

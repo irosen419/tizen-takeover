@@ -35,6 +35,8 @@
  *                       changes, favourites, every look in colour groups) and Lamp and bars.
  *                       Every control calls the hub, never a Govee scene or a light
  *                       straight (sync fix E). Spanish comes from app/i18n.js.
+ *   vibes-look-card.js  copied from dev/: the look cards (icon in the look's colour, or
+ *                       its colour band) and the Icons / Colours switch (per device).
  *
  *   node dev/vibes-ha.js --out <dir>
  *
@@ -646,7 +648,10 @@ const WORDS = {
   red: ['Reds and pinks', ['Rojos y rosas']],
   green: ['Greens and teals', ['Verdes y turquesas']],
   blue: ['Blues and purples', ['Azules y morados']],
-  movesMusic: ['Moves with music', ['Se mueven con la música']]
+  movesMusic: ['Moves with music', ['Se mueven con la música']],
+  lookStyle: ['Show looks as', ['Mostrar ambientes como']],
+  icons: ['Icons', ['Iconos']],
+  colours: ['Colours', ['Colores']]
 };
 function word(key, lang) {
   const w = WORDS[key];
@@ -698,6 +703,30 @@ function nowTemplate(lang) {
 const tapScript = (id) => ({ action: 'perform-action', perform_action: 'script.' + id });
 const lookScript = (id) => 'vibes_' + id.replace(/-/g, '_');
 
+/* ---- Look colours (Ian 12-11, option C) ----
+ * Each look is a custom:vibes-look-card (dev/vibes-look-card.js, copied next to
+ * the dashboard as LOOK_CARD): its icon in the look's colour, or a band through
+ * all its colours, as on the hub. A switch on top (custom:vibes-look-style-card)
+ * picks Icons or Colours; each device keeps its own. The colours come from the
+ * catalog (SCREEN_LOOKS color and sw), never from the icon. */
+const LOOK_CARD = 'vibes-look-card.js';
+let screenById = null;
+function lookColours(id) {
+  if (!screenById) { screenById = {}; roomLooks.SCREEN_LOOKS.forEach((l) => { screenById[l.id] = l; }); }
+  const s = screenById[id] || {};
+  const hex = (c) => /^#[0-9a-f]{6}$/i.test(c || '');
+  const color = hex(s.color) ? s.color : '#ffa957';
+  const sw = (s.sw || []).filter(hex).slice(0, 4);
+  return { color: color, colors: sw.length ? sw : [color] };
+}
+function lookCard(l, name) {
+  const c = lookColours(l.id);
+  return { type: 'custom:vibes-look-card', script: lookScript(l.id), name: name, icon: l.icon, color: c.color, colors: c.colors, grid_options: { columns: 4, rows: 2 } };
+}
+function styleCard(lang) {
+  return { type: 'custom:vibes-look-style-card', label: word('lookStyle', lang), icons: word('icons', lang), colours: word('colours', lang), grid_options: { columns: 12, rows: 1 } };
+}
+
 // The Now section, on top of every view: the Now lines, Everything off, and
 // Undo while the hub holds it (15 s).
 function nowSection(lang) {
@@ -745,13 +774,12 @@ function looksView(lang) {
   // Every look, in colour groups (Ian 12-10), names in the dashboard's language.
   const byId = {};
   roomLooks.LOOKS.forEach((l) => { byId[l.id] = l; });
-  colourGroups().forEach((g) => {
+  // The Icons / Colours switch heads the first group, right above the looks.
+  colourGroups().forEach((g, gi) => {
     sections.push({
       type: 'grid',
-      cards: [{ type: 'heading', heading: word(GROUP_WORD[g.id], lang) }].concat(g.looks.map((l) => ({
-        type: 'button', name: lang === 'es' ? (byId[l.id].es || l.name) : l.name, icon: l.icon,
-        tap_action: tapScript(lookScript(l.id)), grid_options: { columns: 4, rows: 2 }
-      })))
+      cards: (gi ? [] : [styleCard(lang)]).concat([{ type: 'heading', heading: word(GROUP_WORD[g.id], lang) }]).concat(g.looks.map((l) =>
+        lookCard(l, lang === 'es' ? (byId[l.id].es || l.name) : l.name)))
     });
   });
   return { title: word('looks', lang), path: 'looks', icon: 'mdi:lightbulb-group', type: 'sections', max_columns: 3, sections: sections };
@@ -769,9 +797,7 @@ function azView(lang) {
     sections: [nowSection(lang), {
       type: 'grid',
       column_span: 2,
-      cards: [{ type: 'heading', heading: word('az', lang), icon: 'mdi:sort-alphabetical-ascending' }].concat(looks.map((l) => ({
-        type: 'button', name: name(l), icon: l.icon, tap_action: tapScript(lookScript(l.id)), grid_options: { columns: 4, rows: 2 }
-      })))
+      cards: [{ type: 'heading', heading: word('az', lang), icon: 'mdi:sort-alphabetical-ascending' }, styleCard(lang)].concat(looks.map((l) => lookCard(l, name(l))))
     }]
   };
 }
@@ -822,7 +848,9 @@ function dashboardYaml(lang) {
       'switches), never a Govee scene or a light straight, so the hub\'s Now stays right.',
       'Install: Settings, Dashboards, Add dashboard, "New dashboard from scratch", title ' + (es ? '"Vibras"' : '"Vibes"') + ',',
       'url vibes; open it, Edit, three dots, Raw configuration editor, paste this file, Save.',
-      'Undo: delete the dashboard. Stock cards only.'
+      'Each look is custom:vibes-look-card and the Icons / Colours switch custom:vibes-look-style-card,',
+      'both from ' + LOOK_CARD + ' (next to this file): add it as a resource first (see its top).',
+      'Undo: delete the dashboard. Everything else is stock cards.'
     ]),
     toYaml(dashboardData(lang)),
     ''
@@ -842,9 +870,10 @@ function main(argv) {
   fs.writeFileSync(path.join(dir, ROOM_CARD), roomCardYaml());
   fs.writeFileSync(path.join(dir, DASH), dashboardYaml('en'));
   fs.writeFileSync(path.join(dir, DASH_ES), dashboardYaml('es'));
-  console.log('wrote ' + [FILE, CARD, PARTS_FILE, PARTS_CARD, ROOM_FILE, ROOM_CARD, DASH, DASH_ES].join(', '));
+  fs.copyFileSync(path.join(__dirname, LOOK_CARD), path.join(dir, LOOK_CARD));
+  console.log('wrote ' + [FILE, CARD, PARTS_FILE, PARTS_CARD, ROOM_FILE, ROOM_CARD, DASH, DASH_ES, LOOK_CARD].join(', '));
 }
 
-module.exports = { dashboardYaml, dashboardData, nowTemplate, toYaml, WORDS, word, FAV_SLOTS, DASH, DASH_ES, colourGroups, COLOUR_GROUPS, packageYaml, cardYaml, partsPackageYaml, partsCardYaml, roomPackageYaml, roomCardYaml, FILE, CARD, PARTS_FILE, PARTS_CARD, ROOM_FILE, ROOM_CARD, PARTS, SCAN, ATTRS };
+module.exports = { LOOK_CARD, lookColours, dashboardYaml, dashboardData, nowTemplate, toYaml, WORDS, word, FAV_SLOTS, DASH, DASH_ES, colourGroups, COLOUR_GROUPS, packageYaml, cardYaml, partsPackageYaml, partsCardYaml, roomPackageYaml, roomCardYaml, FILE, CARD, PARTS_FILE, PARTS_CARD, ROOM_FILE, ROOM_CARD, PARTS, SCAN, ATTRS };
 
 if (require.main === module) main(process.argv.slice(2));

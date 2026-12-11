@@ -222,15 +222,15 @@ check('toYaml: nested lists and maps, strings always quoted', () => {
     'a: 1\nb: "x: \\"y\\""\nc:\n  - d: true\n    e:\n      - 1\n      - "z"\nf: []');
 });
 
-['en', 'es'].forEach((lang) => check('Vibes dashboard (' + lang + '): every look once, only what the packages make, stock cards, hub paths only', () => {
+['en', 'es'].forEach((lang) => check('Vibes dashboard (' + lang + '): every look once, only what the packages make, stock cards plus the look cards, hub paths only', () => {
   const y = ha.dashboardYaml(lang);
   const rl = require('../pi/roomlooks');
   // Every look twice: once in its colour group (Looks), once in A to Z.
-  rl.LOOKS.forEach((l) => assert.strictEqual((y.match(new RegExp('perform_action: "script\\.vibes_' + l.id.replace(/-/g, '_') + '"\\n', 'g')) || []).length, 2, l.id));
+  rl.LOOKS.forEach((l) => assert.strictEqual((y.match(new RegExp('script: "vibes_' + l.id.replace(/-/g, '_') + '"\\n', 'g')) || []).length, 2, l.id));
   const d = ha.dashboardData(lang);
   assert.deepStrictEqual(d.views.map((v) => v.path), ['looks', 'a-to-z', 'lamp-and-bars', 'follow-music']);
   assert.ok(y.indexOf('entity: "select.vibes_follow_music"') >= 0);
-  const az = d.views[1].sections[1].cards.slice(1).map((c) => c.name);
+  const az = d.views[1].sections[1].cards.slice(2).map((c) => c.name);
   assert.strictEqual(az.length, rl.LOOKS.length);
   az.forEach((n, i) => { if (i) assert.ok(az[i - 1].localeCompare(n, lang, { sensitivity: 'base' }) <= 0, az[i - 1] + ' before ' + n); });
   // Names in the dashboard's language.
@@ -242,19 +242,85 @@ check('toYaml: nested lists and maps, strings always quoted', () => {
   (pk.match(/unique_id: ([a-z0-9_]+)/g) || []).forEach((u) => { const id = u.split(' ')[1]; ['sensor.', 'switch.', 'light.', 'select.'].forEach((d) => { made[d + id] = true; }); });
   const used = {};
   (y.match(/\b(?:script|sensor|switch|light|select)\.[a-z0-9_]+/g) || []).forEach((e) => { used[e] = true; });
+  (y.match(/script: "[a-z0-9_]+"/g) || []).forEach((e) => { used['script.' + /"(.+)"/.exec(e)[1]] = true; });
   Object.keys(used).forEach((e) => assert.ok(made[e], e + ' is used but no package makes it'));
   ['switch.vibes_room_power', 'script.vibes_everything_off', 'script.vibes_undo', 'light.vibes_bar_2', 'sensor.vibes_favourite_4'].forEach((e) => assert.ok(used[e], e));
   // Sync E: never a Govee scene, a shell command or a device straight.
   assert.ok(!/scene\.|shell_command|govee|light\.turn_on|rest_command/i.test(y.replace(/^#.*$/gm, '')));
-  // Stock cards only.
-  (y.match(/^\s+(?:- )?type: "([a-z-]+)"$/gm) || []).forEach((t) => {
-    const k = /"([a-z-]+)"/.exec(t)[1];
-    assert.ok(['sections', 'grid', 'heading', 'markdown', 'button', 'tile', 'toggle', 'light-brightness', 'select-options'].indexOf(k) >= 0, k);
+  // Stock cards, plus the two cards of vibes-look-card.js.
+  (y.match(/^\s+(?:- )?type: "([a-z:-]+)"$/gm) || []).forEach((t) => {
+    const k = /"([a-z:-]+)"/.exec(t)[1];
+    assert.ok(['sections', 'grid', 'heading', 'markdown', 'button', 'tile', 'toggle', 'light-brightness', 'select-options', 'custom:vibes-look-card', 'custom:vibes-look-style-card'].indexOf(k) >= 0, k);
   });
   assert.ok(!/\d+\.\d+\.\d+\.\d+|https?:\/\/|Bearer|!secret/.test(y));
   // The colour groups as headings, in the dashboard's language.
   ha.colourGroups().forEach((g) => assert.ok(y.indexOf('heading: ' + JSON.stringify(ha.word({ warm: 'warm', red: 'red', green: 'green', blue: 'blue', music: 'movesMusic' }[g.id], lang)) + '\n') >= 0, g.id));
 }));
+
+['en', 'es'].forEach((lang) => check('look colours (' + lang + '): every look card has its catalog colour and swatches; the Icons / Colours switch heads the first group and A to Z', () => {
+  const rl = require('../pi/roomlooks');
+  const sw = {};
+  rl.SCREEN_LOOKS.forEach((l) => { sw[l.id] = l; });
+  const d = ha.dashboardData(lang);
+  const looks = d.views[0].sections.slice(2);
+  const az = d.views[1].sections[1].cards;
+  assert.strictEqual(looks[0].cards[0].type, 'custom:vibes-look-style-card');
+  looks.slice(1).forEach((s) => assert.ok(s.cards.every((c) => c.type !== 'custom:vibes-look-style-card')));
+  assert.deepStrictEqual([az[0].type, az[1].type], ['heading', 'custom:vibes-look-style-card']);
+  const style = looks[0].cards[0];
+  assert.deepStrictEqual([style.label, style.icons, style.colours], [ha.word('lookStyle', lang), ha.word('icons', lang), ha.word('colours', lang)]);
+  const cards = [].concat.apply([], looks.map((s) => s.cards)).concat(az).filter((c) => c.type === 'custom:vibes-look-card');
+  assert.strictEqual(cards.length, rl.LOOKS.length * 2);
+  cards.forEach((c) => {
+    const id = c.script.replace(/^vibes_/, '').replace(/_/g, '-');
+    const l = sw[id];
+    assert.ok(l, c.script);
+    assert.strictEqual(c.color, l.color, id);
+    assert.deepStrictEqual(c.colors, l.sw.slice(0, 4), id);
+    assert.ok(/^mdi:[a-z0-9-]+$/.test(c.icon), id + ' icon');
+    c.colors.concat(c.color).forEach((h) => assert.ok(/^#[0-9a-f]{6}$/i.test(h), id + ' ' + h));
+  });
+  // The colour comes from the look, never the icon: a look given another icon keeps its colour.
+  const first = rl.LOOKS[0];
+  const again = d.views[0].sections.slice(2).map((s) => s.cards).reduce((a, b) => a.concat(b)).find((c) => c.script === 'vibes_' + first.id.replace(/-/g, '_'));
+  assert.strictEqual(again.color, ha.lookColours(first.id).color);
+  assert.deepStrictEqual(ha.lookColours('no-such-look'), { color: '#ffa957', colors: ['#ffa957'] });
+}));
+
+check('vibes-look-card.js: both cards defined once, Icons / Colours kept per device, runs the look\'s script, nothing private', () => {
+  const src = fs.readFileSync(path.join(__dirname, ha.LOOK_CARD), 'utf8');
+  new (require('vm').Script)(src);
+  assert.ok(src.indexOf("customElements.define('vibes-look-card'") >= 0 && src.indexOf("customElements.define('vibes-look-style-card'") >= 0);
+  assert.ok(src.indexOf('localStorage') >= 0);
+  assert.ok(src.indexOf("callService('script', this._config.script") >= 0);
+  assert.ok(!/\d+\.\d+\.\d+\.\d+|https?:\/\/|Bearer|token/i.test(src));
+  // Runs in a page: define it with a tiny fake browser and tap a look.
+  const defs = {};
+  const store = {};
+  const listeners = {};
+  const box = {
+    HTMLElement: class { setAttribute(k, v) { this.attrs = this.attrs || {}; this.attrs[k] = v; } attachShadow() { const el = (sel) => ({ addEventListener: (t, f) => { (this.handlers = this.handlers || {})[sel + t] = f; } }); this.shadowRoot = { set innerHTML(h) { this.html = h; }, get innerHTML() { return this.html; }, querySelector: (q) => el(q), querySelectorAll: () => [] }; return this.shadowRoot; } },
+    customElements: { get: (n) => defs[n], define: (n, c) => { defs[n] = c; } },
+    CustomEvent: function (t, o) { this.type = t; this.detail = o && o.detail; },
+    window: null
+  };
+  box.window = { localStorage: { getItem: (k) => store[k] || null, setItem: (k, v) => { store[k] = v; } }, addEventListener: (t, f) => { listeners[t] = f; }, removeEventListener: () => {}, dispatchEvent: (e) => { if (listeners[e.type]) listeners[e.type](e); } };
+  require('vm').runInNewContext(src, box);
+  const card = new defs['vibes-look-card']();
+  card.setConfig({ script: 'vibes_night_light', name: 'Ni<ght', icon: 'mdi:lightbulb-night', color: '#ff6a14', colors: ['#ff6a14', '#ff8700'] });
+  assert.ok(card.shadowRoot.innerHTML.indexOf('Ni&lt;ght') >= 0 && card.shadowRoot.innerHTML.indexOf('linear-gradient(90deg, #ff6a14, #ff8700)') >= 0);
+  assert.ok(card.shadowRoot.innerHTML.indexOf('color:#ff6a14') >= 0);
+  assert.strictEqual(card.attrs['data-style'], 'icons');
+  const calls = [];
+  card.hass = { callService: (d, s, x) => calls.push([d, s, x]) };
+  card.handlers['ha-cardclick']();
+  assert.strictEqual(JSON.stringify(calls), JSON.stringify([['script', 'vibes_night_light', {}]]));
+  card.connectedCallback();
+  store.vibesLookStyle = 'colours';
+  box.window.dispatchEvent(new box.CustomEvent('vibes-look-style'));
+  assert.strictEqual(card.attrs['data-style'], 'colours');
+  assert.throws(() => new defs['vibes-look-card']().setConfig({}));
+});
 
 check('Spanish dashboard: the hub\'s own Spanish from app/i18n.js; no English words left on its cards', () => {
   const es = ha.dashboardYaml('es');
@@ -266,10 +332,11 @@ check('Spanish dashboard: the hub\'s own Spanish from app/i18n.js; no English wo
   assert.ok(es.indexOf('title: "Vibras"') >= 0);
 });
 
-check('--out writes the two dashboards', () => {
+check('--out writes the two dashboards and the look card', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vibes-ha-'));
   cp.execFileSync(process.execPath, [path.join(__dirname, 'vibes-ha.js'), '--out', dir]);
   assert.ok(fs.existsSync(path.join(dir, ha.DASH)) && fs.existsSync(path.join(dir, ha.DASH_ES)));
+  assert.strictEqual(fs.readFileSync(path.join(dir, ha.LOOK_CARD), 'utf8'), fs.readFileSync(path.join(__dirname, ha.LOOK_CARD), 'utf8'));
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
