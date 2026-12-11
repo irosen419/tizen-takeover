@@ -214,7 +214,13 @@ check('toYaml: nested lists and maps, strings always quoted', () => {
 ['en', 'es'].forEach((lang) => check('Vibes dashboard (' + lang + '): every look once, only what the packages make, stock cards, hub paths only', () => {
   const y = ha.dashboardYaml(lang);
   const rl = require('../pi/roomlooks');
-  rl.LOOKS.forEach((l) => assert.strictEqual((y.match(new RegExp('perform_action: "script\\.vibes_' + l.id.replace(/-/g, '_') + '"\\n', 'g')) || []).length, 1, l.id));
+  // Every look twice: once in its colour group (Looks), once in A to Z.
+  rl.LOOKS.forEach((l) => assert.strictEqual((y.match(new RegExp('perform_action: "script\\.vibes_' + l.id.replace(/-/g, '_') + '"\\n', 'g')) || []).length, 2, l.id));
+  const d = ha.dashboardData(lang);
+  assert.deepStrictEqual(d.views.map((v) => v.path), ['looks', 'a-to-z', 'lamp-and-bars']);
+  const az = d.views[1].sections[1].cards.slice(1).map((c) => c.name);
+  assert.strictEqual(az.length, rl.LOOKS.length);
+  az.forEach((n, i) => { if (i) assert.ok(az[i - 1].localeCompare(n, lang, { sensitivity: 'base' }) <= 0, az[i - 1] + ' before ' + n); });
   // Names in the dashboard's language.
   rl.LOOKS.forEach((l) => assert.ok(y.indexOf('name: ' + JSON.stringify(lang === 'es' ? l.es : l.name) + '\n') >= 0, l.id + ' name'));
   // Everything it names is made by the generated packages.
@@ -253,6 +259,18 @@ check('--out writes the two dashboards', () => {
   cp.execFileSync(process.execPath, [path.join(__dirname, 'vibes-ha.js'), '--out', dir]);
   assert.ok(fs.existsSync(path.join(dir, ha.DASH)) && fs.existsSync(path.join(dir, ha.DASH_ES)));
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+check('a refused call shows the hub\'s reason as a notification; the next call that works takes it away', () => {
+  const y = ha.roomPackageYaml({});
+  const calls = (y.match(/action: rest_command\.hub_command/g) || []).length;
+  assert.strictEqual((y.match(/response_variable: hub\n/g) || []).length, calls);
+  assert.strictEqual((y.match(/action: persistent_notification\.create/g) || []).length, calls);
+  assert.strictEqual((y.match(/action: persistent_notification\.dismiss/g) || []).length, calls);
+  assert.ok(y.indexOf('value_template: "{{ hub is defined and (hub.status | int(0)) >= 400 }}"') >= 0);
+  assert.ok(y.indexOf("hub.content.error if hub.content is mapping else hub.content") >= 0);
+  // The look scripts keep their order: the call, the check, then a fresh read.
+  assert.ok(/  vibes_octane:\n(?:.*\n){4}      - action: rest_command\.hub_command\n(?:.*\n){3}        response_variable: hub\n      - if:\n/.test(y));
 });
 
 console.log('\n' + passed + ' passed, ' + failed + ' failed');

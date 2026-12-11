@@ -106,7 +106,7 @@ function page(lang, viewIx) {
   const browser = await chromium.launch();
   const shots = [];
   for (const lang of ['en', 'es']) {
-    for (const [w, vi, name] of [[430, 0, 'looks-phone'], [430, 1, 'lamp-and-bars-phone'], [1280, 0, 'looks-wide']]) {
+    for (const [w, vi, name] of [[430, 0, 'looks-phone'], [430, 1, 'a-to-z-phone'], [430, 2, 'lamp-and-bars-phone'], [1280, 0, 'looks-wide']]) {
       const p = await browser.newPage({ viewport: { width: w, height: 900 }, deviceScaleFactor: SCALE });
       await p.setContent(page(lang, vi));
       const f = path.join(OUT, lang + '-' + name + '.png');
