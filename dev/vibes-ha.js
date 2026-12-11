@@ -724,7 +724,7 @@ function lookCard(l, name) {
   return { type: 'custom:vibes-look-card', script: lookScript(l.id), name: name, icon: l.icon, color: c.color, colors: c.colors, grid_options: { columns: 4, rows: 2 } };
 }
 function styleCard(lang) {
-  return { type: 'custom:vibes-look-style-card', label: word('lookStyle', lang), icons: word('icons', lang), colours: word('colours', lang), grid_options: { columns: 12, rows: 1 } };
+  return { type: 'custom:vibes-look-style-card', label: word('lookStyle', lang), icons: word('icons', lang), colours: word('colours', lang), grid_options: { columns: 'full', rows: 1 } };
 }
 
 // The Now section, on top of every view: the Now lines, Everything off, and

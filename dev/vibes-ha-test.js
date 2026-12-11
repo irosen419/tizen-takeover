@@ -282,8 +282,15 @@ check('toYaml: nested lists and maps, strings always quoted', () => {
   });
   // The colour comes from the look, never the icon: a look given another icon keeps its colour.
   const first = rl.LOOKS[0];
-  const again = d.views[0].sections.slice(2).map((s) => s.cards).reduce((a, b) => a.concat(b)).find((c) => c.script === 'vibes_' + first.id.replace(/-/g, '_'));
-  assert.strictEqual(again.color, ha.lookColours(first.id).color);
+  const was = first.icon;
+  const find = (dd) => dd.views[1].sections[1].cards.find((c) => c.script === 'vibes_' + first.id.replace(/-/g, '_'));
+  first.icon = 'mdi:help-circle';
+  try {
+    const moved = find(ha.dashboardData(lang));
+    assert.strictEqual(moved.icon, 'mdi:help-circle');
+    assert.strictEqual(moved.color, sw[first.id].color);
+    assert.deepStrictEqual(moved.colors, sw[first.id].sw.slice(0, 4));
+  } finally { first.icon = was; }
   assert.deepStrictEqual(ha.lookColours('no-such-look'), { color: '#ffa957', colors: ['#ffa957'] });
 }));
 
@@ -304,7 +311,7 @@ check('vibes-look-card.js: both cards defined once, Icons / Colours kept per dev
     CustomEvent: function (t, o) { this.type = t; this.detail = o && o.detail; },
     window: null
   };
-  box.window = { localStorage: { getItem: (k) => store[k] || null, setItem: (k, v) => { store[k] = v; } }, addEventListener: (t, f) => { listeners[t] = f; }, removeEventListener: () => {}, dispatchEvent: (e) => { if (listeners[e.type]) listeners[e.type](e); } };
+  box.window = { localStorage: { getItem: (k) => store[k] || null, setItem: (k, v) => { store[k] = v; } }, addEventListener: (t, f) => { (listeners[t] = listeners[t] || []).push(f); }, removeEventListener: () => {}, dispatchEvent: (e) => { (listeners[e.type] || []).forEach((f) => f(e)); } };
   require('vm').runInNewContext(src, box);
   const card = new defs['vibes-look-card']();
   card.setConfig({ script: 'vibes_night_light', name: 'Ni<ght', icon: 'mdi:lightbulb-night', color: '#ff6a14', colors: ['#ff6a14', '#ff8700'] });
@@ -320,6 +327,28 @@ check('vibes-look-card.js: both cards defined once, Icons / Colours kept per dev
   box.window.dispatchEvent(new box.CustomEvent('vibes-look-style'));
   assert.strictEqual(card.attrs['data-style'], 'colours');
   assert.throws(() => new defs['vibes-look-card']().setConfig({}));
+  // Set up again (the editor does): one fresh card, the new name.
+  card.setConfig({ script: 'vibes_rainforest', name: 'Rainforest', icon: 'mdi:forest', color: '#2fbf8f', colors: [] });
+  assert.ok(card.shadowRoot.innerHTML.indexOf('Rainforest') >= 0 && card.shadowRoot.innerHTML.indexOf('Ni&lt;ght') < 0);
+  assert.ok(card.shadowRoot.innerHTML.indexOf('linear-gradient(90deg, #2fbf8f, #2fbf8f)') >= 0);
+  // The card picker can add it with no setup.
+  new defs['vibes-look-card']().setConfig(defs['vibes-look-card'].getStubConfig());
+  // The switch: its two choices set the device's choice and tell every card.
+  const sc = new defs['vibes-look-style-card']();
+  const btns = [];
+  sc.attachShadow = function () {
+    const mk = (v) => { const b = { a: { 'data-v': v }, getAttribute: (k) => b.a[k], setAttribute: (k, x) => { b.a[k] = x; }, addEventListener: (t, f) => { b.click = f; } }; return b; };
+    this.shadowRoot = { set innerHTML(h) { this.html = h; btns.length = 0; btns.push(mk('icons'), mk('colours')); }, get innerHTML() { return this.html; }, querySelectorAll: () => btns };
+    return this.shadowRoot;
+  };
+  sc.setConfig({ label: 'Mostrar ambientes como', icons: 'Iconos', colours: 'Colores' });
+  sc.connectedCallback();
+  assert.ok(sc.shadowRoot.innerHTML.indexOf('Mostrar ambientes como') >= 0 && sc.shadowRoot.innerHTML.indexOf('Colores') >= 0);
+  assert.deepStrictEqual(btns.map((b) => b.a['aria-pressed']), ['false', 'true']);
+  btns[0].click.call(btns[0]);
+  assert.strictEqual(store.vibesLookStyle, 'icons');
+  assert.deepStrictEqual(btns.map((b) => b.a['aria-pressed']), ['true', 'false']);
+  assert.strictEqual(card.attrs['data-style'], 'icons');
 });
 
 check('Spanish dashboard: the hub\'s own Spanish from app/i18n.js; no English words left on its cards', () => {

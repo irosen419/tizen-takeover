@@ -17,8 +17,9 @@
  *
  * Install once (Ian's OK): copy to Home Assistant's config/www/, then
  * Settings, Dashboards, three dots, Resources, Add resource,
- * URL /local/vibes-look-card.js, type JavaScript module. Undo: delete both.
- * Plain browser JavaScript, no imports. Tests: node dev/vibes-look-card-test.js
+ * URL /local/vibes-look-card.js?v=1, type JavaScript module. Undo: delete both.
+ * After an update, bump the resource URL's ?v= number so browsers fetch it again.
+ * Plain browser JavaScript, no imports. Tests: node dev/vibes-ha-test.js
  */
 (function () {
   'use strict';
@@ -49,6 +50,7 @@
     '@media (prefers-reduced-motion: reduce){*{transition:none!important}}';
 
   class VibesLookCard extends HTMLElement {
+    static getStubConfig() { return { script: 'vibes_night_light', name: 'Night light', icon: 'mdi:lightbulb-night', color: '#ff6a14', colors: ['#ff6a14'] }; }
     setConfig(config) {
       if (!config || !config.script) throw new Error('vibes-look-card needs script');
       this._config = config;
@@ -73,17 +75,17 @@
       if (!this.shadowRoot) this.attachShadow({ mode: 'open' });
       var color = HEX.test(c.color) ? c.color : 'var(--primary-text-color)';
       this.shadowRoot.innerHTML = '<style>' + BASE +
-        'ha-card{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:12px 10px;' +
+        'ha-card{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:8px 8px;' +
         'cursor:pointer;text-align:center;transition:transform .12s ease-out;-webkit-tap-highlight-color:transparent;outline:none}' +
         'ha-card:active{transform:scale(.96)}ha-card:focus-visible{box-shadow:0 0 0 2px var(--primary-color)}' +
-        '.mark{position:relative;width:100%;height:32px;flex:none}' +
+        '.mark{position:relative;width:100%;height:28px;flex:none}' +
         '.mark>*{position:absolute;left:50%;top:50%;transition:opacity .18s ease-out,transform .18s ease-out}' +
         'ha-icon{--mdc-icon-size:30px;transform:translate(-50%,-50%)}' +
         '.band{width:84%;height:10px;border-radius:5px;transform:translate(-50%,-50%) scaleX(.6);opacity:0}' +
         ':host([data-style=colours]) .band{opacity:1;transform:translate(-50%,-50%) scaleX(1)}' +
         ':host([data-style=colours]) ha-icon{opacity:0;transform:translate(-50%,-50%) scale(.7)}' +
         // Names wrap (Spanish runs longer) and keep room under the line for accents.
-        '.name{font-size:14px;line-height:1.35;padding:0 2px 2px;overflow-wrap:anywhere;color:var(--primary-text-color)}' +
+        '.name{font-size:14px;line-height:1.3;padding:0 2px 2px;overflow-wrap:anywhere;color:var(--primary-text-color)}' +
         '</style><ha-card tabindex="0" role="button" aria-label="' + esc(c.name) + '">' +
         '<div class="mark" aria-hidden="true"><ha-icon icon="' + esc(c.icon || 'mdi:lightbulb') + '" style="color:' + color + '"></ha-icon>' +
         '<span class="band" style="background:' + band(c.colors, c.color) + '"></span></div>' +
@@ -92,6 +94,7 @@
       var self = this;
       card.addEventListener('click', function () { self._run(); });
       card.addEventListener('keydown', function (e) {
+        if (e.repeat) return;
         if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); self._run(); }
       });
       this._apply();
@@ -99,7 +102,12 @@
     _apply() { this.setAttribute('data-style', getStyle()); }
     _run() {
       if (!this._hass) return;
-      this._hass.callService('script', this._config.script, {});
+      var p = this._hass.callService('script', this._config.script, {});
+      // A refusal shows as Home Assistant's own toast; the hub's reason comes as a notification.
+      var self = this;
+      if (p && p.catch) p.catch(function (e) {
+        self.dispatchEvent(new CustomEvent('hass-notification', { bubbles: true, composed: true, detail: { message: String((e && e.message) || e) } }));
+      });
     }
   }
 
@@ -110,7 +118,7 @@
     }
     set hass(hass) { this._hass = hass; }
     getCardSize() { return 1; }
-    getGridOptions() { return { columns: 12, rows: 1, min_rows: 1 }; }
+    getGridOptions() { return { columns: 'full', rows: 1, min_rows: 1 }; }
     connectedCallback() {
       var self = this;
       this._onStyle = function () { self._apply(); };
