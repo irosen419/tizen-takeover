@@ -21,7 +21,8 @@
  *   lamp and bars are left off, never put back), the plant wall (Wall off:
  *   its mood, effect and the mood's sound stop), the floor lamp and bars
  *   (Home Assistant, sent twice a moment apart so a frame on its way cannot
- *   light them again), and every room light Vibes lists (Grow Lights too).
+ *   light them again), and every room light Vibes lists (real lights only: plugs such as the
+ *   Grow Lights and the humidifier are left alone).
  *   Never Spotify, never a light Vibes does not list. What was on is kept for
  *   UNDO_MS: undo() puts it back (the lights at their level, the mood with
  *   its sound, the effect, Wall sections or the Vibes chip, the preset,
@@ -126,7 +127,8 @@ function lampsOf(src, wall) {
 // src.room: pi/ambience.js status(): { state, lights: [{ on, reachable }] }
 function roomOf(src) {
   const r = isObj(src.room) ? src.room : {};
-  const ls = list(r.lights).filter(isObj);
+  // Plugs (switches: Grow Lights, humidifier, ...) are not room lights here.
+  const ls = list(r.lights).filter((x) => isObj(x) && x.kind !== 'switch');
   const on = ls.filter((x) => x.on === true && x.reachable !== false).length;
   return { on, of: ls.length, gone: ls.filter((x) => x.reachable === false).length, away: r.state === 'error' };
 }
@@ -201,7 +203,7 @@ function createVibes(deps) {
     const room = [];
     const st = d.lights && d.lights.status ? d.lights.status() : {};
     list(st.lights).forEach((l) => {
-      if (isObj(l) && typeof l.id === 'string' && l.on === true && l.reachable !== false) room.push({ id: l.id, kind: l.kind === 'switch' ? 'switch' : 'light', pct: l.pct > 0 ? l.pct : 0 });
+      if (isObj(l) && typeof l.id === 'string' && l.kind !== 'switch' && l.on === true && l.reachable !== false) room.push({ id: l.id, kind: l.kind === 'switch' ? 'switch' : 'light', pct: l.pct > 0 ? l.pct : 0 });
     });
     return { wall, lamps, room };
   }
@@ -222,7 +224,7 @@ function createVibes(deps) {
 
   function roomOff(before) {
     const st = d.lights && d.lights.status ? d.lights.status() : {};
-    const on = list(st.lights).filter((l) => isObj(l) && typeof l.id === 'string' && l.on === true && l.reachable !== false);
+    const on = list(st.lights).filter((l) => isObj(l) && typeof l.id === 'string' && l.kind !== 'switch' && l.on === true && l.reachable !== false);
     // A light switched on since the capture goes off too, so it comes back on Undo.
     on.forEach((l) => { if (!before.room.some((x) => x.id === l.id)) before.room.push({ id: l.id, kind: l.kind === 'switch' ? 'switch' : 'light', pct: l.pct > 0 ? l.pct : 0 }); });
     if (!on.length) return Promise.resolve({ result: 'ok', n: 0 });
