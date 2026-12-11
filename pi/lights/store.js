@@ -230,6 +230,8 @@ function createStore(opt) {
     // Follow off while its Room mic preset shows: that preset ends too (the engine switches the lamp and bars off).
     if (c.follow === false && s.look === ROOM && c.look === undefined) extra.look = '';
     const one = Object.keys(c).length === 1;
+    // Follow on by itself (./hub lights follow on, the mailbox) with Room mic as its ear: the whole switch, so Room mic's preset comes on too.
+    if (c.follow === true && one && s.ear === 'room') return followSwitch(true);
     const was = s.on;
     setAll(Object.assign(c, extra), by === 'mood' ? 'mood' : 'you');
     if (!was && s.on) onRev = s.rev;

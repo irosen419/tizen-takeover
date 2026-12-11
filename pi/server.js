@@ -1425,8 +1425,9 @@ function start(options) {
           const took = body.wall.result === 'ok' || body.wall.result === 'partial';
           // Crescendo: the engine draws it from the Pi's own music (no board sound sync).
           if (took && fx === CRESCENDO) { musicLights.followMeterOn(); await followSyncTidy(); }
-          // Room mic: the board's effect hears the room with its own mic (no wall sync).
-          else if (took && room) await followSyncTidy();
+          // Room mic: the board's effect hears the room with its own mic (no wall
+          // sync). The ear is read again: a switch press may have landed meanwhile.
+          else if (took && musicLights.settings().ear === 'room') await followSyncTidy();
           else if (took) body.wall.sync = await followSyncStart();
         } else {
           // To Room mic with Crescendo on the wall: it cannot hear the room, so it ends and the question comes again.

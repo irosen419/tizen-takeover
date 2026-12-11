@@ -2058,7 +2058,7 @@
   // "lightlooks" says the same to every screen). The one showing does
   // nothing, except Off while paused (that ends follow for good).
   function pressFollow(mode) {
-    if (!canFollow() || MODES.indexOf(mode) < 0) return;
+    if (!canFollow() || MODES.indexOf(mode) < 0 || (pick && pick.sending)) return;   // a wall pick on its way finishes first
     if (mode === modeShown() && !(mode === 'off' && follow === true && !followSending())) return;
     var want = mode !== 'off';
     var mine = { mode: mode, at: now() };
@@ -2085,7 +2085,12 @@
       else if (want && !err && follow === true && r && r.wall && r.wall.taken === true) followMsg = T('followTaken', 'The wall is in use, so it stays as it is');
       else if (!want) pick = null;
       redraw();
-      if (!pick && page && page.fl && C && C.focus) { var cur = followCur(); if (cur) C.focus(cur); }
+      // Focus back on the switch only if it is still there (the redraw replaced it), not if the person moved on.
+      if (!pick && page && page.fl && C && C.focus) {
+        var at = document.querySelector('#panel .is-focused');
+        var cur = followCur();
+        if (cur && (!at || inFollow(at))) C.focus(cur);
+      }
     }));
   }
 

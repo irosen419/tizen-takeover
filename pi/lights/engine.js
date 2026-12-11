@@ -315,10 +315,15 @@ function createEngine(o) {
     if (s.palette !== prev.palette) lk.setPalette(pal());
     lk.setDials(s.vibrancy, s.beat);
     session.setQuietMin(s.quietMin);
-    // Follow music switched off while its Room mic preset showed: the lamp
-    // and bars leave Govee's music mode by switching off (as Pi music's off).
-    if (prev.follow && !s.follow && looking && musicLook(looking.def) && !s.look) {
-      const off = keys.filter((k) => looking.def[k] && looking.def[k].music);
+    // Room mic's preset ended with nothing after it while follow went off or
+    // paused (Follow off, Everything off, the Room switch): the lamp and bars
+    // leave Govee's music mode by switching off (as Pi music's off). Keyed on
+    // the settings, so it also works after a restart (nothing "looking" then).
+    // Not when the engine ended it itself (a light changed outside: that
+    // light is the person's now; one switched off took the other with it).
+    const ROOM = looksLib.ROOM_MIC;
+    if (prev.look === ROOM.id && !s.look && (!s.follow || s.followPaused) && roomEndedAt !== prev.lookAt) {
+      const off = keys.filter((k) => ROOM[k] && ROOM[k].music);
       off.forEach((k) => { o.send(k, govee.turn(false)); o.send(k, govee.turn(false)); });
       if (off.length) log('music lights: Room mic off, ' + names(off) + ' switched off');
     }
@@ -628,6 +633,7 @@ function createEngine(o) {
   function musicLook(def) {
     return !!def && keys.some((k) => def[k] && def[k].music);
   }
+  let roomEndedAt = -1;   // the lookAt of a Room mic preset this engine ended itself (an outside change)
 
   // Does this preset light k (not switched off or left alone by a parts look)?
   function lit(def, k) {
@@ -716,6 +722,7 @@ function createEngine(o) {
     if (changed.length) {
       log('music lights: preset ended (' + names(changed) + ' set another way)');
       raise({ type: 'look-changed', lookAt: mine.at, lights: changed });
+      if (musicLook(mine.def)) roomEndedAt = mine.at;
       stopLook();
     }
     return changed;
@@ -754,10 +761,13 @@ function createEngine(o) {
   // tell the hub, then watch the other light for a minute (Alexa's "turn off
   // the lights" reaches the two lights a moment apart).
   function switchedOff(mine, offs, changed) {
+    // Room mic: one light switched off outside takes the other out of music mode too (off).
+    if (musicLook(mine.def)) keys.forEach((k) => { if (mine.def[k] && mine.def[k].music && offs.indexOf(k) < 0 && changed.indexOf(k) < 0) offs.push(k); });
     log('music lights: preset stopped (' + names(offs) + ' switched off another way); left off');
     offs.forEach((k) => { o.send(k, govee.turn(false)); o.send(k, govee.turn(false)); });
     const lights = offs.concat(changed.filter((k) => offs.indexOf(k) < 0));
     raise({ type: 'look-changed', lookAt: mine.at, lights: lights, off: offs.slice() });
+    if (musicLook(mine.def)) roomEndedAt = mine.at;
     stopLook();
     const rest = keys.filter((k) => lights.indexOf(k) < 0);
     if (rest.length) afterOff = { until: now() + AFTER_OFF_MS, keys: rest, base: mine.base, cloudOn: mine.cloudOn };

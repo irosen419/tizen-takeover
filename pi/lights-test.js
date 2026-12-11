@@ -1813,6 +1813,22 @@ async function main() {
     hubLook(g2, { look: 'octane', followPaused: true });
     await tick(g2, 1500);
     assert.ok(!g2.sent.slice(n2).some((x) => x.msg.cmd === 'turn' && x.msg.data.value === 0), 'a new preset is not an off');
+    // Just restarted with Room mic on (nothing painted, nothing "looking"), then Off: both go off.
+    const g3 = rig();
+    g3.e = engineLib.createEngine({ addresses: { lamp: 'x', bars: 'y' }, send: (k, buf) => g3.sent.push({ k: k, t: g3.t.now, msg: JSON.parse(buf.toString()).msg }), ha: g3.ha, now: () => g3.t.now, log: () => {}, capture: null, delayMs: 0,
+      cloud: { configured: true, fire: async () => false, music: async () => { throw new Error('repainted after a restart'); }, snapshotNames: async () => ({}) } });
+    g3.started = true;
+    Object.assign(g3.settings, { look: looksLib.ROOM_MIC.id, lookAt: 5, rev: 5, follow: true, ear: 'room' });
+    g3.e.applyHub({ settings: Object.assign({}, g3.settings), look: looksLib.ROOM_MIC, song: { bpm: 0 } }, 0);
+    await tick(g3, 500);
+    const n3 = g3.sent.length;
+    // Everything off: the preset ends first (follow paused), then follow off.
+    hubLook(g3, { look: '', followPaused: true });
+    await tick(g3, 300);
+    hubLook(g3, { follow: false, followPaused: false });
+    await tick(g3, 300);
+    const offs3 = g3.sent.slice(n3).filter((x) => x.msg.cmd === 'turn' && x.msg.data.value === 0).map((x) => x.k);
+    assert.deepStrictEqual(offs3, ['lamp', 'lamp', 'bars', 'bars'], 'after a restart: ' + JSON.stringify(offs3));
   });
 
   await check('store: Follow music with Room mic: hidden preset on, music lights off, Spotify starts nothing; Pi music again ends the preset and starts music lights; off ends it', () => {
@@ -1841,6 +1857,9 @@ async function main() {
     st.followSwitch(true, 'room');
     st.change({ follow: false });
     assert.strictEqual(st.settings().look, '');
+    // ./hub lights follow on with Room mic as the ear: Room mic's preset comes back too.
+    st.change({ follow: true });
+    assert.deepStrictEqual([st.settings().follow, st.settings().look, st.settings().on], [true, looksLib.ROOM_MIC.id, false]);
     assert.throws(() => st.followSwitch(true, 'mic'), /"ear" is "pi" or "room"/);
   });
 
