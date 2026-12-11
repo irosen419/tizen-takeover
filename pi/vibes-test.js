@@ -191,7 +191,7 @@ check('Undo: a preset, music lights, Follow music with its effect, a wall effect
   const cases = [
     [{ lights: { on: false, look: 'warm-drift', follow: false }, wall: { configured: true, id: 'off', wall: '', fx: '' } }, ['change {"look":"warm-drift"}']],
     [{ lights: { on: true, look: '', follow: false }, wall: { configured: true, id: 'off', wall: '', fx: '' } }, ['change {"on":true}']],
-    [{ lights: { on: true, look: '', follow: true }, wall: { configured: true, id: 'off', fx: 'gravimeter', by: 'follow' } }, ['follow {"on":true}', 'follow {"on":true,"fx":"gravimeter"}']],
+    [{ lights: { on: true, look: '', follow: true }, wall: { configured: true, id: 'off', fx: 'gravimeter', by: 'follow' } }, ['follow {"on":true,"ear":"pi"}', 'follow {"on":true,"fx":"gravimeter"}']],
     [{ wall: { configured: true, id: 'off', fx: 'gravimeter', by: '', bri: 40 } }, ['fx gravimeter {"bri":40}']],
     [{ wall: { configured: true, id: 'off', wall: 'sections', fx: '' } }, ['wall sections']],
     [{ wall: { configured: true, id: 'off', wall: '', fx: '', raw: true }, chip: 'dim' }, ['chip dim']]

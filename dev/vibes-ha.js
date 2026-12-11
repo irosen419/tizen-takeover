@@ -55,7 +55,13 @@ const PARTS = [
   { id: 'bar2', name: 'Vibes Bar 2', entity: 'vibes_bar_2', icon: 'mdi:led-strip-variant' }
 ];
 const COMMAND = 'rest_command.hub_command';
-const ATTRS = ['wall', 'lamps', 'room', 'sound', 'follow', 'undo'];
+const ATTRS = ['wall', 'lamps', 'room', 'sound', 'follow', 'ear', 'undo'];
+// Follow music (step 6): Home Assistant's three-way select, the same switch as the hub's.
+const FOLLOW_OPTIONS = [
+  { name: 'Off', data: '{"on": false}' },
+  { name: 'Room mic', data: '{"on": true, "ear": "room"}' },
+  { name: 'Pi music', data: '{"on": true, "ear": "pi"}' }
+];
 
 function head(lines) { return lines.map((l) => ('# ' + l).replace(/\s+$/, '')).join('\n'); }
 
@@ -71,6 +77,9 @@ function packageYaml(opt) {
       'too), a mood\'s sound and Follow music off; never Spotify. script.vibes_undo puts it back',
       'within 15 seconds. Both call the existing rest_command.hub_command with type "vibes":',
       'no new rest_command.',
+      'select.vibes_follow_music ("Vibes Follow music"): Off, Room mic or Pi music, the same',
+      'switch as the hub\'s Follow music (type "follow" with {"on", "ear"}); Room mic = the lamp',
+      'and bars in Govee\'s own music mode and the wall\'s effect on the board\'s mic.',
       'HUB_BASE: the same address the Home Hub package already uses (scheme, host and port',
       'only). Authorization is the existing secret hub_lights_auth.',
       'Install: copy into the packages folder (Ian\'s OK first), check the configuration,',
@@ -115,8 +124,35 @@ function packageYaml(opt) {
     '      - action: homeassistant.update_entity',
     '        target:',
     '          entity_id: sensor.vibes_now',
+    '',
+    'template:',
+    '  - select:',
+    '      - name: "Vibes Follow music"',
+    '        unique_id: vibes_follow_music',
+    '        icon: mdi:music-circle-outline',
+    '        availability: "{{ has_value(\'sensor.vibes_now\') }}"',
+    '        state: "{{ \'Off\' if not state_attr(\'sensor.vibes_now\', \'follow\') else (\'Room mic\' if state_attr(\'sensor.vibes_now\', \'ear\') == \'room\' else \'Pi music\') }}"',
+    '        options: "{{ [' + FOLLOW_OPTIONS.map((o) => "\'" + o.name + "\'").join(', ') + '] }}"',
+    '        select_option:',
+    '          - choose:'
+  ].concat(FOLLOW_OPTIONS.slice(1).reduce((out, o) => out.concat([
+    '              - conditions: "{{ option == \'' + o.name + '\' }}"',
+    '                sequence:',
+    '                  - action: ' + COMMAND,
+    '                    data:',
+    '                      type: follow',
+    '                      data: ' + o.data
+  ]), []), [
+    '            default:',
+    '              - action: ' + COMMAND,
+    '                data:',
+    '                  type: follow',
+    '                  data: ' + FOLLOW_OPTIONS[0].data,
+    '          - action: homeassistant.update_entity',
+    '            target:',
+    '              entity_id: sensor.vibes_now',
     ''
-  ].join('\n');
+  ]).join('\n');
 }
 
 // One line per part, from the sensor's attributes (the same words as ./hub vibes).
@@ -127,7 +163,7 @@ const NOW_TEMPLATE = [
   "Floor lamp and bars: {{ part(a.lamps, {'off': 'Off', 'idle': 'Not in use', 'outside': 'Changed outside', 'music': 'Music lights', 'follow': 'Following music', 'waiting': 'Waiting for music'}) }}",
   "Room lights: {{ (a.room or {}).get('on', 0) }} of {{ (a.room or {}).get('of', 0) }} on",
   "Sound: {% set s = a.sound or {} %}{{ s.name if s.get('state') == 'mood' else ('Spotify on Home Hub' if s.get('state') == 'spotify' else 'Quiet') }}",
-  "Follow music: {{ 'On' if a.follow else 'Off' }}"
+  "Follow music: {{ 'Off' if not a.follow else ('Room mic' if a.ear == 'room' else 'Pi music') }}"
 ];
 
 function cardYaml() {
@@ -162,6 +198,11 @@ function cardYaml() {
     '          tap_action:',
     '            action: perform-action',
     '            perform_action: script.vibes_undo',
+    '  - type: tile',
+    '    entity: select.vibes_follow_music',
+    '    name: Follow music',
+    '    features:',
+    '      - type: select-options',
     ''
   ].join('\n');
 }

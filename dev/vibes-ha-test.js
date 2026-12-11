@@ -39,14 +39,25 @@ check('two scripts through the existing rest_command.hub_command, type vibes; no
   const y = ha.packageYaml({});
   assert.ok(!/^rest_command:/m.test(y));
   assert.ok(y.indexOf('  vibes_everything_off:\n') >= 0 && y.indexOf('  vibes_undo:\n') >= 0);
-  assert.strictEqual((y.match(/action: rest_command\.hub_command/g) || []).length, 2);
+  // 2 scripts + Follow music's three choices (below).
+  assert.strictEqual((y.match(/action: rest_command\.hub_command/g) || []).length, 5);
   assert.ok(y.indexOf('          data: {"off": true}') >= 0 && y.indexOf('          data: {"undo": true}') >= 0);
 });
 
 check('the card uses stock cards and the package\'s names only', () => {
   const c = ha.cardYaml();
-  (c.match(/type: ([a-z-]+)/g) || []).forEach((t) => assert.ok(['type: vertical-stack', 'type: markdown', 'type: horizontal-stack', 'type: button', 'type: conditional'].indexOf(t) >= 0, t));
+  (c.match(/type: ([a-z-]+)/g) || []).forEach((t) => assert.ok(['type: vertical-stack', 'type: markdown', 'type: horizontal-stack', 'type: button', 'type: conditional', 'type: tile', 'type: select-options'].indexOf(t) >= 0, t));
   assert.ok(c.indexOf('script.vibes_everything_off') >= 0 && c.indexOf('script.vibes_undo') >= 0 && c.indexOf('sensor.vibes_now') >= 0);
+});
+
+check('Follow music: select.vibes_follow_music, Off / Room mic / Pi music, the hub\'s "follow" with on and ear; on the card', () => {
+  const y = ha.packageYaml({});
+  assert.ok(y.indexOf('        unique_id: vibes_follow_music\n') >= 0);
+  assert.ok(y.indexOf("options: \"{{ ['Off', 'Room mic', 'Pi music'] }}\"") >= 0);
+  assert.ok(y.indexOf('data: {"on": true, "ear": "room"}') >= 0 && y.indexOf('data: {"on": true, "ear": "pi"}') >= 0 && y.indexOf('data: {"on": false}') >= 0);
+  assert.strictEqual((y.match(/type: follow$/mg) || []).length, 3);
+  assert.ok(/state_attr\('sensor\.vibes_now', 'ear'\) == 'room'/.test(y));
+  assert.ok(ha.cardYaml().indexOf('entity: select.vibes_follow_music') >= 0);
 });
 
 check('no address, token, entity id or IP in what it writes', () => {

@@ -660,14 +660,20 @@ function normalizeCommand(body) {
   if (type === 'mood') return { type: type, data: normalizeMood(data) };
   // Home Assistant's Follow music: { on: true|false, fx? } (fx: a sound effect for the wall).
   if (type === 'follow') {
-    Object.keys(data).forEach((k) => { if (k !== 'on' && k !== 'fx') throw bad('"follow" takes only "on" and "fx"'); });
+    Object.keys(data).forEach((k) => { if (k !== 'on' && k !== 'fx' && k !== 'ear') throw bad('"follow" takes only "on", "fx" and "ear"'); });
     if (typeof data.on !== 'boolean') throw bad('"follow" needs { "on": true } or { "on": false }');
+    const ear = {};
+    if (data.ear !== undefined && data.ear !== null) {
+      if (data.on !== true) throw bad('"ear" goes with { "on": true }');
+      if (data.ear !== 'pi' && data.ear !== 'room') throw bad('"ear" must be "pi" or "room"');
+      ear.ear = data.ear;
+    }
     if (data.fx !== undefined && data.fx !== null) {
       if (data.on !== true) throw bad('"fx" goes with { "on": true }');
       if (typeof data.fx !== 'string' || !/^[a-z0-9][a-z0-9-]{0,39}$/.test(data.fx)) throw bad('"fx" must be an effect id, like ripple-peak');
-      return { type: type, data: { on: true, fx: data.fx } };
+      return { type: type, data: Object.assign({ on: true, fx: data.fx }, ear) };
     }
-    return { type: type, data: { on: data.on } };
+    return { type: type, data: Object.assign({ on: data.on }, ear) };
   }
   // Home Assistant's Vibes parts: { part: lamp|bar1|bar2, on?, color?, level? } (lights/parts.js).
   if (type === 'part') return { type: type, data: partsLib.checkChange(data) };
@@ -782,7 +788,7 @@ function freshState() {
 // The lamp and bars presets for the screens (lights/store.js screenData);
 // the server fills it in as it starts.
 function emptyLooksData() {
-  return { looks: [], on: '', music: false, follow: false, followPaused: false };
+  return { looks: [], on: '', music: false, follow: false, ear: 'pi', followPaused: false };
 }
 
 // Loads state.json, or starts a new one. A broken file is moved aside.
@@ -1364,15 +1370,28 @@ function start(options) {
   // with fx that effect plays if the wall is still free. Off: follow off, and the
   // wall effect Lights follow started ends (Mood off); Ian's own wall is left.
   // Resolves { status, body }; never rejects.
+  //
+  // ear (with on): what it listens to, 'pi' (the Pi's music: music lights on
+  // the lamp and bars, wall sync for the board's effect, Crescendo) or 'room'
+  // (Room mic: the lamp and bars in Govee's own music mode, the board's
+  // effect with its own mic; no Crescendo, which needs the Pi's music).
+  // Left out: the ear it had. A change of ear while on moves the wall too:
+  // to Room mic ends Crescendo (and asks again) and stops wall sync; to Pi
+  // music starts wall sync for the board effect follow has on.
   async function followSet(b, screen) {
     try {
       const on = isObj(b) ? b.on : undefined;
       const fx = isObj(b) ? b.fx : undefined;
       const ask = isObj(b) ? b.ask : undefined;
+      const ear = isObj(b) ? b.ear : undefined;
       if (fx !== undefined && on !== true) throw bad('"fx" goes with { "on": true }');
-      if (ask !== undefined && (ask !== true || on !== true || fx !== undefined)) throw bad('"ask" is { "on": true, "ask": true }');
+      if (ask !== undefined && (ask !== true || on !== true || fx !== undefined || ear !== undefined)) throw bad('"ask" is { "on": true, "ask": true }');
+      if (ear !== undefined && ear !== 'pi' && ear !== 'room') throw bad('"ear" is "pi" (the Pi\'s music) or "room" (Room mic)');
+      if (ear !== undefined && on !== true) throw bad('"ear" goes with { "on": true }');
       if (fx !== undefined && !moods.followEffects().some((e) => e.id === fx)) throw bad('pick one of the sound effects for Lights follow');
       const set = musicLights.settings();
+      const room = (ear || set.ear) === 'room';
+      if (fx === CRESCENDO && room) throw bad('Crescendo follows the Pi\'s music; pick Pi music for it');
       // A screen's pick that lands after follow went off elsewhere does not turn it back on.
       if (screen && fx !== undefined && set.follow !== true) return { status: 200, body: { ok: true, lightlooks: musicLights.screenData(), wall: { result: 'off' } } };
       // Home Assistant's "Lights follow + <effect>" while something else is on the wall:
@@ -1390,10 +1409,14 @@ function start(options) {
       if (ask === true) {
         const looks = musicLights.screenData();
         if (musicLights.settings().follow !== true) return { status: 200, body: { ok: true, lightlooks: looks, wall: { result: 'off' } } };
-        return { status: 200, body: { ok: true, lightlooks: looks, wall: moods.followWall(true) } };
+        return { status: 200, body: { ok: true, lightlooks: looks, wall: earWall(moods.followWall(true), room) } };
       }
       if (!screen) lightsHa.notify('home_hub_lights_follow', '', null).catch(() => {});
-      if (fx === undefined || set.follow !== true || set.on !== true) musicLights.followSwitch(on);
+      // Already following with this ear (a wall pick): the lamp and bars are left as they are.
+      const live = set.follow === true && set.followPaused !== true && set.ear === (room ? 'room' : 'pi') &&
+        (room ? set.look === looksLib.ROOM_MIC.id : set.on === true);
+      const earMoved = on === true && set.follow === true && set.ear !== (room ? 'room' : 'pi');
+      if (fx === undefined || !live) musicLights.followSwitch(on, on ? (room ? 'room' : 'pi') : undefined);
       const body = { ok: true, lightlooks: musicLights.screenData() };
       try {
         if (on === false) { body.wall = { result: (await moods.followEnd()).result || 'ok' }; await followSyncTidy(); }
@@ -1402,8 +1425,17 @@ function start(options) {
           const took = body.wall.result === 'ok' || body.wall.result === 'partial';
           // Crescendo: the engine draws it from the Pi's own music (no board sound sync).
           if (took && fx === CRESCENDO) { musicLights.followMeterOn(); await followSyncTidy(); }
+          // Room mic: the board's effect hears the room with its own mic (no wall sync).
+          else if (took && room) await followSyncTidy();
           else if (took) body.wall.sync = await followSyncStart();
-        } else body.wall = moods.followWall();
+        } else {
+          // To Room mic with Crescendo on the wall: it cannot hear the room, so it ends and the question comes again.
+          if (earMoved && room && moods.followFxId() === CRESCENDO) await moods.followEnd();
+          // To Pi music with a board effect of follow's on: wall sync for it again.
+          else if (earMoved && !room && moods.followFxId() && moods.followFxId() !== CRESCENDO) await followSyncStart();
+          await followSyncTidy();
+          body.wall = earWall(moods.followWall(), room);
+        }
       } catch (e) {
         if (e && e.status === 400) throw e;
         log('lights follow: the wall did not take it');
@@ -1413,6 +1445,12 @@ function start(options) {
     } catch (e) {
       return { status: e && e.status ? e.status : 500, body: { ok: false, error: e && e.status ? e.message : 'the server had a problem' } };
     }
+  }
+  // The wall's answer for this ear: Room mic offers no Crescendo.
+  function earWall(w, room) {
+    if (!room || !isObj(w) || !Array.isArray(w.effects)) return w;
+    const effects = w.effects.filter((e) => e && e.id !== CRESCENDO);
+    return Object.assign({}, w, { effects: effects }, effects.length ? {} : { ask: false });
   }
   function followEndQuiet() {
     moods.followEnd().catch(() => log('lights follow: the wall effect could not be ended')).then(followSyncTidy);
@@ -1440,10 +1478,13 @@ function start(options) {
     syncTidying = syncTidying.then(async () => {
       if (closing) return;
       const id = moods.followFxId();
-      // Crescendo draws only while it is follow's effect and follow is on (a failed Mood off leaves it held).
-      if (id !== CRESCENDO || musicLights.settings().follow !== true) musicLights.followMeterOff();
+      const ls = musicLights.settings();
+      const room = ls.ear === 'room';
+      // Crescendo draws only while it is follow's effect and follow is on with Pi music (a failed Mood off leaves it held).
+      if (id !== CRESCENDO || ls.follow !== true || room) musicLights.followMeterOff();
       else musicLights.followMeterOn();   // a restart between the two saves: drawn again
-      if (id && id !== CRESCENDO) return;
+      // Room mic: the board's effect listens with its own mic, so follow's wall sync goes.
+      if (id && id !== CRESCENDO && !room) return;
       musicLights.followWallOff();
       // Wall sync on by hand still needs Receive: followSyncOff keeps it owed then.
       if (moods.syncOwed()) await moods.followSyncOff();

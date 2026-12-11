@@ -210,7 +210,7 @@ function createEngine(o) {
   let musicCloudOn = {};                 // music lights: lights the cloud has shown on since they started
   let offAgain = null;                   // music lights gave way to a switch-off: { at, keys } to send "off" once more
   let restoringNow = false;              // a put-back (or a preset after music) is on its way
-  const cloud = o.cloud || { configured: false, fire: async () => false, snapshotNames: async () => ({}) };
+  const cloud = o.cloud || { configured: false, fire: async () => false, music: async () => false, snapshotNames: async () => ({}) };
   let snapshotNames = {};                // per light: the Govee app snapshots it has (names)
   const wallOut = o.wall && typeof o.wall.send === 'function' ? o.wall : null;
   const wall = wallOut ? wledsync.createSender({
@@ -315,6 +315,13 @@ function createEngine(o) {
     if (s.palette !== prev.palette) lk.setPalette(pal());
     lk.setDials(s.vibrancy, s.beat);
     session.setQuietMin(s.quietMin);
+    // Follow music switched off while its Room mic preset showed: the lamp
+    // and bars leave Govee's music mode by switching off (as Pi music's off).
+    if (prev.follow && !s.follow && looking && musicLook(looking.def) && !s.look) {
+      const off = keys.filter((k) => looking.def[k] && looking.def[k].music);
+      off.forEach((k) => { o.send(k, govee.turn(false)); o.send(k, govee.turn(false)); });
+      if (off.length) log('music lights: Room mic off, ' + names(off) + ' switched off');
+    }
     if (!s.look && looking) stopLook();
     if (s.on) {
       if (offPending()) return;
@@ -562,10 +569,12 @@ function createEngine(o) {
       if (first[k].keep) return;
       if (first[k].off) { o.send(k, govee.turn(false)); o.send(k, govee.turn(false)); return; }
       o.send(k, govee.turn(true));
-      if (first[k].snapshot) {
-        // The Govee app's own scene, through the cloud (rate-limited there).
+      if (first[k].snapshot || first[k].music) {
+        // The Govee app's own scene, or Govee's music mode (Follow music:
+        // Room mic), through the cloud (rate-limited there).
         const b = first[k].brightness;
-        cloud.fire(k, first[k].snapshot, () => looking === mine).then((ok) => {
+        const sent = first[k].music ? cloud.music(k, () => looking === mine) : cloud.fire(k, first[k].snapshot, () => looking === mine);
+        sent.then((ok) => {
           if (looking !== mine) return;
           if (ok && b) o.send(k, govee.brightness(b));
           // The cloud can be slow: notice outside changes only once it has landed.
@@ -613,6 +622,11 @@ function createEngine(o) {
       if (on === false) offs.push(k);
     }
     return offs;
+  }
+
+  // Does this preset run Govee's music mode on any light (looks.ROOM_MIC)?
+  function musicLook(def) {
+    return !!def && keys.some((k) => def[k] && def[k].music);
   }
 
   // Does this preset light k (not switched off or left alone by a parts look)?
@@ -686,6 +700,8 @@ function createEngine(o) {
           continue;
         }
         if (!st.on) offs.push(k);
+        // Govee's music mode moves on its own: only an off counts there.
+        else if (mine.def[k] && mine.def[k].music) continue;
         else if (mine.base[k] !== ha.fingerprint(st) || haLib.brightnessMoved(mine.bright[k], st.brightness)) changed.push(k);
       }
       if (moving) {

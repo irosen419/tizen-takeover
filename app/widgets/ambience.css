@@ -527,70 +527,90 @@ body.tablet .am-part-dot { width: 1.1rem; height: 1.1rem; margin-right: 0.5rem; 
 }
 .am-page.is-full .am-part-dot { width: 0.58rem; height: 0.58rem; margin-right: 0.22rem; }
 
-/* Follow music: the switch (a card with a track and knob), "Change wall
-   effect" beside it while on, and the wall effect choices inline as cards
-   that wrap (floats: no rail, no grid, no flex gap). Words wrap, never cut;
-   line heights of 1.3 or more keep accents whole. Only the knob moves, by
-   transform. */
-.am-follow-row { margin: 0 0 0.2rem; }
-.am-fsw,
+/* Follow music: one three-way switch (Off | Room mic | Pi music) joined in
+   one pill, "Change wall effect" beside it while on, one state line under
+   it, and the wall effect choices inline as cards that wrap (floats: no
+   rail, no grid, no flex gap). Inside Looks it sits under the part
+   switches. The part on now is filled amber (the colour Follow music has in
+   Now); paused keeps a dashed amber ring on the ear it had. Words wrap,
+   never cut; line heights of 1.3 or more keep accents whole. Only the
+   bars' opacity animates. */
+.am-sec-follow { clear: both; }
+.am-lfollow { margin: 0.1rem 0 0.45rem; padding: 0.55rem 0 0.15rem; border-top: var(--edge) solid rgba(255, 255, 255, 0.06); }
+.am-follow-row { display: flex; flex-wrap: wrap; align-items: center; margin: 0 0 0.15rem; }
+.am-flead {
+  flex: 0 0 auto;
+  margin: 0 0.8rem 0.45rem 0;
+  font-size: 0.8rem;
+  line-height: 1.4;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+.am-sec .am-follow-row .am-flead { font-size: inherit; letter-spacing: inherit; }
+.am-fsegs {
+  display: flex;
+  flex-wrap: wrap;
+  flex: 0 1 auto;
+  min-width: 0;
+  margin: 0 0.7rem 0.45rem 0;
+  padding: 0.18rem;
+  border-radius: 2rem;
+  border: var(--edge) solid rgba(255, 255, 255, 0.12);
+  background: rgba(0, 0, 0, 0.18);
+}
+.am-fseg {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  max-width: 17rem;
+  min-height: 2.3rem;
+  padding: 0.3rem 1rem 0.34rem;
+  border-radius: 2rem;
+  border: var(--edge) solid transparent;
+  -webkit-box-sizing: border-box;
+  box-sizing: border-box;
+}
+.am-fseg-tx { display: block; min-width: 0; font-size: 1rem; line-height: 1.35; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Three small level bars: the ears that listen (none on Off). */
+.am-fseg-bars { display: flex; align-items: flex-end; flex: 0 0 auto; height: 0.8rem; margin-right: 0.5rem; }
+.am-fseg-bars i { display: block; width: 0.18rem; height: 0.45rem; margin-right: 0.12rem; border-radius: 0.1rem; background: rgba(255, 255, 255, 0.45); }
+.am-fseg-bars i + i { height: 0.8rem; }
+.am-fseg-bars i + i + i { height: 0.6rem; margin-right: 0; }
+.am-fseg.is-on { background: #f0b45a; }
+.am-fseg.is-on .am-fseg-tx { color: #1a1206; font-weight: 600; }
+.am-fseg.is-on .am-fseg-bars i { background: #1a1206; }
+.am-fseg-off.is-on { background: rgba(255, 255, 255, 0.86); }
+/* While it follows, the lit bars pulse (opacity only; off with reduced motion). */
+.am-fs-on .am-fseg.is-on .am-fseg-bars i { -webkit-animation: am-fbeat 1.1s ease-in-out infinite; animation: am-fbeat 1.1s ease-in-out infinite; }
+.am-fs-on .am-fseg.is-on .am-fseg-bars i + i { -webkit-animation-delay: 0.18s; animation-delay: 0.18s; }
+.am-fs-on .am-fseg.is-on .am-fseg-bars i + i + i { -webkit-animation-delay: 0.36s; animation-delay: 0.36s; }
+@-webkit-keyframes am-fbeat { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+@keyframes am-fbeat { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+.motion-fade .am-fseg-bars i { -webkit-animation: none !important; animation: none !important; }
+@media (prefers-reduced-motion: reduce) { .am-fseg-bars i { -webkit-animation: none !important; animation: none !important; } }
+.am-fseg.is-paused { border-color: rgba(240, 180, 90, 0.7); border-style: dashed; }
+.am-fseg.is-paused .am-fseg-tx { color: #f2c98a; }
+.am-fseg.is-pending { opacity: 0.75; }
+.am-fseg.is-focused { border-color: var(--focus); border-style: solid; }
+.am-fseg.is-focused:not(.is-on) { background: var(--card-2); }
 .am-fbtn {
-  float: left;
-  margin: 0 0.7rem 0.5rem 0;
-  border-radius: 1rem;
+  flex: 0 0 auto;
+  margin: 0 0.7rem 0.45rem 0;
+  padding: 0.4rem 1.1rem 0.45rem;
+  border-radius: 2rem;
   border: var(--edge) solid rgba(255, 255, 255, 0.12);
   background: rgba(255, 255, 255, 0.03);
   -webkit-box-sizing: border-box;
   box-sizing: border-box;
 }
-.am-fsw {
-  display: flex;
-  align-items: center;
-  max-width: 30rem;
-  min-height: 3.6rem;
-  padding: 0.5rem 1.1rem 0.5rem 0.8rem;
-}
-.am-fsw-track {
-  position: relative;
-  flex: 0 0 auto;
-  width: 2.7rem;
-  height: 1.5rem;
-  margin-right: 0.9rem;
-  border-radius: 1rem;
-  background: rgba(255, 255, 255, 0.16);
-}
-.am-fsw-knob {
-  position: absolute;
-  top: 0.2rem;
-  left: 0.2rem;
-  width: 1.1rem;
-  height: 1.1rem;
-  border-radius: 50%;
-  background: #c9ccd4;
-  -webkit-transition-property: -webkit-transform;
-  transition-property: transform;
-  -webkit-transition-duration: 200ms;
-  transition-duration: 200ms;
-  -webkit-transition-timing-function: cubic-bezier(0.2, 0.7, 0.2, 1);
-  transition-timing-function: cubic-bezier(0.2, 0.7, 0.2, 1);
-}
-.am-fsw.is-on .am-fsw-track { background: #f0b45a; }
-.am-fsw.is-on .am-fsw-knob { background: #1a1206; -webkit-transform: translateX(1.2rem); transform: translateX(1.2rem); }
-.am-fsw.is-pending { opacity: 0.75; }
-/* Paused (the lights were set another way): off, with a warm ring that says follow is still armed. */
-.am-fsw.am-fs-paused .am-fsw-track { box-shadow: inset 0 0 0 0.12rem rgba(240, 180, 90, 0.6); }
-.am-fsw.am-fs-paused .am-fsw-word { color: #f2c98a; }
-.motion-fade .am-fsw-knob { -webkit-transition: none; transition: none; }
-@media (prefers-reduced-motion: reduce) { .am-fsw-knob { -webkit-transition: none; transition: none; } }
-.am-fsw-words { display: block; min-width: 0; flex: 1 1 auto; }
-.am-fsw-word { display: block; font-size: 1.15rem; line-height: 1.3; color: var(--text); }
-.am-fsw.is-on .am-fsw-word { color: #f6cf8f; }
-.am-fsw-line { display: block; font-size: 0.85rem; line-height: 1.35; color: var(--text-3); word-wrap: break-word; overflow-wrap: break-word; }
-.am-fbtn { padding: 0.55rem 1.1rem 0.6rem; min-height: 3.6rem; }
-.am-fbtn-tx { display: block; font-size: 1rem; line-height: 1.35; color: var(--text); padding-top: 0.55rem; }
-.am-fsw.is-focused,
+.am-fbtn-tx { display: block; font-size: 1rem; line-height: 1.35; color: var(--text); }
 .am-fbtn.is-focused,
 .am-fx.is-focused { border-color: var(--focus); background: var(--card-2); }
+.am-fline { font-size: 0.9rem; line-height: 1.4; color: var(--text-3); margin: 0 0 0.35rem; word-wrap: break-word; overflow-wrap: break-word; }
+.am-fline-word { color: var(--text); font-weight: 600; margin-right: 0.5rem; }
+.am-fs-on .am-fline-word { color: #f6cf8f; }
+.am-fs-paused .am-fline-word { color: #f2c98a; }
 .am-fmsg { clear: both; font-size: 0.95rem; line-height: 1.4; color: #f2c98a; margin: 0.1rem 0 0.4rem; word-wrap: break-word; overflow-wrap: break-word; }
 
 .am-pick { clear: both; padding-top: 0.2rem; }
@@ -619,15 +639,15 @@ body.tablet .am-part-dot { width: 1.1rem; height: 1.1rem; margin-right: 0.5rem; 
 .am-fx-name { display: block; font-size: 1rem; line-height: 1.3; color: var(--text); word-wrap: break-word; overflow-wrap: break-word; }
 .am-fx-wait { display: block; font-size: 0.8rem; line-height: 1.3; color: var(--text-3); }
 .am-pick-foot { clear: both; overflow: hidden; }
-.am-pick-skip { min-height: 0; }
+.am-pick-skip { float: left; min-height: 0; }
 .am-pick-skip .am-fbtn-tx { padding-top: 0; }
 .am-pick-note { overflow: hidden; font-size: 0.85rem; line-height: 1.4; color: var(--text-3); padding-top: 0.55rem; word-wrap: break-word; overflow-wrap: break-word; }
 
-.am-page.is-full .am-fsw { min-height: 4.4rem; max-width: 36rem; }
-.am-page.is-full .am-fsw-word { font-size: 1.35rem; }
-.am-page.is-full .am-fsw-line { font-size: 0.95rem; }
-.am-page.is-full .am-fbtn { min-height: 4.4rem; }
-.am-page.is-full .am-fbtn-tx { font-size: 1.15rem; padding-top: 0.75rem; }
+.am-page.is-full .am-fseg { min-height: 2.8rem; padding-left: 1.2rem; padding-right: 1.2rem; }
+.am-page.is-full .am-fseg-tx,
+.am-page.is-full .am-fbtn-tx { font-size: 1.15rem; }
+.am-page.is-full .am-fline { font-size: 1rem; }
+body.tablet .am-fseg { min-height: 2.9rem; }
 .am-page.is-full .am-pick-skip { min-height: 0; }
 .am-page.is-full .am-pick-skip .am-fbtn-tx { padding-top: 0; }
 .am-page.is-full .am-fx { width: 15.6rem; min-height: 3.8rem; }

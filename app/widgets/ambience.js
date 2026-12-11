@@ -34,10 +34,11 @@
  * Left/Right the next color, a tablet's finger taps a color dot; the Pi's
  * "lightlooks" parts, pi/lights/parts.js), Room lights (a card each, up to
  * four a row; Left/Right dim or brighten by 10, faster when held, or step
- * past a plug; OK turns it on or off), then Follow music: one switch
- * (role=switch, off by default) for the Pi's music lights "follow", with
- * the plant wall's effect choices inline when the Pi asks (see "Follow
- * music" below; it was Now Playing's Lights follow bulb).
+ * past a plug; OK turns it on or off). Follow music sits inside Looks,
+ * under the part switches: one three-way switch, Off | Room mic | Pi music
+ * (off by default), with the plant wall's effect choices inline when the
+ * Pi asks (see "Follow music" below; it was Now Playing's Lights follow
+ * bulb). With no looks from the Pi it is a section of its own at the end.
  * A choice shows at once ("Sending...") and is confirmed by the Pi's push,
  * or rolled back with a plain message. No typing.
  *
@@ -606,7 +607,7 @@
       var lead = looksFirst();
       if (lead) lead.setAttribute('data-autofocus', '');
       else if (page.parts[0]) page.parts[0].setAttribute('data-autofocus', '');
-      else if (page.fl) page.fl.sw.setAttribute('data-autofocus', '');
+      else if (followCur()) followCur().setAttribute('data-autofocus', '');
       return;
     }
 
@@ -647,7 +648,7 @@
     // scene, else the first scene, else the first light.
     var first = looksFirst();
     for (var c = 0; c < page.cards.length && !first; c++) if (hasClass(page.cards[c], 'is-active')) first = page.cards[c];
-    first = first || page.cards[0] || page.parts[0] || page.rows[0] || (page.fl && page.fl.sw);
+    first = first || page.cards[0] || page.parts[0] || page.rows[0] || followCur();
     if (first) first.setAttribute('data-autofocus', '');
   }
 
@@ -879,7 +880,9 @@
       else if (target.getAttribute('data-fx')) {
         var fx = effectById(target.getAttribute('data-fx'));
         text = (fx && fxDesc(fx)) || T('hintFx', 'OK plays it on the plant wall');
-      } else if (target.getAttribute('data-follow') === 'switch') text = T('hintFollow', 'OK turns Follow music on or off');
+      } else if (target.getAttribute('data-follow') === 'off') text = modeShown() === 'off' && !(follow === true) ? T('hintFollowIsOff', 'Follow music is off. ◀ ▶ pick what it listens to.') : T('hintFollowOff', 'OK turns Follow music off');
+      else if (target.getAttribute('data-follow') === 'room') text = T('hintFollowRoom', 'OK: the lamp, bars and wall listen to the room');
+      else if (target.getAttribute('data-follow') === 'pi') text = T('hintFollowPi', 'OK: the lamp, bars and wall follow the Pi’s music');
       else if (target.getAttribute('data-follow') === 'change') text = T('hintChange', 'OK shows the wall effects again');
       else if (target.getAttribute('data-follow') === 'skip') text = T('hintSkip', 'OK leaves the wall as it is');
     }
@@ -1226,7 +1229,7 @@
     cells.push(wc);
     var lc = { lab: T('looks', 'Floor lamp and bars'), dot: '', note: '', kind: '' };
     if (l.state === 'on') { lc.val = nameIn(l); lc.dot = hexOr(l.color) || '#ffd6aa'; lc.note = motionWord(l.motion) + (byWord(l.by) ? ' · ' + byWord(l.by) : ''); }
-    else if (l.state === 'follow' || l.state === 'music') { lc.val = l.state === 'follow' ? T('followOn', 'Following music') : T('nowMusic', 'Music lights'); lc.dot = '#f0b45a'; }
+    else if (l.state === 'follow' || l.state === 'music') { lc.val = l.state === 'follow' ? (l.ear === 'room' ? T('mode.room', 'Room mic') : T('followOn', 'Following music')) : T('nowMusic', 'Music lights'); lc.dot = '#f0b45a'; }
     else if (l.state === 'waiting') { lc.val = T('followWait', 'Waiting for music'); lc.kind = 'quiet'; }
     else if (l.state === 'outside') { lc.val = T('nowOutside', 'Changed outside'); lc.note = T('nowLetGo', 'The hub let go'); lc.kind = 'warn'; }
     else if (l.state === 'off') { lc.val = T('nowOff', 'Off'); lc.kind = 'quiet'; }
@@ -1543,6 +1546,8 @@
       el('span', 'am-rtog-tx', t, lookName(ps[j]));
       page.lsw.push(t);
     }
+    // Follow music (Off, Room mic, Pi music): what moves with the sound.
+    followSection(sec, true);
     // The filters, then Pick favourites.
     var fr = el('div', 'am-lfilters', sec);
     fr.setAttribute('role', 'radiogroup');
@@ -1626,13 +1631,13 @@
       if (dir === 'left') return at > 0 ? sw[at - 1] : true;
       if (dir === 'right') return at < sw.length - 1 ? sw[at + 1] : true;
       if (dir === 'up') return page.off || undefined;
-      return looksFilterOn() || c[0] || below || true;
+      return followTop() || looksFilterOn() || c[0] || below || true;
     }
     at = fl.indexOf(from);
     if (at >= 0) {
       if (dir === 'left') return at > 0 ? fl[at - 1] : true;
       if (dir === 'right') return at < fl.length - 1 ? fl[at + 1] : true;
-      if (dir === 'up') return sw[0] || page.off || undefined;
+      if (dir === 'up') return followBottom() || sw[0] || page.off || undefined;
       var back = null;
       for (var i = 0; i < c.length; i++) if (c[i].getAttribute('data-key') === lastLook) back = c[i];
       return back || c[0] || below || true;
@@ -1822,19 +1827,24 @@
   /* ---------- Follow music (was Now Playing's "Lights follow") ---------- */
 
   // The Pi's music lights setting "follow" (its "lightlooks" resource says
-  // where it stands; an older Pi says nothing and the section stays away).
-  // OK posts /lights/follow { on }: on also switches the lamp and bars on
-  // now, off switches them off. Off by default; nothing on the hub turns it
-  // on but this switch (or ./hub lights follow on). When the Pi's answer to
-  // "on" says the plant wall is free (wall.ask), the section asks which of
-  // the board's sound effects the wall should run, inline (Crescendo first):
-  // OK on one posts { on: true, fx }; "Not now" or Back leaves the wall
-  // alone. While it is on, "Change wall effect" posts { on: true, ask: true }
-  // (changes nothing on the Pi) and asks again when the wall is free or holds
-  // Follow music's own effect. A wall in use (wall.taken) is left as it is,
-  // and the section says so. Same routes and race rules as Now Playing had.
+  // where it stands; an older Pi says nothing and the section stays away),
+  // and what it listens to, "ear": Room mic (the floor lamp and bars in
+  // Govee's own music mode, the wall's effect with the board's mic) or Pi
+  // music (the Pi's own music drives the lamp and bars, and the wall through
+  // wall sync; Crescendo only here). One three-way switch, Off | Room mic |
+  // Pi music (role=radiogroup), inside Looks under the part switches; an
+  // older Pi without "ear" shows Off | Pi music. OK on one posts
+  // /lights/follow { on, ear }. Off by default; nothing on the hub turns it
+  // on but this switch (or Home Assistant's, or ./hub lights follow on).
+  // When the Pi's answer says the plant wall is free (wall.ask), the section
+  // asks which of the board's sound effects the wall should run, inline
+  // (Crescendo first with Pi music): OK on one posts { on: true, fx }; "Not
+  // now" or Back leaves the wall alone. While it is on, "Change wall effect"
+  // posts { on: true, ask: true } (changes nothing on the Pi) and asks again
+  // when the wall is free or holds Follow music's own effect. A wall in use
+  // (wall.taken) is left as it is, and the section says so.
   var follow = null;        // true, false, or null (an older Pi: no section)
-  var followAsk = null;     // { on, at }: a tap on its way to the Pi
+  var followAsk = null;     // { mode, at }: a tap on its way to the Pi ('off' | 'room' | 'pi')
   var FOLLOW_WAIT_MS = 12000;   // longer than live.js's post timeout (10 s), so a tap's answer always lands first
   var followPress = 0;      // counts switch taps, so an old tap's answer never opens the choices
   var menuPress = 0;        // counts "Change wall effect" taps
@@ -1842,6 +1852,8 @@
   var followMsg = '';       // "The wall is in use..." while it is true
   var PICK_KEY = 'homeHub.nowplaying.wallfx.v1';   // the last effect picked (the first focus next time); Now Playing's key, kept
   var HEX_RE = /^#[0-9a-f]{6}$/i;
+  var MODES = ['off', 'room', 'pi'];
+  var MODE_EN = { off: 'Off', room: 'Room mic', pi: 'Pi music' };
 
   function lsGet(k) {
     try { var raw = window.localStorage && window.localStorage.getItem(k); return raw ? JSON.parse(raw) : null; } catch (e) { return null; }
@@ -1854,19 +1866,26 @@
     return typeof follow === 'boolean' && !!C && !!C.live && typeof C.live.post === 'function';
   }
 
+  // Does the Pi know about Room mic (an "ear" in its lightlooks)?
+  function hasEar() { return !!looks && (looks.ear === 'room' || looks.ear === 'pi'); }
+  function earNow() { return looks && looks.ear === 'room' ? 'room' : 'pi'; }
+  function modes() { return hasEar() ? MODES : ['off', 'pi']; }
+
   // Paused: follow is on, but the lamp or bars were set another way since, so
   // the next song leaves them alone until the switch is turned on again.
-  // A paused switch shows off: OK turns it on (the Pi clears the pause).
+  // A paused switch shows off: OK on Room mic or Pi music turns it on (the Pi clears the pause).
   function followPaused() { return follow === true && !!looks && looks.followPaused === true; }
   function followLive() { return follow === true && !followPaused(); }
 
   // What the switch shows: a tap on its way, else the Pi's word.
   function followSending() { return !!followAsk && now() - followAsk.at < FOLLOW_WAIT_MS; }
-  function followShown() { return followSending() ? followAsk.on : followLive(); }
+  function modeLive() { return followLive() ? earNow() : 'off'; }
+  function modeShown() { return followSending() ? followAsk.mode : modeLive(); }
+  function followShown() { return modeShown() !== 'off'; }
 
   function takeFollow(d) {
     follow = d && typeof d === 'object' && typeof d.follow === 'boolean' ? d.follow : null;
-    if (followAsk && followLive() === followAsk.on) followAsk = null;
+    if (followAsk && modeLive() === followAsk.mode) followAsk = null;
     if (!followLive() && !followAsk) followMsg = '';
     // Switched off elsewhere (another screen, ./hub): no question left to answer.
     if (pick && follow !== true && !followAsk) pick = null;
@@ -1898,38 +1917,50 @@
     return null;
   }
 
-  // The one line under the switch: Off, Paused, Following music, waiting, or sending.
+  // The words under the switch: Off, Paused, Room mic, Following music, waiting, or sending.
   function followState() {
     if (followSending()) return { word: T('sending', 'Sending…'), line: '', kind: 'wait' };
     if (follow !== true) return { word: T('followOff', 'Off'), line: T('followOffLine', 'Lights stay as you set them.'), kind: 'off' };
     if (followPaused()) return { word: T('followPaused', 'Paused'), line: T('followPausedLine', 'You set the lights another way. Turn it on to follow the music again.'), kind: 'paused' };
+    if (earNow() === 'room') return { word: T('followRoom', 'Listening to the room'), line: T('followRoomLine', 'The floor lamp, bars and wall effect hear the room with their own mics.'), kind: 'on' };
     if (looks && looks.music === true) return { word: T('followOn', 'Following music'), line: T('followOnLine', 'The floor lamp and bars move with the music the Pi plays.'), kind: 'on' };
     return { word: T('followWait', 'Waiting for music'), line: T('followWaitLine', 'The lights move when music plays on the Pi.'), kind: 'wait' };
   }
 
-  // The section: the switch (a card with a track and knob), "Change wall
-  // effect" beside it while on, a line when the wall is in use, and the
-  // choices inline when the Pi asks. Returns true when it drew one.
-  function followSection(root) {
-    if (!canFollow()) return false;
-    var on = followShown();
+  // The section: the three-way switch, "Change wall effect" beside it while
+  // on, the state line, a line when the wall is in use, and the choices
+  // inline when the Pi asks. Inside Looks (inLooks) it is a block under the
+  // part switches; else (no looks from the Pi) a section of its own at the
+  // end. Returns true when it drew one.
+  function followSection(root, inLooks) {
+    if (!canFollow() || (page && page.fl)) return false;
+    var shown = modeShown();
     var st = followState();
-    var sec = el('div', 'am-sec am-sec-follow', root);
-    el('div', 'am-label', sec, T('follow', 'Follow music'));
+    var sec = el('div', (inLooks ? 'am-lfollow' : 'am-sec') + ' am-sec-follow am-fs-' + st.kind, root);
     var row = el('div', 'am-follow-row', sec);
-    var sw = el('div', 'f am-fsw' + (on ? ' is-on' : '') + (followSending() ? ' is-pending' : '') + ' am-fs-' + st.kind, row);
-    sw.setAttribute('data-key', 'follow:switch');
-    sw.setAttribute('data-follow', 'switch');
-    sw.setAttribute('role', 'switch');
-    sw.setAttribute('aria-checked', on ? 'true' : 'false');
-    sw.setAttribute('aria-label', T('follow', 'Follow music'));
-    var track = el('span', 'am-fsw-track', sw);
-    el('i', 'am-fsw-knob', track);
-    var words = el('span', 'am-fsw-words', sw);
-    el('span', 'am-fsw-word', words, st.word);
-    if (st.line) el('span', 'am-fsw-line', words, st.line);
-    page.fl = { sw: sw, change: null, cards: [], skip: null };
-    if (on && followLive() && !pick) {
+    el('div', inLooks ? 'am-flead' : 'am-label am-flead', row, T('follow', 'Follow music'));
+    var grp = el('div', 'am-fsegs', row);
+    grp.setAttribute('role', 'radiogroup');
+    grp.setAttribute('aria-label', T('follow', 'Follow music'));
+    page.fl = { segs: [], change: null, cards: [], skip: null, inLooks: !!inLooks };
+    var ms = modes();
+    var pausedEar = followPaused() && !followSending() ? earNow() : '';
+    for (var i = 0; i < ms.length; i++) {
+      var m = ms[i];
+      var on = m === shown;
+      var seg = el('div', 'f am-fseg am-fseg-' + m + (on ? ' is-on' : '') + (on && followSending() ? ' is-pending' : '') + (m === pausedEar ? ' is-paused' : ''), grp);
+      seg.setAttribute('role', 'radio');
+      seg.setAttribute('aria-checked', on ? 'true' : 'false');
+      seg.setAttribute('data-key', 'follow:' + m);
+      seg.setAttribute('data-follow', m);
+      if (m !== 'off') {
+        var bars = el('span', 'am-fseg-bars', seg);
+        el('i', '', bars); el('i', '', bars); el('i', '', bars);
+      }
+      el('span', 'am-fseg-tx', seg, T('mode.' + m, MODE_EN[m]));
+      page.fl.segs.push(seg);
+    }
+    if (shown !== 'off' && followLive() && !followSending() && !pick) {
       var ch = el('div', 'f am-fbtn', row);
       ch.setAttribute('data-key', 'follow:change');
       ch.setAttribute('data-follow', 'change');
@@ -1937,10 +1968,26 @@
       el('span', 'am-fbtn-tx', ch, T('followChange', 'Change wall effect'));
       page.fl.change = ch;
     }
-    el('div', 'am-lclear', row);
+    var line = el('div', 'am-fline', sec);
+    el('span', 'am-fline-word', line, st.word);
+    if (st.line) el('span', 'am-fline-tx', line, st.line);
     if (followMsg && followLive() && !pick) el('div', 'am-fmsg', sec, followMsg);
     if (pick) drawPick(sec);
     return true;
+  }
+
+  // The segment showing now (the first focus into the switch).
+  function followCur() {
+    if (!page || !page.fl) return null;
+    var s = page.fl.segs, m = modeShown();
+    for (var i = 0; i < s.length; i++) if (s[i].getAttribute('data-follow') === m) return s[i];
+    return s[0] || null;
+  }
+  // Inside Looks: where Down from the part switches lands, and Up from the filters.
+  function followTop() { return page && page.fl && page.fl.inLooks ? followCur() : null; }
+  function followBottom() {
+    if (!page || !page.fl || !page.fl.inLooks) return null;
+    return page.fl.skip || followCur();
   }
 
   // The choices, inline: a question, the effects as cards that wrap (no
@@ -2002,21 +2049,28 @@
     redraw();
     // Focus back where it was opened from: Change wall effect while on, else the switch.
     if (!page || !page.fl || !C || !C.focus) return;
-    var back = (from === 'menu' || followShown()) && page.fl.change ? page.fl.change : page.fl.sw;
+    var back = (from === 'menu' || followShown()) && page.fl.change ? page.fl.change : followCur();
     if (back) C.focus(back);
   }
 
-  // OK on the switch: asks the Pi; the switch moves at once and settles on
-  // the Pi's answer (its push of "lightlooks" says the same to every screen).
-  function pressFollow() {
-    if (!canFollow()) return;
-    var want = !followShown();
-    var mine = { on: want, at: now() };
+  // OK on a part of the switch (Off, Room mic, Pi music): asks the Pi; the
+  // switch moves at once and settles on the Pi's answer (its push of
+  // "lightlooks" says the same to every screen). The one showing does
+  // nothing, except Off while paused (that ends follow for good).
+  function pressFollow(mode) {
+    if (!canFollow() || MODES.indexOf(mode) < 0) return;
+    if (mode === modeShown() && !(mode === 'off' && follow === true && !followSending())) return;
+    var want = mode !== 'off';
+    var mine = { mode: mode, at: now() };
     followAsk = mine;
     followMsg = '';
+    // Another ear while the question is up: the Pi answers with its own list.
+    pick = null;
     redraw();
     var press = ++followPress;
-    post('/lights/follow', { on: want }, safe(function (err, r, code) {
+    var body = { on: want };
+    if (want && hasEar()) body.ear = mode;
+    post('/lights/follow', body, safe(function (err, r, code) {
       // The Pi's push of "lightlooks" can land first and clear followAsk; the
       // wall question still belongs to this press unless another came since.
       if (press !== followPress) return;
@@ -2031,6 +2085,7 @@
       else if (want && !err && follow === true && r && r.wall && r.wall.taken === true) followMsg = T('followTaken', 'The wall is in use, so it stays as it is');
       else if (!want) pick = null;
       redraw();
+      if (!pick && page && page.fl && C && C.focus) { var cur = followCur(); if (cur) C.focus(cur); }
     }));
   }
 
@@ -2091,28 +2146,32 @@
     return Math.max(1, n);
   }
 
-  // The remote inside the section. up: where Up leaves it for.
-  function followMove(dir, from, up) {
+  // The remote inside the section. up: where Up leaves it for; down: where
+  // Down leaves it for (inside Looks: the filters; else nothing below).
+  function followMove(dir, from, up, down) {
     var f = page.fl;
     var what = from.getAttribute('data-follow');
     var cards = f.cards;
-    if (what === 'switch' || what === 'change') {
-      if (dir === 'left') return what === 'change' ? f.sw : true;
-      if (dir === 'right') return what === 'switch' && f.change ? f.change : true;
+    var row = f.segs.concat(f.change ? [f.change] : []);
+    var at = row.indexOf(from);
+    if (at >= 0) {
+      if (dir === 'left') return at > 0 ? row[at - 1] : true;
+      if (dir === 'right') return at < row.length - 1 ? row[at + 1] : true;
       if (dir === 'up') return up || undefined;
-      if (dir === 'down') return cards[0] || f.skip || true;
+      if (dir === 'down') return cards[0] || f.skip || down || true;
     }
     if (what === 'skip') {
-      if (dir === 'up') return cards[cards.length - 1] || f.sw;
+      if (dir === 'up') return cards[cards.length - 1] || followCur();
+      if (dir === 'down') return down || true;
       return true;
     }
-    var at = cards.indexOf(from);
+    at = cards.indexOf(from);
     if (at < 0) return undefined;
     var cols = pickCols(cards);
     if (dir === 'left') return at > 0 ? cards[at - 1] : true;
     if (dir === 'right') return at < cards.length - 1 ? cards[at + 1] : true;
-    if (dir === 'up') return at - cols >= 0 ? cards[at - cols] : f.sw;
-    if (dir === 'down') return at + cols < cards.length ? cards[at + cols] : (f.skip || true);
+    if (dir === 'up') return at - cols >= 0 ? cards[at - cols] : followCur();
+    if (dir === 'down') return at + cols < cards.length ? cards[at + cols] : (f.skip || down || true);
     return undefined;
   }
 
@@ -2125,7 +2184,7 @@
     try { lang = L && L.lang ? L.lang() : ''; } catch (e) { lang = ''; }
     return JSON.stringify([lang, v.kind, v.stale, v.big, v.meta, v.note, v.tone, v.active, v.lights, v.scenes, v.moods, data && data.wled,
       pendingScene && pendingScene.id, looks,
-      follow, followSending() ? followAsk.on : null, followMsg, pick && [pick.sending, pick.effects.length],
+      follow, followSending() ? followAsk.mode : null, followMsg, pick && [pick.sending, pick.effects.length],
       vibes, undoShown(), offAsk && offAsk.what, roomAsk && roomAsk.id, incAsk, favAsk, favEdit, filter, looksShown]);
   }
 
@@ -2246,7 +2305,7 @@
       else if (target.getAttribute('data-lmore')) pressMore();
       else if (inc) pressInc(inc);
       else if (pt) changePart(pt, 0);
-      else if (fo === 'switch') pressFollow();
+      else if (fo === 'off' || fo === 'room' || fo === 'pi') pressFollow(fo);
       else if (fo === 'change') pressChange();
       else if (fo === 'skip') { if (pick && !pick.sending) closePick(); }   // a pick on its way finishes first
       else if (fx) pressPick(fx);
@@ -2259,7 +2318,7 @@
       var cards = page.cards;
       var rows = page.rows;
       var pts = page.parts || [];
-      var fs = page.fl ? page.fl.sw : null;
+      var fs = page.fl && !page.fl.inLooks ? followCur() : null;   // Follow music at the end (no Looks)
       var at;
       var cardBack = function () {
         for (var i = 0; i < cards.length; i++) if (cards[i].getAttribute('data-scene') === lastCard) return cards[i];
@@ -2309,7 +2368,10 @@
         if (dir === 'up') return at > 0 ? rows[at - 1] : (pts[pts.length - 1] || cardBack() || aboveScenes());
         if (dir === 'down') return at < rows.length - 1 ? rows[at + 1] : (fs || true);
       }
-      if (page.fl && inFollow(from)) return followMove(dir, from, rows[rows.length - 1] || pts[pts.length - 1] || cardBack() || looksBack());
+      if (page.fl && inFollow(from)) {
+        if (page.fl.inLooks) return followMove(dir, from, (page.lsw && page.lsw[0]) || off, looksFilterOn() || looksBack() || afterLooks());
+        return followMove(dir, from, rows[rows.length - 1] || pts[pts.length - 1] || cardBack() || looksBack());
+      }
       // From the Full screen button: Down goes to Now's Everything off, else Looks, else the scenes.
       if (dir === 'down') return off || looksTop() || afterLooks() || undefined;
       return undefined;

@@ -30,9 +30,11 @@
  *     token; the tile keeps the last known lights with a plain note.
  *   - Full screen shows the sections, the moods on one screen.
  *   - Follow music (was Now Playing's Lights follow; its own Pi and the
- *     pretend wall in dev/mock-wall.js): a switch, off by default, reached
- *     by Down; on posts { on } and the wall choices show inline (Crescendo
- *     first), the remote moves in them, OK plays one, Change wall effect
+ *     pretend wall in dev/mock-wall.js): a three-way switch (Off, Room
+ *     mic, Pi music) inside Looks, off by default, reached by Up from the
+ *     filters; Pi music posts { on, ear } and the wall choices show inline
+ *     (Crescendo first; none with Room mic, whose effect keeps the board's
+ *     mic while Pi music turns wall sync on), the remote moves in them, OK plays one, Change wall effect
  *     asks again, Back is Not now, off ends the effect; a wall in use is left
  *     with a plain line; Spanish +25% fits and taps work on a tablet; an
  *     older Pi (no follow) shows no section.
@@ -338,7 +340,7 @@ async function main() {
     assert(r.cards.join(',') === 'chill,lights-on,reading,movie,all-off', 'cards ' + r.cards);
     assert(r.rows === 3 && r.old === 0, r.rows + ' rows, ' + r.old + ' old rows');
     assert(r.active.join() === 'chill', 'active ' + r.active);
-    assert(r.labels.join('|') === 'Looks|Scenes|Floor lamp and bars, one by one|Room lights|Follow music', 'labels ' + r.labels);
+    assert(r.labels.join('|') === 'Looks|Scenes|Floor lamp and bars, one by one|Room lights', 'labels ' + r.labels);
     const head = await page.evaluate(() => (document.querySelector('#panel .panel-title') || {}).textContent);
     assert(head === 'Vibes', 'the panel is called ' + head);
     // No look on: the first focus is the filter chosen (All).
@@ -376,10 +378,7 @@ async function main() {
     assert(await focused(page) === 'light:camera', 'Down x2: ' + await focused(page));
     assert(/^OK turns Camera plug on or off$/.test((await sub(page)).text), 'the hint for a plug (no brightness): ' + (await sub(page)).text);
     await key(page, 'ArrowDown');
-    assert(await focused(page) === 'follow:switch', 'Down to Follow music: ' + await focused(page));
-    assert(/OK turns Follow music on or off/.test((await sub(page)).text), 'the hint for Follow music: ' + (await sub(page)).text);
-    await key(page, 'ArrowUp');
-    assert(await focused(page) === 'light:camera', 'Up from Follow music: ' + await focused(page));
+    assert(await focused(page) === 'light:camera', 'Down from the last light stays (Follow music is in Looks): ' + await focused(page));
     await key(page, 'ArrowUp', 3);
     assert(await focused(page) === 'part:bar2', 'Up to the last part: ' + await focused(page));
     await key(page, 'ArrowUp', 3);
@@ -553,11 +552,13 @@ async function main() {
       lookW: document.querySelector('#panel .am-lk').getBoundingClientRect().width
     }));
     // Looks: five a row and three rows at first; the parts take one line each.
-    assert(r.full && r.secs === 5 && r.card > 180 && r.parts < 80 && r.looks === 15 && r.more && r.cols === 5 && r.lookW > 250, 'the sections, five looks a row, one-line parts: ' + JSON.stringify(r));
+    assert(r.full && r.secs === 4 && r.card > 180 && r.parts < 80 && r.looks === 15 && r.more && r.cols === 5 && r.lookW > 250, 'the sections, five looks a row, one-line parts: ' + JSON.stringify(r));
     await key(page, 'ArrowDown');
     assert(await focused(page) === 'vibes:off', 'Down from the button: Everything off: ' + await focused(page));
     await key(page, 'ArrowDown');
     assert(await focused(page) === 'inc:power', 'Down from Everything off: the Room switch: ' + await focused(page));
+    await key(page, 'ArrowDown');
+    assert(await focused(page) === 'follow:off', 'Down: Follow music (Off): ' + await focused(page));
     await key(page, 'ArrowDown');
     assert(await focused(page) === 'lf:all', 'Down: the filter chosen: ' + await focused(page));
     await key(page, 'ArrowDown');
@@ -652,10 +653,12 @@ async function main() {
     assert(/^\d of 3 on$/.test(r.vals[2]) && r.vals[3] === 'Quiet', 'values ' + r.vals);
     assert(r.panels === 3 && r.bulbs === 3 && r.lit >= 1, 'the picture ' + JSON.stringify(r));
     assert(r.btn === 'Everything off', 'button ' + r.btn);
-    // Up from the filters: the switches, then Everything off; its hint says what it ends.
+    // Up from the filters: Follow music, the switches, then Everything off; its hint says what it ends.
     assert(await goTo(page, 'lf:all') === 'lf:all', 'on the filter: ' + await focused(page));
     await key(page, 'ArrowUp');
-    assert(await focused(page) === 'inc:power', 'Up from the filters: ' + await focused(page));
+    assert(/^follow:/.test(await focused(page)), 'Up from the filters: Follow music: ' + await focused(page));
+    await key(page, 'ArrowUp');
+    assert(await focused(page) === 'inc:power', 'Up from Follow music: ' + await focused(page));
     await key(page, 'ArrowUp');
     assert(await focused(page) === 'vibes:off', 'Up from the switches: ' + await focused(page));
     await until(async () => /^OK turns off the wall, floor lamp, bars, room lights, mood sound and Follow music$/.test((await sub(page)).text), 7000, 'the hint for Everything off');
@@ -737,8 +740,8 @@ async function main() {
     assert(r.togs.join('|') === 'Wall:true' + (can.wall ? '' : ':na') + '|Lamp:true|Bars:true|Kitchen:true:na', 'switches ' + r.togs.join('|'));
     assert(r.roles === 'switch,switch,switch,switch', 'roles ' + r.roles);
     assert(await goTo(page, 'lf:all') === 'lf:all', 'on the filter: ' + await focused(page));
-    await key(page, 'ArrowUp');
-    assert(await focused(page) === 'inc:power', 'Up from the filter: the Room switch first: ' + await focused(page));
+    await key(page, 'ArrowUp', 2);
+    assert(await focused(page) === 'inc:power', 'Up from the filter, past Follow music: the Room switch first: ' + await focused(page));
     await key(page, 'ArrowRight');
     assert(await focused(page) === 'inc:wall', 'Right: ' + await focused(page));
     await key(page, 'ArrowRight');
@@ -748,8 +751,8 @@ async function main() {
     await until(() => page.evaluate(() => document.querySelector('#panel [data-inc="lamp"]').getAttribute('aria-checked') === 'false'), 4000, 'the Lamp switch did not flip');
     assert(await focused(page) === 'inc:lamp', 'focus stays on the switch: ' + await focused(page));
     await until(async () => (await request(env.pi.port, 'GET', '/api/vibes/looks')).body.roomLooks.include.lamp === false, 4000, 'the Pi kept lamp on');
-    // Down to the filters; Right twice: Moving (kept on this screen), its looks only.
-    await key(page, 'ArrowDown');
+    // Down past Follow music to the filters; Right twice: Moving (kept on this screen), its looks only.
+    await key(page, 'ArrowDown', 2);
     assert(await focused(page) === 'lf:all', 'Down: ' + await focused(page));
     await key(page, 'ArrowRight', 2);
     await key(page, 'Enter');
@@ -942,12 +945,17 @@ async function main() {
   const wallNow = async () => (await request(fp.port, 'GET', '/api/moods/now')).body.fx || '';
   const rest = () => sleep(1700);   // the screens' rate limit
   const fsw = (pg) => pg.evaluate(() => {
-    const b = document.querySelector('#panel .am-fsw');
-    if (!b) return null;
-    return { on: b.getAttribute('aria-checked'), role: b.getAttribute('role'), word: b.querySelector('.am-fsw-word').textContent,
+    const segs = [].slice.call(document.querySelectorAll('#panel .am-fseg'));
+    if (!segs.length) return null;
+    const on = segs.filter((x) => x.getAttribute('aria-checked') === 'true')[0];
+    return { mode: on ? on.getAttribute('data-follow') : '', segs: segs.map((x) => x.getAttribute('data-follow')), roles: segs.map((x) => x.getAttribute('role')).concat([document.querySelector('#panel .am-fsegs').getAttribute('role')]),
+      word: (document.querySelector('#panel .am-fline-word') || {}).textContent || '',
+      paused: segs.filter((x) => x.className.indexOf('is-paused') >= 0).map((x) => x.getAttribute('data-follow')),
+      inLooks: !!document.querySelector('#panel .am-sec-lk .am-sec-follow'),
       change: !!document.querySelector('#panel .am-fbtn[data-follow="change"]'), cards: [].map.call(document.querySelectorAll('#panel .am-fx'), (c) => c.getAttribute('data-fx')),
       msg: (document.querySelector('#panel .am-fmsg') || {}).textContent || '' };
   });
+  const tapMode = (pg, m) => pg.evaluate((x) => document.querySelector('#panel .am-fseg[data-follow="' + x + '"]').click(), m);
   // Every Follow music text inside the panel body, whole (not cut, accents not clipped).
   const fitFollow = (pg) => pg.evaluate(() => {
     const out = [];
@@ -966,20 +974,32 @@ async function main() {
   try {
     await request(fp.port, 'POST', '/api/lights', { follow: false, on: false });
 
-    await check('Follow music: a visible switch in Vibes, off by default (nothing turns it on), remote-focusable; Now Playing has no bulb', async () => {
+    await check('Follow music: a three-way switch (Off, Room mic, Pi music) inside Looks, Off by default (nothing turns it on), remote-focusable; Now Playing has no bulb', async () => {
       const pg = await open({ pi: fp, layout: [{ widget: 'nowplaying', x: 0, y: 0, w: 4, h: 6 }, { widget: 'ambience', x: 4, y: 0, w: 8, h: 6 }] });
       try {
         await pg.evaluate(() => window.HUB_TEST.openPanel('ambience'));
-        await until(() => pg.evaluate(() => window.HUB_TEST.open() === 'ambience' && !window.HUB_TEST.busy() && !!document.querySelector('#panel .am-fsw')), 5000, 'no switch');
+        await until(() => pg.evaluate(() => window.HUB_TEST.open() === 'ambience' && !window.HUB_TEST.busy() && !!document.querySelector('#panel .am-fseg')), 5000, 'no switch');
         const f = await fsw(pg);
-        assert(f.role === 'switch' && f.on === 'false' && f.word === 'Off' && !f.change && !f.cards.length, 'off: ' + JSON.stringify(f));
+        assert(f.mode === 'off' && f.segs.join() === 'off,room,pi' && f.roles.join() === 'radio,radio,radio,radiogroup' && f.word === 'Off' && f.inLooks && !f.change && !f.cards.length, 'off: ' + JSON.stringify(f));
         assert((await lightsNow()).follow === false, 'the Pi says on');
         await sleep(1500);
-        assert((await fsw(pg)).on === 'false' && (await lightsNow()).follow === false, 'it turned on by itself');
-        // Reached from the moods by Down, like every other row.
-        for (let i = 0; i < 30 && (await focused(pg)) !== 'follow:switch'; i++) await key(pg, 'ArrowDown');
-        assert(await focused(pg) === 'follow:switch', 'Down never reached it: ' + await focused(pg));
-        const vis = await pg.evaluate(() => { const r = document.querySelector('#panel .am-fsw').getBoundingClientRect(); const b = document.querySelector('#panel .panel-body').getBoundingClientRect(); return r.top >= b.top - 1 && r.bottom <= b.bottom + 1; });
+        assert((await fsw(pg)).mode === 'off' && (await lightsNow()).follow === false, 'it turned on by itself');
+        // Between the part switches and the filters: Up from the filters, Left/Right along it.
+        for (let i = 0; i < 30 && !/^lf:/.test(await focused(pg)); i++) await key(pg, 'ArrowDown');
+        await key(pg, 'ArrowUp');
+        assert(await focused(pg) === 'follow:off', 'Up from the filters: ' + await focused(pg));
+        assert(/Follow music is off/.test((await sub(pg)).text), 'the hint: ' + (await sub(pg)).text);
+        await key(pg, 'ArrowRight');
+        assert(await focused(pg) === 'follow:room' && /listen to the room/.test((await sub(pg)).text), 'Right: ' + await focused(pg) + ' ' + (await sub(pg)).text);
+        await key(pg, 'ArrowRight', 2);
+        assert(await focused(pg) === 'follow:pi', 'Right stops at Pi music: ' + await focused(pg));
+        await key(pg, 'ArrowDown');
+        assert(/^lf:/.test(await focused(pg)), 'Down to the filters: ' + await focused(pg));
+        await key(pg, 'ArrowUp', 2);
+        assert(/^inc:/.test(await focused(pg)), 'Up from it to the part switches: ' + await focused(pg));
+        await key(pg, 'ArrowDown');
+        assert(await focused(pg) === 'follow:off', 'Down from the part switches: the part on now: ' + await focused(pg));
+        const vis = await pg.evaluate(() => { const r = document.querySelector('#panel .am-fseg.is-focused').getBoundingClientRect(); const b = document.querySelector('#panel .panel-body').getBoundingClientRect(); return r.top >= b.top - 1 && r.bottom <= b.bottom + 1; });
         assert(vis, 'the focused switch is scrolled into view');
         await key(pg, 'Escape');
         assert((await pg.evaluate(() => document.querySelectorAll('.np-follow, .np-follow-menu, .np-pick').length)) === 0, 'Now Playing still has the bulb');
@@ -991,20 +1011,21 @@ async function main() {
       const pg = await open({ pi: fp });
       try {
         await pg.evaluate(() => { try { localStorage.removeItem('homeHub.nowplaying.wallfx.v1'); } catch (e) { /* */ } window.HUB_TEST.openPanel('ambience'); });
-        await until(() => pg.evaluate(() => window.HUB_TEST.open() === 'ambience' && !window.HUB_TEST.busy() && !!document.querySelector('#panel .am-fsw')), 5000, 'no switch');
+        await until(() => pg.evaluate(() => window.HUB_TEST.open() === 'ambience' && !window.HUB_TEST.busy() && !!document.querySelector('#panel .am-fseg')), 5000, 'no switch');
         await rest();
-        await pg.evaluate(() => document.querySelector('#panel .am-fsw').click());
+        await tapMode(pg, 'pi');
         await until(async () => (await lightsNow()).follow === true, 4000, 'the Pi never heard the tap');
         await until(() => pg.evaluate(() => { const f = document.querySelector('#panel .am-fx.is-focused'); return !!f && f.getAttribute('data-fx') === 'crescendo'; }), 5000, 'no choices, or Crescendo not focused');
         let f = await fsw(pg);
-        assert(f.on === 'true' && f.cards[0] === 'crescendo' && f.cards.length === 9, 'choices: ' + JSON.stringify(f));
+        assert(f.mode === 'pi' && f.cards[0] === 'crescendo' && f.cards.length === 9, 'choices: ' + JSON.stringify(f));
+        assert((await lightsNow()).ear === 'pi', 'Pi music');
         assert((await wallNow()) === '', 'asking sent something to the wall');
         assert(/not now/i.test(await pg.evaluate(() => (document.querySelector('.panel-hint') || {}).textContent || '')), 'the Back hint says Not now');
         assert(!(await fitFollow(pg)).length, 'fit: ' + (await fitFollow(pg)).join(' | '));
         await key(pg, 'ArrowRight');
         assert(await focused(pg) === 'fx:ripple-peak', 'Right: ' + await focused(pg));
         await key(pg, 'ArrowUp');
-        assert(await focused(pg) === 'follow:switch', 'Up from the first row: ' + await focused(pg));
+        assert(await focused(pg) === 'follow:pi', 'Up from the first row: ' + await focused(pg));
         await key(pg, 'ArrowDown');
         await key(pg, 'ArrowRight', 2);
         const at = await focused(pg);
@@ -1025,9 +1046,67 @@ async function main() {
         assert((await wallNow()) === id && (await lightsNow()).follow === true, 'Not now changed something');
         // Off: the effect it started ends.
         await rest();
-        await pg.evaluate(() => document.querySelector('#panel .am-fsw').click());
+        await tapMode(pg, 'off');
         await until(async () => (await wallNow()) === '' && (await lightsNow()).follow === false, 5000, 'the effect stayed on after the switch went off');
-        await until(async () => (await fsw(pg)).on === 'false', 3000, 'the switch never showed off');
+        await until(async () => (await fsw(pg)).mode === 'off', 3000, 'the switch never showed off');
+        assert(!pg.ctx.errors.length, 'console: ' + pg.ctx.errors.join(' | '));
+      } finally { await pg.ctx.close(); }
+    });
+
+    await check('Follow music: Room mic posts { on, ear: room }, the choices have no Crescendo, the wall\'s effect keeps the board\'s own mic (no wall sync); Pi music then turns wall sync on; Off ends both', async () => {
+      const pg = await open({ pi: fp });
+      try {
+        await pg.evaluate(() => window.HUB_TEST.openPanel('ambience'));
+        await until(() => pg.evaluate(() => window.HUB_TEST.open() === 'ambience' && !window.HUB_TEST.busy() && !!document.querySelector('#panel .am-fseg')), 5000, 'no switch');
+        await rest();
+        await tapMode(pg, 'room');
+        await until(async () => { const st = await lightsNow(); return st.follow === true && st.ear === 'room'; }, 4000, 'the Pi never heard Room mic');
+        await until(async () => (await fsw(pg)).cards.length > 0, 5000, 'no choices');
+        let f = await fsw(pg);
+        assert(f.mode === 'room' && f.cards.indexOf('crescendo') < 0 && f.cards.length === 8, 'choices: ' + JSON.stringify(f));
+        assert(/Listening to the room/.test(f.word), 'word: ' + f.word);
+        let st = await lightsNow();
+        assert(st.on === false && st.look === 'follow-room-mic', 'music lights stay off, the hidden preset is on: ' + JSON.stringify(st));
+        await rest();
+        await pg.evaluate(() => document.querySelector('#panel .am-fx[data-fx="gravimeter"]').click());
+        await until(async () => (await wallNow()) === 'gravimeter', 5000, 'the wall never got it');
+        await sleep(300);
+        assert((await lightsNow()).wall === false, 'wall sync came on with Room mic');
+        // Pi music: the same effect, now with the Pi's music through wall sync.
+        await rest();
+        await tapMode(pg, 'pi');
+        await until(async () => { const s = await lightsNow(); return s.ear === 'pi' && s.on === true && s.wall === true && s.wallBy === 'follow'; }, 5000, 'wall sync never came on with Pi music');
+        assert((await wallNow()) === 'gravimeter', 'the effect changed');
+        // Back to Room mic: wall sync goes, the effect stays.
+        await rest();
+        await tapMode(pg, 'room');
+        await until(async () => { const s = await lightsNow(); return s.ear === 'room' && s.wall === false && s.on === false; }, 5000, 'wall sync stayed on');
+        assert((await wallNow()) === 'gravimeter', 'the effect went');
+        await rest();
+        await tapMode(pg, 'off');
+        await until(async () => (await wallNow()) === '' && (await lightsNow()).follow === false && (await lightsNow()).look === '', 5000, 'off left something on');
+        assert(!pg.ctx.errors.length, 'console: ' + pg.ctx.errors.join(' | '));
+      } finally { await pg.ctx.close(); }
+    });
+
+    await check('Follow music: Crescendo with Pi music, then Room mic: Crescendo ends and the choices come again without it', async () => {
+      const pg = await open({ pi: fp });
+      try {
+        await pg.evaluate(() => window.HUB_TEST.openPanel('ambience'));
+        await until(() => pg.evaluate(() => window.HUB_TEST.open() === 'ambience' && !window.HUB_TEST.busy() && !!document.querySelector('#panel .am-fseg')), 5000, 'no switch');
+        await rest();
+        await tapMode(pg, 'pi');
+        await until(async () => (await fsw(pg)).cards[0] === 'crescendo', 5000, 'no choices');
+        await rest();
+        await pg.evaluate(() => document.querySelector('#panel .am-fx[data-fx="crescendo"]').click());
+        await until(async () => (await wallNow()) === 'crescendo' && (await lightsNow()).meter === true, 5000, 'no Crescendo');
+        await rest();
+        await tapMode(pg, 'room');
+        await until(async () => (await wallNow()) === '' && (await lightsNow()).meter === false, 5000, 'Crescendo stayed with Room mic');
+        await until(async () => { const x = await fsw(pg); return x.cards.length === 8 && x.cards.indexOf('crescendo') < 0; }, 5000, 'no choices again');
+        await rest();
+        await tapMode(pg, 'off');
+        await until(async () => (await lightsNow()).follow === false, 4000, 'not off');
         assert(!pg.ctx.errors.length, 'console: ' + pg.ctx.errors.join(' | '));
       } finally { await pg.ctx.close(); }
     });
@@ -1037,13 +1116,13 @@ async function main() {
       const pg = await open({ pi: fp });
       try {
         await pg.evaluate(() => window.HUB_TEST.openPanel('ambience'));
-        await until(() => pg.evaluate(() => window.HUB_TEST.open() === 'ambience' && !window.HUB_TEST.busy() && !!document.querySelector('#panel .am-fsw')), 5000, 'no switch');
+        await until(() => pg.evaluate(() => window.HUB_TEST.open() === 'ambience' && !window.HUB_TEST.busy() && !!document.querySelector('#panel .am-fseg')), 5000, 'no switch');
         await rest();
-        await pg.evaluate(() => document.querySelector('#panel .am-fsw').click());
+        await tapMode(pg, 'pi');
         await until(async () => /wall is in use, so it stays as it is/.test((await fsw(pg)).msg), 5000, 'no in-use line');
         assert(!(await fsw(pg)).cards.length, 'choices while the wall is taken');
         await rest();
-        await pg.evaluate(() => document.querySelector('#panel .am-fsw').click());
+        await tapMode(pg, 'off');
         await until(async () => (await lightsNow()).follow === false, 4000, 'not off');
         await sleep(300);
         assert((await wallNow()) === 'candle', 'Ian\'s own effect was touched');
@@ -1062,23 +1141,23 @@ async function main() {
       const pg = await open({ pi: fp });
       try {
         await pg.evaluate(() => window.HUB_TEST.openPanel('ambience'));
-        await until(() => pg.evaluate(() => window.HUB_TEST.open() === 'ambience' && !window.HUB_TEST.busy() && !!document.querySelector('#panel .am-fsw')), 5000, 'no switch');
+        await until(() => pg.evaluate(() => window.HUB_TEST.open() === 'ambience' && !window.HUB_TEST.busy() && !!document.querySelector('#panel .am-fseg')), 5000, 'no switch');
         let f = await fsw(pg);
-        assert(f.on === 'false' && f.word === 'Paused' && !f.change, 'paused: ' + JSON.stringify(f));
-        const line = await pg.evaluate(() => document.querySelector('#panel .am-fsw-line').textContent);
+        assert(f.mode === 'off' && f.word === 'Paused' && f.paused.join() === 'pi' && !f.change, 'paused: ' + JSON.stringify(f));
+        const line = await pg.evaluate(() => document.querySelector('#panel .am-fline-tx').textContent);
         assert(/set the lights another way/.test(line), 'line: ' + line);
-        assert(await pg.evaluate(() => document.querySelector('#panel .am-fsw').className.indexOf('am-fs-paused') >= 0), 'no paused look');
+        assert(await pg.evaluate(() => document.querySelector('#panel .am-sec-follow').className.indexOf('am-fs-paused') >= 0), 'no paused look');
         await rest();
-        await pg.evaluate(() => document.querySelector('#panel .am-fsw').click());
+        await tapMode(pg, 'pi');
         await until(async () => { const st = await lightsNow(); return st.followPaused === false && st.on === true; }, 4000, 'the tap did not start it again');
-        await until(async () => (await fsw(pg)).on === 'true', 3000, 'the switch never showed on');
+        await until(async () => (await fsw(pg)).mode === 'pi', 3000, 'the switch never showed on');
         assert(!pg.ctx.errors.length, 'console: ' + pg.ctx.errors.join(' | '));
       } finally { await pg.ctx.close(); }
       await pause();
       const es = await open({ pi: fp, lang: 'es', grow: true });
       try {
         await es.evaluate(() => window.HUB_TEST.openPanel('ambience'));
-        await until(() => es.evaluate(() => window.HUB_TEST.open() === 'ambience' && !window.HUB_TEST.busy() && !!document.querySelector('#panel .am-fsw')), 5000, 'no switch');
+        await until(() => es.evaluate(() => window.HUB_TEST.open() === 'ambience' && !window.HUB_TEST.busy() && !!document.querySelector('#panel .am-fseg')), 5000, 'no switch');
         assert(/^En pausa/.test((await fsw(es)).word), 'es word: ' + (await fsw(es)).word);
         const bad = await fitFollow(es);
         assert(!bad.length, 'fit: ' + bad.join(' | '));
@@ -1091,11 +1170,13 @@ async function main() {
       const pg = await open({ pi: fp, lang: 'es', grow: true, viewport: { width: 1280, height: 800 }, touch: true, query: '&as=tablet' });
       try {
         await pg.evaluate(() => window.HUB_TEST.openPanel('ambience'));
-        await until(() => pg.evaluate(() => window.HUB_TEST.open() === 'ambience' && !window.HUB_TEST.busy() && !!document.querySelector('#panel .am-fsw')), 5000, 'no switch');
-        const label = await pg.evaluate(() => document.querySelector('#panel .am-sec-follow .am-label').textContent);
+        await until(() => pg.evaluate(() => window.HUB_TEST.open() === 'ambience' && !window.HUB_TEST.busy() && !!document.querySelector('#panel .am-fseg')), 5000, 'no switch');
+        const label = await pg.evaluate(() => document.querySelector('#panel .am-sec-follow .am-flead').textContent);
         assert(/^Seguir la música/.test(label), 'label: ' + label);
+        const segTx = await pg.evaluate(() => [].map.call(document.querySelectorAll('#panel .am-fseg-tx'), (x) => x.textContent).join('|'));
+        assert(/^Apagado.*\|Micrófono de la sala.*\|Música de la Pi/.test(segTx), 'segments: ' + segTx);
         await rest();
-        await pg.tap('#panel .am-fsw');
+        await pg.tap('#panel .am-fseg[data-follow="pi"]');
         await until(async () => (await fsw(pg)).cards.length === 9, 5000, 'no choices after a tap');
         const bad = await fitFollow(pg);
         assert(!bad.length, 'fit: ' + bad.join(' | '));
@@ -1103,7 +1184,7 @@ async function main() {
         await pg.tap('#panel .am-pick-skip');
         await until(async () => !(await fsw(pg)).cards.length, 3000, 'Not now by tap');
         await rest();
-        await pg.tap('#panel .am-fsw');
+        await pg.tap('#panel .am-fseg[data-follow="off"]');
         await until(async () => (await lightsNow()).follow === false, 4000, 'not off by tap');
         assert(!pg.ctx.errors.length, 'console: ' + pg.ctx.errors.join(' | '));
       } finally { await pg.ctx.close(); }
