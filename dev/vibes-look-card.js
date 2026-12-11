@@ -36,7 +36,8 @@
   // Where storage is refused (private mode), a choice still holds until the page reloads.
   var held = {};
   function read(key) {
-    try { return window.localStorage.getItem(key) || held[key]; } catch (e) { return held[key]; }
+    if (key in held) return held[key];
+    try { return window.localStorage.getItem(key); } catch (e) { return null; }
   }
   function getStyle() { return read(KEY) === 'colours' ? 'colours' : 'icons'; }
   function getSort() { return read(SORT_KEY) === 'az' ? 'az' : 'colour'; }
@@ -74,9 +75,9 @@
     '@media (prefers-reduced-motion: reduce){*{transition:none!important}}' +
     // Each switch's label wraps rather than clips (Spanish runs about a quarter longer);
     // on a narrow phone the choices drop their icons to leave it room.
-    '.row{display:flex;align-items:center;gap:6px;padding:4px 6px 4px 14px;min-height:48px;margin-bottom:8px;box-sizing:border-box;' +
+    '.row{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:4px 6px 4px 14px;min-height:48px;margin-bottom:8px;box-sizing:border-box;' +
     'background:var(--ha-card-background,var(--card-background-color,#1c1f24));border-radius:var(--ha-card-border-radius,12px)}' +
-    '.lbl{flex:1 1 0;min-width:0;color:var(--secondary-text-color);font-size:14px;line-height:1.3;padding-bottom:2px}' +
+    '.lbl{flex:1 1 0;min-width:0;overflow-wrap:anywhere;color:var(--secondary-text-color);font-size:14px;line-height:1.3;padding-bottom:2px}' +
     '@container (max-width: 340px){.seg button ha-icon{display:none}.lbl{font-size:13px}}' +
     '.seg{display:flex;flex:none;background:var(--secondary-background-color,rgba(127,127,127,.12));border-radius:10px;padding:3px}' +
     '.seg button{display:flex;align-items:center;gap:6px;border:0;background:none;font:inherit;font-size:14px;line-height:1.35;' +
@@ -94,10 +95,10 @@
     '.look:active{transform:scale(.96)}' +
     '.mark{position:relative;display:block;width:100%;height:28px;flex:none}' +
     '.mark>*{position:absolute;left:50%;top:50%;transition:opacity .18s ease-out,transform .18s ease-out}' +
-    'ha-icon{--mdc-icon-size:30px;transform:translate(-50%,-50%)}' +
+    '.mark ha-icon{--mdc-icon-size:30px;transform:translate(-50%,-50%)}' +
     '.band{width:84%;height:10px;border-radius:5px;transform:translate(-50%,-50%) scaleX(.6);opacity:0}' +
     ':host([data-style=colours]) .band{opacity:1;transform:translate(-50%,-50%) scaleX(1)}' +
-    ':host([data-style=colours]) .look ha-icon{opacity:0;transform:translate(-50%,-50%) scale(.7)}' +
+    ':host([data-style=colours]) .mark ha-icon{opacity:0;transform:translate(-50%,-50%) scale(.7)}' +
     // Names wrap (Spanish runs longer) and keep room under the line for accents.
     '.name{display:block;font-size:14px;line-height:1.3;padding:0 2px 2px;overflow-wrap:anywhere}';
 
@@ -129,13 +130,19 @@
       this._onChange = function () { self._render(); };
       window.addEventListener(EVENT, this._onChange);
       window.addEventListener(SORT_EVENT, this._onChange);
-      window.addEventListener('storage', this._onChange);
+      // Another tab changed a choice: its value wins. Other keys (Home Assistant writes many) leave the card alone.
+      this._onStorage = function (e) {
+        if (e && e.key && e.key !== KEY && e.key !== SORT_KEY) return;
+        if (e && e.key) delete held[e.key]; else { delete held[KEY]; delete held[SORT_KEY]; }
+        self._render();
+      };
+      window.addEventListener('storage', this._onStorage);
       if (this._config) this._render();
     }
     disconnectedCallback() {
       window.removeEventListener(EVENT, this._onChange);
       window.removeEventListener(SORT_EVENT, this._onChange);
-      window.removeEventListener('storage', this._onChange);
+      window.removeEventListener('storage', this._onStorage);
     }
     _list(sort) {
       var by = this._by;
@@ -180,7 +187,9 @@
     }
   }
 
-  if (!customElements.get('vibes-looks-card')) customElements.define('vibes-looks-card', VibesLooksCard);
-  window.customCards = window.customCards || [];
-  window.customCards.push({ type: 'vibes-looks-card', name: 'Vibes looks', description: 'Every Vibes look, as icons or colours, by colour or A to Z (this device).' });
+  if (!customElements.get('vibes-looks-card')) {
+    customElements.define('vibes-looks-card', VibesLooksCard);
+    window.customCards = window.customCards || [];
+    window.customCards.push({ type: 'vibes-looks-card', name: 'Vibes looks', description: 'Every Vibes look, as icons or colours, by colour or A to Z (this device).' });
+  }
 })();

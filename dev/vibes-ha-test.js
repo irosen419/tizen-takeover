@@ -14,6 +14,7 @@ const vibes = require('../pi/vibes');
 
 let passed = 0;
 let failed = 0;
+let pendingToast = null;
 function check(name, fn) {
   try { fn(); passed++; console.log('ok   ' + name); } catch (e) { failed++; console.log('FAIL ' + name + '\n     ' + (e && e.stack ? e.stack.split('\n').slice(0, 3).join('\n     ') : e)); }
 }
@@ -373,6 +374,14 @@ check('vibes-look-card.js: one card; Icons / Colours and By colour / A to Z kept
   const toasts = [];
   card.dispatchEvent = (e) => toasts.push(e.detail);
   click({ 'data-script': 'vibes_night' });
+  pendingToast = Promise.resolve().then(() => Promise.resolve()).then(() => assert.strictEqual(toasts[0] && toasts[0].message, 'no'));
+  {
+    // Storage that refuses writes: the choice still holds until reload.
+    box.window.localStorage.setItem = () => { throw new Error('full'); };
+    click({ 'data-row': 'sort', 'data-v': 'colour' });
+    assert.deepStrictEqual(order(), ['vibes_night', 'vibes_rain']);
+    click({ 'data-row': 'sort', 'data-v': 'az' });
+    assert.deepStrictEqual(order(), ['vibes_rain', 'vibes_night']);
   assert.strictEqual(JSON.stringify(calls), JSON.stringify([['script', 'vibes_night', {}]]));
   // A held Enter does not run a look again.
   let stopped = false;
@@ -382,6 +391,7 @@ check('vibes-look-card.js: one card; Icons / Colours and By colour / A to Z kept
   assert.throws(() => new C().setConfig({}));
   new C().setConfig(C.getStubConfig());
   card.disconnectedCallback();
+  }
 });
 
 check('Spanish dashboard: the hub\'s own Spanish from app/i18n.js; no English words left on its cards', () => {
@@ -417,5 +427,8 @@ check('a refused call shows the hub\'s reason as a notification; the next call t
   assert.ok(/  vibes_octane:\n(?:.*\n){4}      - action: rest_command\.hub_command\n(?:.*\n){3}        response_variable: hub\n        continue_on_error: true\n      - if:\n/.test(y));
 });
 
-console.log('\n' + passed + ' passed, ' + failed + ' failed');
-process.exit(failed ? 1 : 0);
+// The refusal toast arrives a tick later.
+Promise.resolve(pendingToast).then(() => { if (pendingToast) { passed++; console.log('ok   a refused look tap shows the hub\'s reason as a toast'); } }, (e) => { failed++; console.log('FAIL toast: ' + e.message); }).then(() => {
+  console.log('\n' + passed + ' passed, ' + failed + ' failed');
+  process.exit(failed ? 1 : 0);
+});
