@@ -33,7 +33,7 @@ const STATE = {
   'switch.vibes_room_power': 'on', 'switch.vibes_room_wall': 'on', 'switch.vibes_room_lamp': 'on',
   'switch.vibes_room_bars': 'on', 'switch.vibes_room_kitchen': 'off',
   'light.vibes_floor_lamp': 'on', 'light.vibes_bar_1': 'on', 'light.vibes_bar_2': 'off',
-  'sensor.vibes_now': 'undo'
+  'sensor.vibes_now': 'undo', 'select.vibes_follow_music': 'Off'
 };
 for (let n = 1; n <= ha.FAV_SLOTS; n++) STATE['sensor.vibes_favourite_' + n] = FAVS[n - 1] || 'none';
 
@@ -58,7 +58,7 @@ function card(c, lang) {
   const span = (c.grid_options && c.grid_options.columns) || 12;
   const st = 'grid-column: span ' + span;
   if (c.type === 'heading') return '<div class="hd ' + (c.heading_style || 'title') + '" style="grid-column: span 12">' + esc(c.heading) + '</div>';
-  if (c.type === 'markdown') return '<div class="cd md" style="grid-column: span 12">' + (c.content.indexOf('{%') >= 0 ? nowText(lang) : esc(c.content)) + '</div>';
+  if (c.type === 'markdown') return '<div class="cd md" style="grid-column: span 12">' + (c.content.indexOf('{%') >= 0 ? nowText(lang) : esc(c.content).replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/&lt;br&gt;/g, '<br>')) + '</div>';
   if (c.type === 'button') {
     const col = colourOf[c.tap_action.perform_action] || '#9aa4b2';
     return '<div class="cd bt" style="' + st + '"><i style="background:' + col + '"></i><span>' + esc(c.name) + '</span></div>';
@@ -66,12 +66,15 @@ function card(c, lang) {
   if (c.type === 'tile') {
     const on = STATE[c.entity] === 'on';
     let val = on ? (lang === 'es' ? 'Encendido' : 'On') : (lang === 'es' ? 'Apagado' : 'Off');
+    if (c.entity === 'select.vibes_follow_music') val = ha.word('modeOff', lang);
     if (/^sensor\.vibes_favourite_/.test(c.entity)) {
       const l = roomLooks.lookById(STATE[c.entity]);
       val = l ? (lang === 'es' ? l.es : l.name) : '';
     }
     const lit = on || /^sensor/.test(c.entity);
-    const feat = (c.features || []).map((f) => '<div class="ft ' + f.type + (on ? ' on' : '') + '"></div>').join('');
+    const feat = (c.features || []).map((f) => (f.type === 'select-options'
+      ? '<div class="ft sel">' + esc(STATE[c.entity]) + '</div>'
+      : '<div class="ft ' + f.type + (on ? ' on' : '') + '"></div>')).join('');
     return '<div class="cd tl' + (c.vertical ? ' vt' : '') + '" style="' + st + '"><div class="row"><i class="' + (lit ? 'lit' : '') + '"></i><div><b>' + esc(c.name) + '</b><small>' + esc(val) + '</small></div></div>' + feat + '</div>';
   }
   return '';
@@ -97,6 +100,7 @@ function page(lang, viewIx) {
     '.tl i.lit{background:#ffb74d}.tl b{display:block;font-weight:500}.tl small{color:#9aa4b2;font-size:13px}' +
     '.tl.vt .row{flex-direction:column;text-align:center;gap:6px}' +
     '.ft{height:36px;border-radius:10px;background:#2c3036;margin-top:10px}.ft.light-brightness.on{background:linear-gradient(90deg,#ffb74d 60%,#2c3036 60%)}' +
+    '.ft.sel{padding:8px 12px;box-sizing:border-box;color:#e3e6ea}.ft.sel:after{content:" \\25BE";color:#9aa4b2}' +
     '.ft.toggle{display:flex;padding:3px;box-sizing:border-box}.ft.toggle:before{content:"";flex:0 0 50%;border-radius:8px;background:#3a3f46}.ft.toggle.on:before{margin-left:50%;background:#ffb74d}' +
     '</style><header><h1>' + esc(d.title) + '</h1><div class="tabs">' + tabs + '</div></header><main>' + secs + '</main></html>';
 }
@@ -106,7 +110,7 @@ function page(lang, viewIx) {
   const browser = await chromium.launch();
   const shots = [];
   for (const lang of ['en', 'es']) {
-    for (const [w, vi, name] of [[430, 0, 'looks-phone'], [430, 1, 'a-to-z-phone'], [430, 2, 'lamp-and-bars-phone'], [1280, 0, 'looks-wide']]) {
+    for (const [w, vi, name] of [[430, 0, 'looks-phone'], [430, 1, 'a-to-z-phone'], [430, 2, 'lamp-and-bars-phone'], [430, 3, 'follow-music-phone'], [1280, 0, 'looks-wide']]) {
       const p = await browser.newPage({ viewport: { width: w, height: 900 }, deviceScaleFactor: SCALE });
       await p.setContent(page(lang, vi));
       const f = path.join(OUT, lang + '-' + name + '.png');

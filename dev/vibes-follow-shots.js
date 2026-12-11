@@ -4,8 +4,9 @@
  *   node dev/vibes-follow-shots.js --out <folder> [--root <repo>] [--tag before|after] [--scale 2]
  *
  * Per language (en, es): Now Playing's expanded page and full screen (the
- * bulb is gone after), Vibes' panel at Follow music with it off, on with the
- * wall choices inline, and on after a pick, full screen with the choices,
+ * bulb is gone after), Vibes' panel at Follow music with it off, on (Pi
+ * music) with the wall choices inline, and on after a pick, Room mic with
+ * its choices (the three-way switch only), full screen with the choices,
  * and the "Vibes test" layout as config.js has it. Then a tablet
  * (1280x800, ?as=tablet, touch) and a phone held sideways (932x430, touch)
  * with the choices. --root shoots another checkout (main, for the "before"
@@ -155,9 +156,11 @@ async function main() {
     });
     await sleep(200);
   }
-  async function tapFollow(page, touch) {
-    if (!(await page.evaluate(() => !!document.querySelector('#panel .am-fsw')))) return false;
-    if (touch) await page.tap('#panel .am-fsw'); else await page.evaluate(() => document.querySelector('#panel .am-fsw').click());
+  // Follow music on: Pi music on the three-way switch (after), else the old switch (before).
+  async function tapFollow(page, touch, mode) {
+    const sel = await page.evaluate((m) => (document.querySelector('#panel .am-fseg') ? '#panel .am-fseg[data-follow="' + m + '"]' : document.querySelector('#panel .am-fsw') ? '#panel .am-fsw' : ''), mode || 'pi');
+    if (!sel || (mode === 'room' && sel.indexOf('room') < 0)) return false;
+    if (touch) await page.tap(sel); else await page.evaluate((s) => document.querySelector(s).click(), sel);
     await until(() => page.evaluate(() => document.querySelectorAll('#panel .am-fx').length > 0), 6000, 'no choices');
     await sleep(300);
     return true;
@@ -193,6 +196,16 @@ async function main() {
         await until(() => page.evaluate(() => !document.querySelector('#panel .am-pick')), 6000, 'the choices stayed');
         await toFollow(page);
         await save(page, 'vibes-on-' + lang);
+      }
+      await page.context().close();
+    }
+    // Vibes: Room mic (after only): the choices without Crescendo.
+    {
+      const page = await newPage({ lang: lang, layout: PAIR });
+      await openVibes(page);
+      if (await tapFollow(page, false, 'room')) {
+        await toFollow(page);
+        await save(page, 'vibes-room-' + lang);
       }
       await page.context().close();
     }

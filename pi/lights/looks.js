@@ -19,6 +19,10 @@
  *              cloud (govee-cloud.js). Brightness is then optional (the
  *              snapshot has its own). Snapshot names are the owner's: they
  *              go in presets saved on the Pi, not in looks.json.
+ *   music      true: Govee's own music mode (the light's built-in mic),
+ *              set once through Govee's cloud (govee-cloud.js music());
+ *              brightness optional, as for a snapshot. Only the hidden
+ *              preset ROOM_MIC (Follow music: Room mic) uses it.
  * or, alone (no brightness), for the Vibes parts look (parts.js) only:
  *   off        true: the light is switched off
  *   keep       true: the light is left as it is (nothing sent, not watched)
@@ -75,11 +79,12 @@ function checkLight(L, key, what) {
     return k === 'off' ? { off: true } : { keep: true };
   }
   Object.keys(L).forEach((k) => {
-    if (['brightness', 'color', 'gradient', 'sections', 'palette', 'snapshot'].indexOf(k) < 0) throw bad(what + ': "' + key + '.' + k + '" is not a look setting');
+    if (['brightness', 'color', 'gradient', 'sections', 'palette', 'snapshot', 'music'].indexOf(k) < 0) throw bad(what + ': "' + key + '.' + k + '" is not a look setting');
   });
-  const kinds = ['color', 'gradient', 'sections', 'palette', 'snapshot'].filter((k) => L[k] !== undefined);
-  if (kinds.length !== 1) throw bad(what + ': ' + key + ' needs exactly one of color, gradient, sections, palette, snapshot');
-  const optional = L.snapshot !== undefined && L.brightness === undefined;
+  const kinds = ['color', 'gradient', 'sections', 'palette', 'snapshot', 'music'].filter((k) => L[k] !== undefined);
+  if (kinds.length !== 1) throw bad(what + ': ' + key + ' needs exactly one of color, gradient, sections, palette, snapshot, music');
+  if (L.music !== undefined && L.music !== true) throw bad(what + ': ' + key + ' music must be true');
+  const optional = (L.snapshot !== undefined || L.music !== undefined) && L.brightness === undefined;
   if (!optional && (!Number.isInteger(L.brightness) || L.brightness < 1 || L.brightness > 100)) throw bad(what + ': ' + key + ' brightness must be 1-100');
   const out = optional ? {} : { brightness: L.brightness };
   if (L.snapshot !== undefined) {
@@ -87,6 +92,7 @@ function checkLight(L, key, what) {
     if (!n || n.length > SNAPSHOT_MAX || /[<>\u0000-\u001f]/.test(n)) throw bad(what + ': ' + key + ' snapshot must be the snapshot\'s name in the Govee app (1-' + SNAPSHOT_MAX + ' characters)');
     out.snapshot = n;
   }
+  if (L.music === true) out.music = true;
   if (L.color !== undefined) {
     if (!isRgb(L.color)) throw bad(what + ': ' + key + ' color must be [r, g, b], 0-255');
     out.color = L.color.slice();
@@ -148,6 +154,15 @@ function checkList(list, what) {
 
 const BUILT_IN = checkList(JSON.parse(fs.readFileSync(FILE, 'utf8')).looks, 'built-in look');
 
+// Follow music: Room mic (settings ear 'room'). The floor lamp and bars run
+// Govee's own music mode, hearing the room with their built-in mics. Hidden:
+// found by id (store lookById) but never listed with the presets.
+const ROOM_MIC = check({
+  id: 'follow-room-mic', name: 'Room mic', es: 'Micrófono de la sala',
+  lamp: { music: true }, bars: { music: true },
+  facts: { motion: 'beat', music: true, sound: 0, lights: ['lamp', 'bars'] }
+}, 'Room mic');
+
 function lerp(a, b, t) {
   return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 }
@@ -169,7 +184,7 @@ function stopsOf(L) {
 // Colors by section number for one light. shift (-0.5..0.5) slides a
 // gradient along the light (drift); a still look uses 0.
 function colorsFor(L, key, shift) {
-  if (L.snapshot || L.off || L.keep) return null;             // the Govee app's scene: no colors known here
+  if (L.snapshot || L.music || L.off || L.keep) return null;  // the Govee app's scene or music mode: no colors known here
   const n = govee.LIGHTS[key].sections;
   const pathOrder = govee.PATHS[key];
   const out = new Array(n);
@@ -194,6 +209,7 @@ function colorsFor(L, key, shift) {
 function lightOut(L, colors) {
   const o = { brightness: L.brightness === undefined ? null : L.brightness, colors: colors };
   if (L.snapshot) o.snapshot = L.snapshot;
+  if (L.music) o.music = true;
   if (L.off) o.off = true;
   if (L.keep) o.keep = true;
   return o;
@@ -203,7 +219,7 @@ function lightOut(L, colors) {
 // follows a sine, a tenth of a wave behind the one before. Colors rounded to
 // even steps so a frame is resent only when something visibly moved.
 function waveFor(L, key, t) {
-  if (L.snapshot || L.off || L.keep) return null;
+  if (L.snapshot || L.music || L.off || L.keep) return null;
   const n = govee.LIGHTS[key].sections;
   const pathOrder = govee.PATHS[key];
   const stops = L.sections ? pathOrder.map((sec) => L.sections[sec]) : stopsOf(L);
@@ -260,6 +276,7 @@ module.exports = {
   WAVE_PERIOD_MS: WAVE_PERIOD_MS,
   UPDATE_MS: UPDATE_MS,
   BUILT_IN: BUILT_IN,
+  ROOM_MIC: ROOM_MIC,
   check: check,
   checkList: checkList,
   colorsFor: colorsFor,

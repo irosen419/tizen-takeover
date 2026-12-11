@@ -39,14 +39,25 @@ check('two scripts through the existing rest_command.hub_command, type vibes; no
   const y = ha.packageYaml({});
   assert.ok(!/^rest_command:/m.test(y));
   assert.ok(y.indexOf('  vibes_everything_off:\n') >= 0 && y.indexOf('  vibes_undo:\n') >= 0);
-  assert.strictEqual((y.match(/action: rest_command\.hub_command/g) || []).length, 2);
+  // 2 scripts + Follow music's three choices (below).
+  assert.strictEqual((y.match(/action: rest_command\.hub_command/g) || []).length, 5);
   assert.ok(y.indexOf('          data: {"off": true}') >= 0 && y.indexOf('          data: {"undo": true}') >= 0);
 });
 
 check('the card uses stock cards and the package\'s names only', () => {
   const c = ha.cardYaml();
-  (c.match(/type: ([a-z-]+)/g) || []).forEach((t) => assert.ok(['type: vertical-stack', 'type: markdown', 'type: horizontal-stack', 'type: button', 'type: conditional'].indexOf(t) >= 0, t));
+  (c.match(/type: ([a-z-]+)/g) || []).forEach((t) => assert.ok(['type: vertical-stack', 'type: markdown', 'type: horizontal-stack', 'type: button', 'type: conditional', 'type: tile', 'type: select-options'].indexOf(t) >= 0, t));
   assert.ok(c.indexOf('script.vibes_everything_off') >= 0 && c.indexOf('script.vibes_undo') >= 0 && c.indexOf('sensor.vibes_now') >= 0);
+});
+
+check('Follow music: select.vibes_follow_music, Off / Room mic / Pi music, the hub\'s "follow" with on and ear; on the card', () => {
+  const y = ha.packageYaml({});
+  assert.ok(y.indexOf('        unique_id: vibes_follow_music\n') >= 0);
+  assert.ok(y.indexOf("options: \"{{ ['Off', 'Room mic', 'Pi music'] }}\"") >= 0);
+  assert.ok(y.indexOf('data: {"on": true, "ear": "room"}') >= 0 && y.indexOf('data: {"on": true, "ear": "pi"}') >= 0 && y.indexOf('data: {"on": false}') >= 0);
+  assert.strictEqual((y.match(/type: follow$/mg) || []).length, 3);
+  assert.ok(/state_attr\('sensor\.vibes_now', 'ear'\) == 'room'/.test(y));
+  assert.ok(ha.cardYaml().indexOf('entity: select.vibes_follow_music') >= 0);
 });
 
 check('no address, token, entity id or IP in what it writes', () => {
@@ -217,7 +228,8 @@ check('toYaml: nested lists and maps, strings always quoted', () => {
   // Every look twice: once in its colour group (Looks), once in A to Z.
   rl.LOOKS.forEach((l) => assert.strictEqual((y.match(new RegExp('perform_action: "script\\.vibes_' + l.id.replace(/-/g, '_') + '"\\n', 'g')) || []).length, 2, l.id));
   const d = ha.dashboardData(lang);
-  assert.deepStrictEqual(d.views.map((v) => v.path), ['looks', 'a-to-z', 'lamp-and-bars']);
+  assert.deepStrictEqual(d.views.map((v) => v.path), ['looks', 'a-to-z', 'lamp-and-bars', 'follow-music']);
+  assert.ok(y.indexOf('entity: "select.vibes_follow_music"') >= 0);
   const az = d.views[1].sections[1].cards.slice(1).map((c) => c.name);
   assert.strictEqual(az.length, rl.LOOKS.length);
   az.forEach((n, i) => { if (i) assert.ok(az[i - 1].localeCompare(n, lang, { sensitivity: 'base' }) <= 0, az[i - 1] + ' before ' + n); });
@@ -227,9 +239,9 @@ check('toYaml: nested lists and maps, strings always quoted', () => {
   const pk = ha.packageYaml({}) + ha.partsPackageYaml({}) + ha.roomPackageYaml({});
   const made = {};
   (pk.match(/^ {2}([a-z0-9_]+):$/gm) || []).forEach((k) => { made['script.' + k.trim().slice(0, -1)] = true; });
-  (pk.match(/unique_id: ([a-z0-9_]+)/g) || []).forEach((u) => { const id = u.split(' ')[1]; ['sensor.', 'switch.', 'light.'].forEach((d) => { made[d + id] = true; }); });
+  (pk.match(/unique_id: ([a-z0-9_]+)/g) || []).forEach((u) => { const id = u.split(' ')[1]; ['sensor.', 'switch.', 'light.', 'select.'].forEach((d) => { made[d + id] = true; }); });
   const used = {};
-  (y.match(/\b(?:script|sensor|switch|light)\.[a-z0-9_]+/g) || []).forEach((e) => { used[e] = true; });
+  (y.match(/\b(?:script|sensor|switch|light|select)\.[a-z0-9_]+/g) || []).forEach((e) => { used[e] = true; });
   Object.keys(used).forEach((e) => assert.ok(made[e], e + ' is used but no package makes it'));
   ['switch.vibes_room_power', 'script.vibes_everything_off', 'script.vibes_undo', 'light.vibes_bar_2', 'sensor.vibes_favourite_4'].forEach((e) => assert.ok(used[e], e));
   // Sync E: never a Govee scene, a shell command or a device straight.
@@ -237,7 +249,7 @@ check('toYaml: nested lists and maps, strings always quoted', () => {
   // Stock cards only.
   (y.match(/^\s+(?:- )?type: "([a-z-]+)"$/gm) || []).forEach((t) => {
     const k = /"([a-z-]+)"/.exec(t)[1];
-    assert.ok(['sections', 'grid', 'heading', 'markdown', 'button', 'tile', 'toggle', 'light-brightness'].indexOf(k) >= 0, k);
+    assert.ok(['sections', 'grid', 'heading', 'markdown', 'button', 'tile', 'toggle', 'light-brightness', 'select-options'].indexOf(k) >= 0, k);
   });
   assert.ok(!/\d+\.\d+\.\d+\.\d+|https?:\/\/|Bearer|!secret/.test(y));
   // The colour groups as headings, in the dashboard's language.

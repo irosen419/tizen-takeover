@@ -67,7 +67,13 @@ const PARTS = [
 ];
 const COMMAND = 'rest_command.hub_command';
 const FAV_SLOTS = 4;   // favourite slots for the phone widget: script.vibes_favourite_slot_1 to 4
-const ATTRS = ['wall', 'lamps', 'room', 'sound', 'follow', 'undo'];
+const ATTRS = ['wall', 'lamps', 'room', 'sound', 'follow', 'ear', 'undo'];
+// Follow music (step 6): Home Assistant's three-way select, the same switch as the hub's.
+const FOLLOW_OPTIONS = [
+  { name: 'Off', data: '{"on": false}' },
+  { name: 'Room mic', data: '{"on": true, "ear": "room"}' },
+  { name: 'Pi music', data: '{"on": true, "ear": "pi"}' }
+];
 
 function head(lines) { return lines.map((l) => ('# ' + l).replace(/\s+$/, '')).join('\n'); }
 
@@ -83,6 +89,9 @@ function packageYaml(opt) {
       'too), a mood\'s sound and Follow music off; never Spotify. script.vibes_undo puts it back',
       'within 15 seconds. Both call the existing rest_command.hub_command with type "vibes":',
       'no new rest_command.',
+      'select.vibes_follow_music ("Vibes Follow music"): Off, Room mic or Pi music, the same',
+      'switch as the hub\'s Follow music (type "follow" with {"on", "ear"}); Room mic = the lamp',
+      'and bars in Govee\'s own music mode and the wall\'s effect on the board\'s mic.',
       'HUB_BASE: the same address the Home Hub package already uses (scheme, host and port',
       'only). Authorization is the existing secret hub_lights_auth.',
       'Install: copy into the packages folder (Ian\'s OK first), check the configuration,',
@@ -127,8 +136,35 @@ function packageYaml(opt) {
     '      - action: homeassistant.update_entity',
     '        target:',
     '          entity_id: sensor.vibes_now',
+    '',
+    'template:',
+    '  - select:',
+    '      - name: "Vibes Follow music"',
+    '        unique_id: vibes_follow_music',
+    '        icon: mdi:music-circle-outline',
+    '        availability: "{{ has_value(\'sensor.vibes_now\') }}"',
+    '        state: "{{ \'Off\' if not state_attr(\'sensor.vibes_now\', \'follow\') else (\'Room mic\' if state_attr(\'sensor.vibes_now\', \'ear\') == \'room\' else \'Pi music\') }}"',
+    '        options: "{{ [' + FOLLOW_OPTIONS.map((o) => "\'" + o.name + "\'").join(', ') + '] }}"',
+    '        select_option:',
+    '          - choose:'
+  ].concat(FOLLOW_OPTIONS.slice(1).reduce((out, o) => out.concat([
+    '              - conditions: "{{ option == \'' + o.name + '\' }}"',
+    '                sequence:',
+    '                  - action: ' + COMMAND,
+    '                    data:',
+    '                      type: follow',
+    '                      data: ' + o.data
+  ]), []), [
+    '            default:',
+    '              - action: ' + COMMAND,
+    '                data:',
+    '                  type: follow',
+    '                  data: ' + FOLLOW_OPTIONS[0].data,
+    '          - action: homeassistant.update_entity',
+    '            target:',
+    '              entity_id: sensor.vibes_now',
     ''
-  ].join('\n');
+  ]).join('\n');
 }
 
 // One line per part, from the sensor's attributes (the same words as ./hub vibes).
@@ -139,7 +175,7 @@ const NOW_TEMPLATE = [
   "Floor lamp and bars: {{ part(a.lamps, {'off': 'Off', 'idle': 'Not in use', 'outside': 'Changed outside', 'music': 'Music lights', 'follow': 'Following music', 'waiting': 'Waiting for music'}) }}",
   "Room lights: {{ (a.room or {}).get('on', 0) }} of {{ (a.room or {}).get('of', 0) }} on",
   "Sound: {% set s = a.sound or {} %}{{ s.name if s.get('state') == 'mood' else ('Spotify on Home Hub' if s.get('state') == 'spotify' else 'Quiet') }}",
-  "Follow music: {{ 'On' if a.follow else 'Off' }}"
+  "Follow music: {{ 'Off' if not a.follow else ('Room mic' if a.ear == 'room' else 'Pi music') }}"
 ];
 
 function cardYaml() {
@@ -174,6 +210,11 @@ function cardYaml() {
     '          tap_action:',
     '            action: perform-action',
     '            perform_action: script.vibes_undo',
+    '  - type: tile',
+    '    entity: select.vibes_follow_music',
+    '    name: Follow music',
+    '    features:',
+    '      - type: select-options',
     ''
   ].join('\n');
 }
@@ -563,6 +604,12 @@ const WORDS = {
   title: ['Vibes', 'ambience.title'],
   looks: ['Looks', 'ambience.looksTitle'],
   az: ['A to Z', ['De la A a la Z']],
+  modeOff: ['Off', 'ambience.mode.off'],
+  modeRoom: ['Room mic', 'ambience.mode.room'],
+  modePi: ['Pi music', 'ambience.mode.pi'],
+  followOffLine: ['Lights stay as you set them.', 'ambience.followOffLine'],
+  followRoomLine: ['The floor lamp, bars and wall effect hear the room with their own mics.', 'ambience.followRoomLine'],
+  followOnLine: ['The floor lamp and bars move with the music the Pi plays.', 'ambience.followOnLine'],
   parts: ['Lamp and bars', ['Lámpara y barras']],
   partsLine: ['Floor lamp and bars, one by one', 'ambience.partsLabel'],
   follow: ['Follow music', 'ambience.follow'],
@@ -640,7 +687,7 @@ function nowTemplate(lang) {
     w('lamps') + ": {{ part(a.lamps, {'off': '" + w('off') + "', 'idle': '" + w('idle') + "', 'outside': '" + w('outside') + "', 'music': '" + w('music') + "', 'follow': '" + w('following') + "', 'waiting': '" + w('waiting') + "'}) }}<br>",
     w('roomLights') + ': ' + some + '<br>',
     w('sound') + ": {% set s = a.sound or {} %}{{ (s." + (lang === 'es' ? 'es or s.name' : 'name') + ") if s.get('state') == 'mood' else ('" + w('spotify') + "' if s.get('state') == 'spotify' else '" + w('quiet') + "') }}<br>",
-    w('follow') + ": {{ '" + w('on') + "' if a.follow else '" + w('off') + "' }}"
+    w('follow') + ": {{ '" + w('modeOff') + "' if not a.follow else ('" + w('modeRoom') + "' if a.ear == 'room' else '" + w('modePi') + "') }}"
   ].join('\n');
 }
 
@@ -725,6 +772,23 @@ function azView(lang) {
   };
 }
 
+// Follow music (step 6): the hub's three-way switch as Home Assistant's
+// select.vibes_follow_music, with what each choice does.
+function followView(lang) {
+  const w = (k) => word(k, lang);
+  return {
+    title: w('follow'), path: 'follow-music', icon: 'mdi:music-circle-outline', type: 'sections', max_columns: 2,
+    sections: [nowSection(lang), {
+      type: 'grid',
+      cards: [
+        { type: 'heading', heading: w('follow'), icon: 'mdi:music-circle-outline' },
+        { type: 'tile', entity: 'select.vibes_follow_music', name: w('follow'), features: [{ type: 'select-options' }] },
+        { type: 'markdown', content: '**' + w('modeOff') + '**: ' + w('followOffLine') + '<br>**' + w('modeRoom') + '**: ' + w('followRoomLine') + '<br>**' + w('modePi') + '**: ' + w('followOnLine') }
+      ]
+    }]
+  };
+}
+
 function partsView(lang) {
   return {
     title: word('parts', lang), path: 'lamp-and-bars', icon: 'mdi:led-strip-variant', type: 'sections', max_columns: 2,
@@ -739,16 +803,17 @@ function partsView(lang) {
   };
 }
 
-function dashboardData(lang) { return { title: word('title', lang), views: [looksView(lang), azView(lang), partsView(lang)] }; }
+function dashboardData(lang) { return { title: word('title', lang), views: [looksView(lang), azView(lang), partsView(lang), followView(lang)] }; }
 
 function dashboardYaml(lang) {
   const es = lang === 'es';
   return [
     head([
       'Vibes dashboard (' + (es ? 'Spanish' : 'English') + '). Generated by dev/vibes-ha.js from the hub\'s Looks catalog; regenerate, never hand-edit.',
-      'Needs vibes-package.yaml, vibes-parts-package.yaml and vibes-room-package.yaml installed.',
+      'Needs vibes-package.yaml, vibes-parts-package.yaml and vibes-room-package.yaml installed. The Follow music',
+      'select\'s choices stay in English (Off, Room mic, Pi music): they are its state.',
       'Views: Looks (Now, Everything off, the Room switch, what a look changes, four favourite slots,',
-      roomLooks.LOOKS.length + ' looks in colour groups), A to Z (the same looks by name) and Lamp and bars.',
+      roomLooks.LOOKS.length + ' looks in colour groups), A to Z (the same looks by name), Lamp and bars, and Follow music.',
       'Every control calls the hub (rest_command.hub_command through the packages\' scripts and',
       'switches), never a Govee scene or a light straight, so the hub\'s Now stays right.',
       'Install: Settings, Dashboards, Add dashboard, "New dashboard from scratch", title ' + (es ? '"Vibras"' : '"Vibes"') + ',',

@@ -11,7 +11,8 @@
  *           Follow music, music lights, changed outside, off, not in use)
  *   room    the room lights (Home Assistant's, through pi/ambience.js): how many on
  *   sound   the Pi's speaker (a mood's own sound, Spotify on Home Hub, quiet)
- *   follow  Follow music on or off; any: is anything Everything off would end on
+ *   follow  Follow music on or off; ear: what it hears while on ('room' =
+ *           Room mic, 'pi' = the Pi's music, '' off); any: is anything Everything off would end on
  * Names come with their Spanish ("es") from the catalogs; a screen picks one.
  * Nothing here names an address, an entity id or a song.
  *
@@ -35,6 +36,7 @@
 'use strict';
 
 const roomLooksLib = require('./roomlooks');
+const ROOM_MIC = require('./lights/looks').ROOM_MIC.id;   // Follow music: Room mic's hidden lamp and bars preset
 
 const UNDO_MS = 15000;          // the screens offer Undo for 10 s; the Pi waits a little longer
 const RESEND_MS = 1500;         // the lamp and bars get "off" once more after this
@@ -90,10 +92,12 @@ function wallOf(src) {
 function lampsOf(src, wall) {
   const l = isObj(src.lamps) ? src.lamps : null;
   if (!l) return { state: 'idle' };
+  // Follow music with Room mic: the lamp and bars in Govee's own music mode.
+  if (!l.on && l.follow && l.followPaused !== true && l.ear === 'room' && l.look === ROOM_MIC) return { state: 'follow', by: 'follow', ear: 'room', color: FOLLOW_COLOR };
   if (l.on) {
     const e = isObj(l.engine) ? l.engine : {};
     const quiet = e.running && (e.state === 'quiet' || e.state === 'off');
-    return { state: l.follow ? (quiet ? 'waiting' : 'follow') : (quiet ? 'waiting' : 'music'), by: l.follow ? 'follow' : 'music', color: FOLLOW_COLOR };
+    return Object.assign({ state: l.follow ? (quiet ? 'waiting' : 'follow') : (quiet ? 'waiting' : 'music'), by: l.follow ? 'follow' : 'music', color: FOLLOW_COLOR }, l.follow ? { ear: 'pi' } : {});
   }
   // The Vibes parts (floor lamp, Bar 1, Bar 2 set one by one): "Custom",
   // off when every part is off; the color of the first lit part.
@@ -144,12 +148,14 @@ function now(src) {
   const sound = soundOf(s, wall);
   // A paused Follow music (the lights were set another way) counts as off, as the switch shows it.
   const follow = !!(isObj(s.lamps) && s.lamps.follow && s.lamps.followPaused !== true);
+  // What Follow music listens to while on: 'room' (Room mic) or 'pi' (the Pi's music); '' while off.
+  const ear = follow ? (s.lamps.ear === 'room' ? 'room' : 'pi') : '';
   const any = wall.state === 'on' || wall.state === 'outside' || ['on', 'music', 'follow', 'waiting', 'outside'].indexOf(lamps.state) >= 0 ||
     room.on > 0 || sound.state === 'mood' || follow;
   const until = Number.isFinite(s.undoUntil) && s.undoUntil > 0 ? s.undoUntil : 0;
   // The whole-room looks (roomlooks.js view()), passed on as they are.
   const roomLooks = isObj(s.roomLooks) ? s.roomLooks : null;
-  return { wall, lamps, room, sound, follow, any, undo: until ? { until } : null, roomLooks };
+  return { wall, lamps, room, sound, follow, ear, any, undo: until ? { until } : null, roomLooks };
 }
 
 /* --- Everything off, and Undo --- */
@@ -187,9 +193,10 @@ function createVibes(deps) {
     const lamps = {
       // A paused Follow music is not put back (turning it on would end the pause).
       follow: ls.follow === true && ls.followPaused !== true,
+      ear: ls.ear === 'room' ? 'room' : 'pi',
       fx: ls.follow === true && ls.followPaused !== true && w.fx && w.by === 'follow' ? w.fx : '',
       music: ls.on === true && ls.follow !== true,
-      look: !ls.on && ls.look && rv.lookBy !== 'mood' ? ls.look : ''
+      look: !ls.on && ls.look && ls.look !== ROOM_MIC && rv.lookBy !== 'mood' ? ls.look : ''
     };
     const room = [];
     const st = d.lights && d.lights.status ? d.lights.status() : {};
@@ -330,7 +337,7 @@ function createVibes(deps) {
         if (l.follow && d.followSet) {
           // Follow music on first; its wall effect only once it is on (a screen's
           // pick while follow is off changes nothing).
-          const a = await d.followSet({ on: true });
+          const a = await d.followSet({ on: true, ear: l.ear === 'room' ? 'room' : 'pi' });
           if (!(a && a.status === 200)) return 'failed';
           if (!l.fx) return 'ok';
           const f = await d.followSet({ on: true, fx: l.fx });
@@ -389,7 +396,7 @@ function lines(n) {
 
 // Before the server has read anything: nothing set up, nothing on.
 function emptyData() {
-  return { wall: { state: 'none' }, lamps: { state: 'idle' }, room: { on: 0, of: 0, gone: 0, away: false }, sound: { state: 'quiet' }, follow: false, any: false, undo: null, roomLooks: null };
+  return { wall: { state: 'none' }, lamps: { state: 'idle' }, room: { on: 0, of: 0, gone: 0, away: false }, sound: { state: 'quiet' }, follow: false, ear: '', any: false, undo: null, roomLooks: null };
 }
 
 module.exports = { UNDO_MS, RESEND_MS, now, lines, emptyData, createVibes };

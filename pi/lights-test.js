@@ -1419,7 +1419,7 @@ async function main() {
     assert.strictEqual(st.settings().look, 'rainforest', 'news about an older pick is ignored');
     st.engineReport({ events: [{ type: 'look-changed', lookAt: st.settings().lookAt }] });
     assert.strictEqual(st.settings().look, '');
-    assert.deepStrictEqual(Object.keys(st.screenData()), ['looks', 'on', 'music', 'follow', 'followPaused', 'parts']);
+    assert.deepStrictEqual(Object.keys(st.screenData()), ['looks', 'on', 'music', 'follow', 'ear', 'followPaused', 'parts']);
   });
 
   await check('store: saved presets kept in data/lights-looks.json; built-in names protected; forget', () => {
@@ -1657,6 +1657,38 @@ async function main() {
     await api('POST', '/api/lights', { on: false, follow: false });
   });
 
+  await check('server: /lights/follow with ear: Room mic sets the hidden preset (no music lights), offers no Crescendo, refuses it; Pi music again; Home Assistant\'s "follow" takes ear', async () => {
+    await api('POST', '/api/lights', { on: false, follow: false });
+    await new Promise((r) => setTimeout(r, 1300));   // the screens' rate limit
+    const room = await scr('POST', '/lights/follow', { on: true, ear: 'room' });
+    assert.strictEqual(room.status, 200, JSON.stringify(room.body));
+    assert.deepStrictEqual([room.body.lightlooks.follow, room.body.lightlooks.ear, room.body.lightlooks.music], [true, 'room', false]);
+    let st = await api('GET', '/api/lights');
+    assert.deepStrictEqual([st.settings.look, st.settings.on], [looksLib.ROOM_MIC.id, false]);
+    if (room.body.wall && Array.isArray(room.body.wall.effects)) assert.ok(!room.body.wall.effects.some((e) => e.id === 'crescendo'), 'no Crescendo with Room mic');
+    assert.strictEqual((await scr('POST', '/lights/follow', { on: true, fx: 'crescendo' })).status, 400, 'Crescendo needs the Pi\'s music');
+    assert.strictEqual((await scr('POST', '/lights/follow', { on: true, ear: 'mic' })).status, 400);
+    await new Promise((r) => setTimeout(r, 1300));
+    assert.strictEqual((await scr('POST', '/lights/follow', { on: false, ear: 'room' })).status, 400, 'ear goes with on');
+    const pi = await scr('POST', '/lights/follow', { on: true, ear: 'pi' });
+    assert.deepStrictEqual([pi.body.lightlooks.ear, pi.body.lightlooks.music], ['pi', true]);
+    st = await api('GET', '/api/lights');
+    assert.strictEqual(st.settings.look, '');
+    // Home Assistant's command.
+    const c = await h.api('POST', '/api/command', { type: 'follow', data: { on: true, ear: 'room' } });
+    assert.strictEqual(c.status, 200, JSON.stringify(c.body));
+    assert.strictEqual((await api('GET', '/api/lights')).settings.ear, 'room');
+    assert.strictEqual((await h.api('POST', '/api/command', { type: 'follow', data: { on: false, ear: 'room' } })).status, 400);
+    assert.match(hubctl.lightsStatusLines(await api('GET', '/api/lights')).join('\n'), /Follow music: Room mic/);
+    // Vibes Now says so.
+    const now = (await h.api('GET', '/api/vibes/now')).body;
+    assert.deepStrictEqual([now.follow, now.ear, now.lamps.state, now.lamps.ear], [true, 'room', 'follow', 'room']);
+    await new Promise((r) => setTimeout(r, 1300));
+    await scr('POST', '/lights/follow', { on: false });
+    assert.deepStrictEqual([(await api('GET', '/api/lights')).settings.follow, (await api('GET', '/api/lights')).settings.look], [false, '']);
+    await api('POST', '/api/lights', { on: false, follow: false });
+  });
+
   /* ---------- Govee app snapshots (govee-cloud.js) ---------- */
 
   const DEVICES = { code: 200, data: [
@@ -1717,6 +1749,118 @@ async function main() {
     assert.deepStrictEqual(fired, ['bars:Chill purple and blue']);
     assert.ok(ptReals(g2, 'lamp', t0 + 1).length >= 20, 'the lamp waves');
     assert.strictEqual(ptReals(g2, 'bars').length, 0);
+  });
+
+  /* ---------- Follow music: Room mic (Govee's music mode, looks.ROOM_MIC) ---------- */
+
+  const MUSIC_CAP = (modes, extra) => ({ type: 'devices.capabilities.music_setting', instance: 'musicMode', parameters: { dataType: 'STRUCT', fields: [
+    { fieldName: 'musicMode', dataType: 'ENUM', options: modes }, { fieldName: 'sensitivity', dataType: 'INTEGER', range: { min: 0, max: 100 } }
+  ].concat(extra || []) } });
+  const MUSIC_DEVICES = { code: 200, data: [
+    { sku: 'H6076', device: 'AA:BB', capabilities: [MUSIC_CAP([{ name: 'Energic', value: 5 }, { name: 'Rhythm', value: 3 }], [{ fieldName: 'autoColor', options: [{ name: 'on', value: 1 }, { name: 'off', value: 0 }] }, { fieldName: 'rgb', dataType: 'INTEGER' }])] },
+    { sku: 'H6056', device: 'CC:DD', capabilities: [MUSIC_CAP([{ name: 'Spectrum', value: 6 }, { name: 'Rolling', value: 4 }])] }
+  ] };
+
+  await check('cloud: Room mic\'s music mode: Rhythm first (else the light\'s first mode), sensitivity 100, warm amber with autoColor off where the light takes a colour; none: false', async () => {
+    const calls = [];
+    const t = { now: 100000 };
+    const logs2 = [];
+    const c = cloudLib.createCloud({
+      key: 'k', now: () => t.now, log: (s) => logs2.push(s), wait: (ms) => { t.now += ms; return Promise.resolve(); },
+      http: async (m, p, b) => { calls.push({ m: m, p: p, b: b }); return m === 'GET' ? MUSIC_DEVICES : { code: 200 }; }
+    });
+    assert.strictEqual(await c.music('lamp'), true);
+    assert.strictEqual(await c.music('bars'), true);
+    const posts = calls.filter((x) => x.m === 'POST').map((x) => x.b.payload);
+    assert.deepStrictEqual(posts[0], { sku: 'H6076', device: 'AA:BB', capability: { type: 'devices.capabilities.music_setting', instance: 'musicMode', value: { musicMode: 3, sensitivity: 100, rgb: cloudLib.MUSIC_RGB, autoColor: 0 } } });
+    assert.deepStrictEqual(posts[1].capability.value, { musicMode: 6, sensitivity: 100 }, 'no Rhythm, no colour field: its first mode');
+    assert.strictEqual(cloudLib.MUSIC_RGB, 0xff7800, 'the project amber 255,120,0');
+    const none = cloudLib.createCloud({ key: 'k', log: (s) => logs2.push(s), now: () => t.now, wait: async () => {}, http: async (m) => (m === 'GET' ? DEVICES : { code: 200 }) });
+    assert.strictEqual(await none.music('lamp'), false);
+    assert.ok(logs2.some((l) => /floor lamp has no music mode/.test(l)) && !logs2.some((l) => /AA:BB|H6076/.test(l)), logs2.join(' | '));
+    assert.strictEqual(await cloudLib.createCloud({ key: '', log: () => {} }).music('lamp'), false);
+  });
+
+  await check('looks + engine: Room mic turns both lights on and sets music mode through the cloud (no colours sent); only an off ends it; Follow off switches them off', async () => {
+    assert.strictEqual(looksLib.BUILT_IN.some((l) => l.id === looksLib.ROOM_MIC.id), false, 'hidden: not a listed preset');
+    assert.throws(() => looksLib.check({ id: 'x', name: 'X', lamp: { music: 1 }, bars: { music: true } }), /music must be true/);
+    const asked = [];
+    const g = rig();
+    g.e = engineLib.createEngine({
+      addresses: { lamp: 'x', bars: 'y' }, send: (k, buf) => g.sent.push({ k: k, t: g.t.now, msg: JSON.parse(buf.toString()).msg }),
+      ha: g.ha, now: () => g.t.now, log: (s) => g.logs.push(s), capture: null, delayMs: 0,
+      cloud: { configured: true, fire: async () => false, music: async (k) => { asked.push(k); return true; }, snapshotNames: async () => ({}) }
+    });
+    hubLook(g, { look: looksLib.ROOM_MIC.id, follow: true, ear: 'room' }, looksLib.ROOM_MIC);
+    await tick(g, 1500);
+    assert.deepStrictEqual(asked, ['lamp', 'bars']);
+    assert.ok(['lamp', 'bars'].every((k) => g.sent.some((x) => x.k === k && x.msg.cmd === 'turn' && x.msg.data.value === 1)), 'switched on first');
+    assert.ok(!g.sent.some((x) => x.msg.cmd === 'colorwc' || x.msg.cmd === 'ptReal'), 'colours would leave music mode');
+    // Follow off: the preset ends and both lights go off.
+    const n = g.sent.length;
+    hubLook(g, { look: '', follow: false });
+    await tick(g, 300);
+    const offs = g.sent.slice(n).filter((x) => x.msg.cmd === 'turn' && x.msg.data.value === 0).map((x) => x.k);
+    assert.ok(offs.indexOf('lamp') >= 0 && offs.indexOf('bars') >= 0, 'off: ' + JSON.stringify(offs));
+    assert.ok(g.logs.some((l) => /Room mic off, floor lamp, light bars switched off/.test(l)), g.logs.join(' | '));
+    // Another preset after Room mic (paused): no off.
+    const g2 = rig();
+    g2.e = engineLib.createEngine({ addresses: { lamp: 'x', bars: 'y' }, send: (k, buf) => g2.sent.push({ k: k, t: g2.t.now, msg: JSON.parse(buf.toString()).msg }), ha: g2.ha, now: () => g2.t.now, log: () => {}, capture: null, delayMs: 0,
+      cloud: { configured: true, fire: async () => false, music: async () => true, snapshotNames: async () => ({}) } });
+    hubLook(g2, { look: looksLib.ROOM_MIC.id, follow: true, ear: 'room' }, looksLib.ROOM_MIC);
+    await tick(g2, 1500);
+    const n2 = g2.sent.length;
+    hubLook(g2, { look: 'octane', followPaused: true });
+    await tick(g2, 1500);
+    assert.ok(!g2.sent.slice(n2).some((x) => x.msg.cmd === 'turn' && x.msg.data.value === 0), 'a new preset is not an off');
+    // Just restarted with Room mic on (nothing painted, nothing "looking"), then Off: both go off.
+    const g3 = rig();
+    g3.e = engineLib.createEngine({ addresses: { lamp: 'x', bars: 'y' }, send: (k, buf) => g3.sent.push({ k: k, t: g3.t.now, msg: JSON.parse(buf.toString()).msg }), ha: g3.ha, now: () => g3.t.now, log: () => {}, capture: null, delayMs: 0,
+      cloud: { configured: true, fire: async () => false, music: async () => { throw new Error('repainted after a restart'); }, snapshotNames: async () => ({}) } });
+    g3.started = true;
+    Object.assign(g3.settings, { look: looksLib.ROOM_MIC.id, lookAt: 5, rev: 5, follow: true, ear: 'room' });
+    g3.e.applyHub({ settings: Object.assign({}, g3.settings), look: looksLib.ROOM_MIC, song: { bpm: 0 } }, 0);
+    await tick(g3, 500);
+    const n3 = g3.sent.length;
+    // Everything off: the preset ends first (follow paused), then follow off.
+    hubLook(g3, { look: '', followPaused: true });
+    await tick(g3, 300);
+    hubLook(g3, { follow: false, followPaused: false });
+    await tick(g3, 300);
+    const offs3 = g3.sent.slice(n3).filter((x) => x.msg.cmd === 'turn' && x.msg.data.value === 0).map((x) => x.k);
+    assert.deepStrictEqual(offs3, ['lamp', 'lamp', 'bars', 'bars'], 'after a restart: ' + JSON.stringify(offs3));
+  });
+
+  await check('store: Follow music with Room mic: hidden preset on, music lights off, Spotify starts nothing; Pi music again ends the preset and starts music lights; off ends it', () => {
+    const st = storeLib.createStore({ dataDir: tmpDir() });
+    assert.strictEqual(st.settings().ear, 'pi', 'Pi music by default');
+    st.change({ on: true });
+    let r = st.followSwitch(true, 'room');
+    assert.deepStrictEqual([r.settings.follow, r.settings.ear, r.settings.on, r.settings.offReason, r.settings.look], [true, 'room', false, 'look', looksLib.ROOM_MIC.id]);
+    assert.strictEqual(st.engineReport({}).look.id, looksLib.ROOM_MIC.id);
+    assert.strictEqual(st.followStart(), false, 'Spotify starting switches nothing on with Room mic');
+    assert.strictEqual(st.screenData().ear, 'room');
+    assert.ok(!st.screenData().looks.some((l) => l.id === looksLib.ROOM_MIC.id), 'never listed');
+    assert.strictEqual(st.roomView().lookBy, 'preset');
+    // Left out, the ear stays.
+    r = st.followSwitch(true);
+    assert.strictEqual(r.settings.ear, 'room');
+    r = st.followSwitch(true, 'pi');
+    assert.deepStrictEqual([r.settings.ear, r.settings.on, r.settings.look], ['pi', true, '']);
+    st.followSwitch(true, 'room');
+    r = st.followSwitch(false);
+    assert.deepStrictEqual([r.settings.follow, r.settings.ear, r.settings.look, r.settings.on], [false, 'room', '', false], 'off ends the preset, keeps the ear');
+    // A preset picked over Room mic pauses follow; ./hub lights follow off ends Room mic's preset.
+    st.followSwitch(true, 'room');
+    st.change({ look: 'octane' });
+    assert.deepStrictEqual([st.settings().followPaused, st.settings().look], [true, 'octane']);
+    st.followSwitch(true, 'room');
+    st.change({ follow: false });
+    assert.strictEqual(st.settings().look, '');
+    // ./hub lights follow on with Room mic as the ear: Room mic's preset comes back too.
+    st.change({ follow: true });
+    assert.deepStrictEqual([st.settings().follow, st.settings().look, st.settings().on], [true, looksLib.ROOM_MIC.id, false]);
+    assert.throws(() => st.followSwitch(true, 'mic'), /"ear" is "pi" or "room"/);
   });
 
   await check('server + ./hub: add a snapshot preset, list snapshots from the engine report; the screens see no colors for it', async () => {
