@@ -32,11 +32,11 @@
  *   vibes-dashboard.yaml, vibes-dashboard-es.yaml
  *                       the whole Vibes dashboard (English, Spanish), generated from the
  *                       catalog: Looks (Now, Everything off, Room switch, what a look
- *                       changes, favourites, every look in colour groups) and Lamp and bars.
+ *                       changes, favourites, every look sorted by colour or A to Z) and Lamp and bars.
  *                       Every control calls the hub, never a Govee scene or a light
  *                       straight (sync fix E). Spanish comes from app/i18n.js.
- *   vibes-look-card.js  copied from dev/: the look cards (icon in the look's colour, or
- *                       its colour band) and the Icons / Colours switch (per device).
+ *   vibes-look-card.js  copied from dev/: the looks card (icon in the look's colour, or
+ *                       its colour band; By colour / A to Z; both switches per device).
  *
  *   node dev/vibes-ha.js --out <dir>
  *
@@ -610,6 +610,8 @@ const WORDS = {
   title: ['Vibes', 'ambience.title'],
   looks: ['Looks', 'ambience.looksTitle'],
   az: ['A to Z', ['De la A a la Z']],
+  sort: ['Sort', ['Ordenar']],
+  byColour: ['By colour', ['Por color']],
   modeOff: ['Off', 'ambience.mode.off'],
   modeRoom: ['Room mic', 'ambience.mode.room'],
   modePi: ['Pi music', 'ambience.mode.pi'],
@@ -704,12 +706,13 @@ const tapScript = (id) => ({ action: 'perform-action', perform_action: 'script.'
 const lookScript = (id) => 'vibes_' + id.replace(/-/g, '_');
 
 /* ---- Look colours (Ian 12-11, option C) ----
- * Each look is a custom:vibes-look-card (dev/vibes-look-card.js, copied next to
+ * The looks are one custom:vibes-looks-card (dev/vibes-look-card.js, copied next to
  * the dashboard as LOOK_CARD): its icon in the look's colour, or a band through
- * all its colours, as on the hub. A switch on top (custom:vibes-look-style-card)
- * picks Icons or Colours; each device keeps its own. The colours come from the
+ * all its colours, as on the hub. Two switches on top pick Icons or Colours and
+ * By colour or A to Z; each device keeps its own. The colours come from the
  * catalog (SCREEN_LOOKS color and sw), never from the icon. */
 const LOOK_CARD = 'vibes-look-card.js';
+const LOOKS_CARD = 'vibes-looks-card';
 let screenById = null;
 function lookColours(id) {
   if (!screenById) { screenById = {}; roomLooks.SCREEN_LOOKS.forEach((l) => { screenById[l.id] = l; }); }
@@ -719,12 +722,26 @@ function lookColours(id) {
   const sw = (s.sw || []).filter(hex).slice(0, 4);
   return { color: color, colors: sw.length ? sw : [color] };
 }
-function lookCard(l, name) {
-  const c = lookColours(l.id);
-  return { type: 'custom:vibes-look-card', script: lookScript(l.id), name: name, icon: l.icon, color: c.color, colors: c.colors, grid_options: { columns: 4, rows: 2 } };
-}
-function styleCard(lang) {
-  return { type: 'custom:vibes-look-style-card', label: word('lookStyle', lang), icons: word('icons', lang), colours: word('colours', lang), grid_options: { columns: 'full', rows: 1 } };
+// The one card for every look (dev/vibes-look-card.js): two switches on top
+// (Icons / Colours, By colour / A to Z, each kept per device) and the looks, as
+// colour groups or one list by name. The card does the sorting, since stock cards
+// can't re-sort a page. Ids point into `looks` so each look is written once.
+function looksCard(lang) {
+  const es = lang === 'es';
+  const name = (l) => (es ? l.es || l.name : l.name);
+  const looks = roomLooks.LOOKS.map((l) => {
+    const c = lookColours(l.id);
+    return { id: l.id, script: lookScript(l.id), name: name(l), icon: l.icon, color: c.color, colors: c.colors };
+  });
+  const az = roomLooks.LOOKS.slice().sort((a, b) => name(a).localeCompare(name(b), lang, { sensitivity: 'base' })).map((l) => l.id);
+  return {
+    type: 'custom:' + LOOKS_CARD, label: word('lookStyle', lang), icons: word('icons', lang), colours: word('colours', lang),
+    sortLabel: word('sort', lang), byColour: word('byColour', lang), azLabel: word('az', lang),
+    looks: looks,
+    groups: colourGroups().map((g) => ({ heading: word(GROUP_WORD[g.id], lang), ids: g.looks.map((l) => l.id) })),
+    az: az,
+    grid_options: { columns: 'full' }
+  };
 }
 
 // The Now section, on top of every view: the Now lines, Everything off, and
@@ -771,35 +788,9 @@ function looksView(lang) {
       }
     ]).concat(favCards)
   });
-  // Every look, in colour groups (Ian 12-10), names in the dashboard's language.
-  const byId = {};
-  roomLooks.LOOKS.forEach((l) => { byId[l.id] = l; });
-  // The Icons / Colours switch heads the first group, right above the looks.
-  colourGroups().forEach((g, gi) => {
-    sections.push({
-      type: 'grid',
-      cards: (gi ? [] : [styleCard(lang)]).concat([{ type: 'heading', heading: word(GROUP_WORD[g.id], lang) }]).concat(g.looks.map((l) =>
-        lookCard(l, lang === 'es' ? (byId[l.id].es || l.name) : l.name)))
-    });
-  });
+  // Every look in one card: the switches on top, then the looks sorted by colour (Ian 12-10) or A to Z (12-11).
+  sections.push({ type: 'grid', column_span: 3, cards: [looksCard(lang)] });
   return { title: word('looks', lang), path: 'looks', icon: 'mdi:lightbulb-group', type: 'sections', max_columns: 3, sections: sections };
-}
-
-// Every look A to Z by its name in the dashboard's language (Ian 12-11: sort by
-// colour or alphabetically). Home Assistant's stock cards can't re-sort a page,
-// so A to Z is its own view next to Looks (the colour groups).
-function azView(lang) {
-  const es = lang === 'es';
-  const name = (l) => (es ? l.es || l.name : l.name);
-  const looks = roomLooks.LOOKS.slice().sort((a, b) => name(a).localeCompare(name(b), lang, { sensitivity: 'base' }));
-  return {
-    title: word('az', lang), path: 'a-to-z', icon: 'mdi:sort-alphabetical-ascending', type: 'sections', max_columns: 3,
-    sections: [nowSection(lang), {
-      type: 'grid',
-      column_span: 2,
-      cards: [{ type: 'heading', heading: word('az', lang), icon: 'mdi:sort-alphabetical-ascending' }, styleCard(lang)].concat(looks.map((l) => lookCard(l, name(l))))
-    }]
-  };
 }
 
 // Follow music (step 6): the hub's three-way switch as Home Assistant's
@@ -833,7 +824,7 @@ function partsView(lang) {
   };
 }
 
-function dashboardData(lang) { return { title: word('title', lang), views: [looksView(lang), azView(lang), partsView(lang), followView(lang)] }; }
+function dashboardData(lang) { return { title: word('title', lang), views: [looksView(lang), partsView(lang), followView(lang)] }; }
 
 function dashboardYaml(lang) {
   const es = lang === 'es';
@@ -843,13 +834,13 @@ function dashboardYaml(lang) {
       'Needs vibes-package.yaml, vibes-parts-package.yaml and vibes-room-package.yaml installed. The Follow music',
       'select\'s choices stay in English (Off, Room mic, Pi music): they are its state.',
       'Views: Looks (Now, Everything off, the Room switch, what a look changes, four favourite slots,',
-      roomLooks.LOOKS.length + ' looks in colour groups), A to Z (the same looks by name), Lamp and bars, and Follow music.',
+      roomLooks.LOOKS.length + ' looks, sorted by colour or A to Z with a switch), Lamp and bars, and Follow music.',
       'Every control calls the hub (rest_command.hub_command through the packages\' scripts and',
       'switches), never a Govee scene or a light straight, so the hub\'s Now stays right.',
       'Install: Settings, Dashboards, Add dashboard, "New dashboard from scratch", title ' + (es ? '"Vibras"' : '"Vibes"') + ',',
       'url vibes; open it, Edit, three dots, Raw configuration editor, paste this file, Save.',
-      'Each look is custom:vibes-look-card and the Icons / Colours switch custom:vibes-look-style-card,',
-      'both from ' + LOOK_CARD + ' (next to this file): add it as a resource first (see its top).',
+      'The looks are one custom:vibes-looks-card (its Icons / Colours and By colour / A to Z switches',
+      'are kept per device), from ' + LOOK_CARD + ' (next to this file): add it as a resource first (see its top).',
       'Undo: delete the dashboard. Everything else is stock cards.'
     ]),
     toYaml(dashboardData(lang)),

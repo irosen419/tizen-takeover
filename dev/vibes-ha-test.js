@@ -14,6 +14,7 @@ const vibes = require('../pi/vibes');
 
 let passed = 0;
 let failed = 0;
+let pendingToast = null;
 function check(name, fn) {
   try { fn(); passed++; console.log('ok   ' + name); } catch (e) { failed++; console.log('FAIL ' + name + '\n     ' + (e && e.stack ? e.stack.split('\n').slice(0, 3).join('\n     ') : e)); }
 }
@@ -225,14 +226,16 @@ check('toYaml: nested lists and maps, strings always quoted', () => {
 ['en', 'es'].forEach((lang) => check('Vibes dashboard (' + lang + '): every look once, only what the packages make, stock cards plus the look cards, hub paths only', () => {
   const y = ha.dashboardYaml(lang);
   const rl = require('../pi/roomlooks');
-  // Every look twice: once in its colour group (Looks), once in A to Z.
-  rl.LOOKS.forEach((l) => assert.strictEqual((y.match(new RegExp('script: "vibes_' + l.id.replace(/-/g, '_') + '"\\n', 'g')) || []).length, 2, l.id));
+  // Every look once, in the one looks card (it sorts them by colour or A to Z itself).
+  rl.LOOKS.forEach((l) => assert.strictEqual((y.match(new RegExp('script: "vibes_' + l.id.replace(/-/g, '_') + '"\\n', 'g')) || []).length, 1, l.id));
   const d = ha.dashboardData(lang);
-  assert.deepStrictEqual(d.views.map((v) => v.path), ['looks', 'a-to-z', 'lamp-and-bars', 'follow-music']);
+  assert.deepStrictEqual(d.views.map((v) => v.path), ['looks', 'lamp-and-bars', 'follow-music']);
   assert.ok(y.indexOf('entity: "select.vibes_follow_music"') >= 0);
-  const az = d.views[1].sections[1].cards.slice(2).map((c) => c.name);
-  assert.strictEqual(az.length, rl.LOOKS.length);
-  az.forEach((n, i) => { if (i) assert.ok(az[i - 1].localeCompare(n, lang, { sensitivity: 'base' }) <= 0, az[i - 1] + ' before ' + n); });
+  const lc = d.views[0].sections[2].cards[0];
+  const nm = {};
+  lc.looks.forEach((l) => { nm[l.id] = l.name; });
+  assert.strictEqual(lc.az.length, rl.LOOKS.length);
+  lc.az.forEach((id, i) => { if (i) assert.ok(nm[lc.az[i - 1]].localeCompare(nm[id], lang, { sensitivity: 'base' }) <= 0, nm[lc.az[i - 1]] + ' before ' + nm[id]); });
   // Names in the dashboard's language.
   rl.LOOKS.forEach((l) => assert.ok(y.indexOf('name: ' + JSON.stringify(lang === 'es' ? l.es : l.name) + '\n') >= 0, l.id + ' name'));
   // Everything it names is made by the generated packages.
@@ -247,46 +250,46 @@ check('toYaml: nested lists and maps, strings always quoted', () => {
   ['switch.vibes_room_power', 'script.vibes_everything_off', 'script.vibes_undo', 'light.vibes_bar_2', 'sensor.vibes_favourite_4'].forEach((e) => assert.ok(used[e], e));
   // Sync E: never a Govee scene, a shell command or a device straight.
   assert.ok(!/scene\.|shell_command|govee|light\.turn_on|rest_command/i.test(y.replace(/^#.*$/gm, '')));
-  // Stock cards, plus the two cards of vibes-look-card.js.
+  // Stock cards, plus the looks card of vibes-look-card.js.
   (y.match(/^\s+(?:- )?type: "([a-z:-]+)"$/gm) || []).forEach((t) => {
     const k = /"([a-z:-]+)"/.exec(t)[1];
-    assert.ok(['sections', 'grid', 'heading', 'markdown', 'button', 'tile', 'toggle', 'light-brightness', 'select-options', 'custom:vibes-look-card', 'custom:vibes-look-style-card'].indexOf(k) >= 0, k);
+    assert.ok(['sections', 'grid', 'heading', 'markdown', 'button', 'tile', 'toggle', 'light-brightness', 'select-options', 'custom:vibes-looks-card'].indexOf(k) >= 0, k);
   });
   assert.ok(!/\d+\.\d+\.\d+\.\d+|https?:\/\/|Bearer|!secret/.test(y));
   // The colour groups as headings, in the dashboard's language.
   ha.colourGroups().forEach((g) => assert.ok(y.indexOf('heading: ' + JSON.stringify(ha.word({ warm: 'warm', red: 'red', green: 'green', blue: 'blue', music: 'movesMusic' }[g.id], lang)) + '\n') >= 0, g.id));
 }));
 
-['en', 'es'].forEach((lang) => check('look colours (' + lang + '): every look card has its catalog colour and swatches; the Icons / Colours switch heads the first group and A to Z', () => {
+['en', 'es'].forEach((lang) => check('look colours and sort (' + lang + '): one looks card; every look has its catalog colour and swatches; groups and A to Z hold every look once', () => {
   const rl = require('../pi/roomlooks');
   const sw = {};
   rl.SCREEN_LOOKS.forEach((l) => { sw[l.id] = l; });
   const d = ha.dashboardData(lang);
-  const looks = d.views[0].sections.slice(2);
-  const az = d.views[1].sections[1].cards;
-  assert.strictEqual(looks[0].cards[0].type, 'custom:vibes-look-style-card');
-  looks.slice(1).forEach((s) => assert.ok(s.cards.every((c) => c.type !== 'custom:vibes-look-style-card')));
-  assert.deepStrictEqual([az[0].type, az[1].type], ['heading', 'custom:vibes-look-style-card']);
-  const style = looks[0].cards[0];
-  assert.deepStrictEqual([style.label, style.icons, style.colours], [ha.word('lookStyle', lang), ha.word('icons', lang), ha.word('colours', lang)]);
-  const cards = [].concat.apply([], looks.map((s) => s.cards)).concat(az).filter((c) => c.type === 'custom:vibes-look-card');
-  assert.strictEqual(cards.length, rl.LOOKS.length * 2);
-  cards.forEach((c) => {
-    const id = c.script.replace(/^vibes_/, '').replace(/_/g, '-');
-    const l = sw[id];
-    assert.ok(l, c.script);
-    assert.strictEqual(c.color, l.color, id);
-    assert.deepStrictEqual(c.colors, l.sw.slice(0, 4), id);
-    assert.ok(/^mdi:[a-z0-9-]+$/.test(c.icon), id + ' icon');
-    c.colors.concat(c.color).forEach((h) => assert.ok(/^#[0-9a-f]{6}$/i.test(h), id + ' ' + h));
+  const cards = [].concat.apply([], d.views.map((v) => [].concat.apply([], v.sections.map((s) => s.cards)))).filter((c) => /^custom:/.test(c.type));
+  assert.strictEqual(cards.length, 1);
+  const lc = cards[0];
+  assert.strictEqual(lc.type, 'custom:vibes-looks-card');
+  assert.deepStrictEqual([lc.label, lc.icons, lc.colours, lc.sortLabel, lc.byColour, lc.azLabel],
+    ['lookStyle', 'icons', 'colours', 'sort', 'byColour', 'az'].map((k) => ha.word(k, lang)));
+  assert.strictEqual(lc.looks.length, rl.LOOKS.length);
+  const all = rl.LOOKS.map((l) => l.id).sort();
+  assert.deepStrictEqual(lc.az.slice().sort(), all);
+  assert.deepStrictEqual([].concat.apply([], lc.groups.map((g) => g.ids)).sort(), all);
+  lc.looks.forEach((c) => {
+    const l = sw[c.id];
+    assert.ok(l, c.id);
+    assert.strictEqual(c.script, 'vibes_' + c.id.replace(/-/g, '_'));
+    assert.strictEqual(c.color, l.color, c.id);
+    assert.deepStrictEqual(c.colors, l.sw.slice(0, 4), c.id);
+    assert.ok(/^mdi:[a-z0-9-]+$/.test(c.icon), c.id + ' icon');
+    c.colors.concat(c.color).forEach((h) => assert.ok(/^#[0-9a-f]{6}$/i.test(h), c.id + ' ' + h));
   });
   // The colour comes from the look, never the icon: a look given another icon keeps its colour.
   const first = rl.LOOKS[0];
   const was = first.icon;
-  const find = (dd) => dd.views[1].sections[1].cards.find((c) => c.script === 'vibes_' + first.id.replace(/-/g, '_'));
   first.icon = 'mdi:help-circle';
   try {
-    const moved = find(ha.dashboardData(lang));
+    const moved = ha.dashboardData(lang).views[0].sections[2].cards[0].looks.find((c) => c.id === first.id);
     assert.strictEqual(moved.icon, 'mdi:help-circle');
     assert.strictEqual(moved.color, sw[first.id].color);
     assert.deepStrictEqual(moved.colors, sw[first.id].sw.slice(0, 4));
@@ -294,61 +297,101 @@ check('toYaml: nested lists and maps, strings always quoted', () => {
   assert.deepStrictEqual(ha.lookColours('no-such-look'), { color: '#ffa957', colors: ['#ffa957'] });
 }));
 
-check('vibes-look-card.js: both cards defined once, Icons / Colours kept per device, runs the look\'s script, nothing private', () => {
+check('vibes-look-card.js: one card; Icons / Colours and By colour / A to Z kept per device; runs the look\'s script; nothing private', () => {
   const src = fs.readFileSync(path.join(__dirname, ha.LOOK_CARD), 'utf8');
   new (require('vm').Script)(src);
-  assert.ok(src.indexOf("customElements.define('vibes-look-card'") >= 0 && src.indexOf("customElements.define('vibes-look-style-card'") >= 0);
+  assert.ok(src.indexOf("customElements.define('vibes-looks-card'") >= 0);
   assert.ok(src.indexOf('localStorage') >= 0);
-  assert.ok(src.indexOf("callService('script', this._config.script") >= 0);
+  assert.ok(src.indexOf("callService('script', script, {})") >= 0);
   assert.ok(!/\d+\.\d+\.\d+\.\d+|https?:\/\/|Bearer|token/i.test(src));
-  // Runs in a page: define it with a tiny fake browser and tap a look.
+  // Runs in a page: define it with a tiny fake browser, drive both switches and tap a look.
   const defs = {};
   const store = {};
   const listeners = {};
   const box = {
-    HTMLElement: class { setAttribute(k, v) { this.attrs = this.attrs || {}; this.attrs[k] = v; } attachShadow() { const el = (sel) => ({ addEventListener: (t, f) => { (this.handlers = this.handlers || {})[sel + t] = f; } }); this.shadowRoot = { set innerHTML(h) { this.html = h; }, get innerHTML() { return this.html; }, querySelector: (q) => el(q), querySelectorAll: () => [] }; return this.shadowRoot; } },
+    HTMLElement: class {
+      setAttribute(k, v) { this.attrs = this.attrs || {}; this.attrs[k] = v; }
+      attachShadow() {
+        const h = {};
+        this.shadowRoot = { set innerHTML(x) { this.html = x; }, get innerHTML() { return this.html; }, h: h,
+          addEventListener: (t, f) => { h[t] = f; }, querySelector: () => null };
+        return this.shadowRoot;
+      }
+    },
     customElements: { get: (n) => defs[n], define: (n, c) => { defs[n] = c; } },
     CustomEvent: function (t, o) { this.type = t; this.detail = o && o.detail; },
     window: null
   };
   box.window = { localStorage: { getItem: (k) => store[k] || null, setItem: (k, v) => { store[k] = v; } }, addEventListener: (t, f) => { (listeners[t] = listeners[t] || []).push(f); }, removeEventListener: () => {}, dispatchEvent: (e) => { (listeners[e.type] || []).forEach((f) => f(e)); } };
   require('vm').runInNewContext(src, box);
-  const card = new defs['vibes-look-card']();
-  card.setConfig({ script: 'vibes_night_light', name: 'Ni<ght', icon: 'mdi:lightbulb-night', color: '#ff6a14', colors: ['#ff6a14', '#ff8700'] });
-  assert.ok(card.shadowRoot.innerHTML.indexOf('Ni&lt;ght') >= 0 && card.shadowRoot.innerHTML.indexOf('linear-gradient(90deg, #ff6a14, #ff8700)') >= 0);
-  assert.ok(card.shadowRoot.innerHTML.indexOf('color:#ff6a14') >= 0);
-  assert.strictEqual(card.attrs['data-style'], 'icons');
-  const calls = [];
-  card.hass = { callService: (d, s, x) => calls.push([d, s, x]) };
-  card.handlers['ha-cardclick']();
-  assert.strictEqual(JSON.stringify(calls), JSON.stringify([['script', 'vibes_night_light', {}]]));
-  card.connectedCallback();
-  store.vibesLookStyle = 'colours';
-  box.window.dispatchEvent(new box.CustomEvent('vibes-look-style'));
-  assert.strictEqual(card.attrs['data-style'], 'colours');
-  assert.throws(() => new defs['vibes-look-card']().setConfig({}));
-  // Set up again (the editor does): one fresh card, the new name.
-  card.setConfig({ script: 'vibes_rainforest', name: 'Rainforest', icon: 'mdi:forest', color: '#2fbf8f', colors: [] });
-  assert.ok(card.shadowRoot.innerHTML.indexOf('Rainforest') >= 0 && card.shadowRoot.innerHTML.indexOf('Ni&lt;ght') < 0);
-  assert.ok(card.shadowRoot.innerHTML.indexOf('linear-gradient(90deg, #2fbf8f, #2fbf8f)') >= 0);
-  // The card picker can add it with no setup.
-  new defs['vibes-look-card']().setConfig(defs['vibes-look-card'].getStubConfig());
-  // The switch: its two choices set the device's choice and tell every card.
-  const sc = new defs['vibes-look-style-card']();
-  const btns = [];
-  sc.attachShadow = function () {
-    const mk = (v) => { const b = { a: { 'data-v': v }, getAttribute: (k) => b.a[k], setAttribute: (k, x) => { b.a[k] = x; }, addEventListener: (t, f) => { b.click = f; } }; return b; };
-    this.shadowRoot = { set innerHTML(h) { this.html = h; btns.length = 0; btns.push(mk('icons'), mk('colours')); }, get innerHTML() { return this.html; }, querySelectorAll: () => btns };
-    return this.shadowRoot;
+  const C = defs['vibes-looks-card'];
+  const cfg = {
+    label: 'Mostrar ambientes como', icons: 'Iconos', colours: 'Colores', sortLabel: 'Ordenar', byColour: 'Por color', azLabel: 'De la A a la Z',
+    looks: [
+      { id: 'night', script: 'vibes_night', name: 'Ni<ght', icon: 'mdi:lightbulb-night', color: '#ff6a14', colors: ['#ff6a14', '#ff8700'] },
+      { id: 'rain', script: 'vibes_rain', name: 'Rainforest', icon: 'mdi:forest', color: '#2fbf8f', colors: [] }
+    ],
+    groups: [{ heading: 'Warm', ids: ['night'] }, { heading: 'Greens', ids: ['rain'] }],
+    az: ['rain', 'night']
   };
-  sc.setConfig({ label: 'Mostrar ambientes como', icons: 'Iconos', colours: 'Colores' });
-  sc.connectedCallback();
-  assert.ok(sc.shadowRoot.innerHTML.indexOf('Mostrar ambientes como') >= 0 && sc.shadowRoot.innerHTML.indexOf('Colores') >= 0);
-  assert.deepStrictEqual(btns.map((b) => b.a['aria-pressed']), ['false', 'true']);
-  btns[0].click.call(btns[0]);
-  assert.strictEqual(store.vibesLookStyle, 'icons');
-  assert.deepStrictEqual(btns.map((b) => b.a['aria-pressed']), ['true', 'false']);
+  const card = new C();
+  card.setConfig(cfg);
+  card.connectedCallback();
+  const html = () => card.shadowRoot.innerHTML;
+  const order = () => (html().match(/data-script="([a-z_]+)"/g) || []).map((m) => /"(.+)"/.exec(m)[1]);
+  // Default: icons, by colour, with the group headings; names escaped; colour band from the catalog.
   assert.strictEqual(card.attrs['data-style'], 'icons');
+  assert.deepStrictEqual(order(), ['vibes_night', 'vibes_rain']);
+  assert.ok(html().indexOf('>Warm<') >= 0 && html().indexOf('>Greens<') >= 0);
+  assert.ok(html().indexOf('Ni&lt;ght') >= 0 && html().indexOf('linear-gradient(90deg, #ff6a14, #ff8700)') >= 0 && html().indexOf('linear-gradient(90deg, #2fbf8f, #2fbf8f)') >= 0);
+  assert.ok(html().indexOf('Ordenar') >= 0 && html().indexOf('De la A a la Z') >= 0 && html().indexOf('Colores') >= 0);
+  const btn = (attrs) => ({ closest: () => ({ getAttribute: (k) => attrs[k] }) });
+  const click = (attrs) => card.shadowRoot.h.click({ target: btn(attrs) });
+  // The sort switch: A to Z drops the headings and reorders; By colour brings them back.
+  click({ 'data-row': 'sort', 'data-v': 'az' });
+  assert.strictEqual(store.vibesLookSort, 'az');
+  assert.deepStrictEqual(order(), ['vibes_rain', 'vibes_night']);
+  assert.ok(html().indexOf('>Warm<') < 0);
+  assert.ok(/data-row="sort" data-v="az" aria-pressed="true"/.test(html()) && /data-row="sort" data-v="colour" aria-pressed="false"/.test(html()));
+  click({ 'data-row': 'sort', 'data-v': 'colour' });
+  assert.strictEqual(store.vibesLookSort, 'colour');
+  assert.deepStrictEqual(order(), ['vibes_night', 'vibes_rain']);
+  // The Icons / Colours switch is separate, and sorting leaves it alone.
+  click({ 'data-row': 'style', 'data-v': 'colours' });
+  assert.strictEqual(store.vibesLookStyle, 'colours');
+  assert.strictEqual(card.attrs['data-style'], 'colours');
+  assert.strictEqual(store.vibesLookSort, 'colour');
+  // Another card on the page follows the change (the phone and the tablet each keep their own).
+  const other = new C();
+  other.setConfig(cfg);
+  other.connectedCallback();
+  click({ 'data-row': 'sort', 'data-v': 'az' });
+  assert.deepStrictEqual((other.shadowRoot.innerHTML.match(/data-script="([a-z_]+)"/g) || []).length, 2);
+  assert.ok(other.shadowRoot.innerHTML.indexOf('>Warm<') < 0);
+  // Tapping a look runs its script; a refusal becomes a toast.
+  const calls = [];
+  card.hass = { callService: (d, s, x) => { calls.push([d, s, x]); return Promise.reject(new Error('no')); } };
+  const toasts = [];
+  card.dispatchEvent = (e) => toasts.push(e.detail);
+  click({ 'data-script': 'vibes_night' });
+  pendingToast = Promise.resolve().then(() => Promise.resolve()).then(() => assert.strictEqual(toasts[0] && toasts[0].message, 'no'));
+  {
+    // Storage that refuses writes: the choice still holds until reload.
+    box.window.localStorage.setItem = () => { throw new Error('full'); };
+    click({ 'data-row': 'sort', 'data-v': 'colour' });
+    assert.deepStrictEqual(order(), ['vibes_night', 'vibes_rain']);
+    click({ 'data-row': 'sort', 'data-v': 'az' });
+    assert.deepStrictEqual(order(), ['vibes_rain', 'vibes_night']);
+  assert.strictEqual(JSON.stringify(calls), JSON.stringify([['script', 'vibes_night', {}]]));
+  // A held Enter does not run a look again.
+  let stopped = false;
+  card.shadowRoot.h.keydown({ repeat: true, key: 'Enter', preventDefault: () => { stopped = true; } });
+  assert.ok(stopped);
+  // Set up again (the editor does): the new list replaces the old; no looks is an error; the card picker works.
+  assert.throws(() => new C().setConfig({}));
+  new C().setConfig(C.getStubConfig());
+  card.disconnectedCallback();
+  }
 });
 
 check('Spanish dashboard: the hub\'s own Spanish from app/i18n.js; no English words left on its cards', () => {
@@ -384,5 +427,8 @@ check('a refused call shows the hub\'s reason as a notification; the next call t
   assert.ok(/  vibes_octane:\n(?:.*\n){4}      - action: rest_command\.hub_command\n(?:.*\n){3}        response_variable: hub\n        continue_on_error: true\n      - if:\n/.test(y));
 });
 
-console.log('\n' + passed + ' passed, ' + failed + ' failed');
-process.exit(failed ? 1 : 0);
+// The refusal toast arrives a tick later.
+Promise.resolve(pendingToast).then(() => { if (pendingToast) { passed++; console.log('ok   a refused look tap shows the hub\'s reason as a toast'); } }, (e) => { failed++; console.log('FAIL toast: ' + e.message); }).then(() => {
+  console.log('\n' + passed + ' passed, ' + failed + ' failed');
+  process.exit(failed ? 1 : 0);
+});

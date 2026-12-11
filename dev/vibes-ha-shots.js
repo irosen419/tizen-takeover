@@ -63,12 +63,14 @@ function card(c, lang) {
     const col = colourOf[c.tap_action.perform_action] || '#9aa4b2';
     return '<div class="cd bt" style="' + st + '"><i style="background:' + col + '"></i><span>' + esc(c.name) + '</span></div>';
   }
-  // The look cards (dev/vibes-look-card.js): Icons shows the look's colour on its icon (a dot here).
-  if (c.type === 'custom:vibes-look-card') {
-    return '<div class="cd bt" style="' + st + '"><i style="background:' + c.color + '"></i><span>' + esc(c.name) + '</span></div>';
-  }
-  if (c.type === 'custom:vibes-look-style-card') {
-    return '<div class="cd seg" style="' + st + '"><span>' + esc(c.label) + '</span><b class="on">' + esc(c.icons) + '</b><b>' + esc(c.colours) + '</b></div>';
+  // The looks card (dev/vibes-look-card.js): both switches, then the looks by colour (Icons shows the look's colour as a dot here).
+  if (c.type === 'custom:vibes-looks-card') {
+    const by = {};
+    c.looks.forEach((l) => { by[l.id] = l; });
+    const sw = (label, a, b) => '<div class="cd seg" style="grid-column: span 12"><span>' + esc(label) + '</span><b class="on">' + esc(a) + '</b><b>' + esc(b) + '</b></div>';
+    return sw(c.label, c.icons, c.colours) + sw(c.sortLabel, c.byColour, c.azLabel) + c.groups.map((g) =>
+      '<div class="hd title" style="grid-column: span 12">' + esc(g.heading) + '</div>' + g.ids.map((id) =>
+        '<div class="cd bt" style="grid-column: span 4"><i style="background:' + by[id].color + '"></i><span>' + esc(by[id].name) + '</span></div>').join('')).join('');
   }
   if (c.type === 'tile') {
     const on = STATE[c.entity] === 'on';
@@ -118,7 +120,7 @@ function page(lang, viewIx) {
   const browser = await chromium.launch();
   const shots = [];
   for (const lang of ['en', 'es']) {
-    for (const [w, vi, name] of [[430, 0, 'looks-phone'], [430, 1, 'a-to-z-phone'], [430, 2, 'lamp-and-bars-phone'], [430, 3, 'follow-music-phone'], [1280, 0, 'looks-wide']]) {
+    for (const [w, vi, name] of [[430, 0, 'looks-phone'], [430, 1, 'lamp-and-bars-phone'], [430, 2, 'follow-music-phone'], [1280, 0, 'looks-wide']]) {
       const p = await browser.newPage({ viewport: { width: w, height: 900 }, deviceScaleFactor: SCALE });
       await p.setContent(page(lang, vi));
       const f = path.join(OUT, lang + '-' + name + '.png');
