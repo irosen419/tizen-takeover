@@ -279,10 +279,13 @@ check('a refused call shows the hub\'s reason as a notification; the next call t
   assert.strictEqual((y.match(/response_variable: hub\n/g) || []).length, calls);
   assert.strictEqual((y.match(/action: persistent_notification\.create/g) || []).length, calls);
   assert.strictEqual((y.match(/action: persistent_notification\.dismiss/g) || []).length, calls);
-  assert.ok(y.indexOf('value_template: "{{ hub is defined and (hub.status | int(0)) >= 400 }}"') >= 0);
-  assert.ok(y.indexOf("hub.content.error if hub.content is mapping else hub.content") >= 0);
+  // Refused (4xx), every part failed or busy (200 with ok false or result busy), or no answer at all.
+  assert.ok(y.indexOf("value_template: \"{{ hub is not defined or (hub.status | int(0)) >= 400 or (hub.content is mapping and (hub.content.ok == false or hub.content.result == 'busy')) }}\"") >= 0);
+  assert.strictEqual((y.match(/continue_on_error: true\n/g) || []).length, calls);
+  assert.ok(y.indexOf("hub.content.error if hub.content is mapping and hub.content.error") >= 0);
+  assert.ok(y.indexOf("'No light answered.' if hub.content is mapping and hub.content.result == 'failed'") >= 0);
   // The look scripts keep their order: the call, the check, then a fresh read.
-  assert.ok(/  vibes_octane:\n(?:.*\n){4}      - action: rest_command\.hub_command\n(?:.*\n){3}        response_variable: hub\n      - if:\n/.test(y));
+  assert.ok(/  vibes_octane:\n(?:.*\n){4}      - action: rest_command\.hub_command\n(?:.*\n){3}        response_variable: hub\n        continue_on_error: true\n      - if:\n/.test(y));
 });
 
 console.log('\n' + passed + ' passed, ' + failed + ' failed');

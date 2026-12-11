@@ -323,18 +323,22 @@ function roomCall(data, indent) {
     p + '    type: roomlook',
     p + '    data: ' + data,
     p + '  response_variable: hub',
+    // The hub not answering (timeout, refused) still reaches the check below.
+    p + '  continue_on_error: true',
     // A refusal (such as "every part is switched off") shows on screen as a
     // notification instead of nothing happening (Ian, 12-11: Octane did nothing);
     // the next call that works takes it away.
     p + '- if:',
     p + '    - condition: template',
-    p + '      value_template: "{{ hub is defined and (hub.status | int(0)) >= 400 }}"',
+    // Refused (4xx), every part failed or another look still running (200 with
+    // ok false or result busy), or no answer at all.
+    p + '      value_template: "{{ hub is not defined or (hub.status | int(0)) >= 400 or (hub.content is mapping and (hub.content.ok == false or hub.content.result == \'busy\')) }}"',
     p + '  then:',
     p + '    - action: persistent_notification.create',
     p + '      data:',
     p + '        notification_id: ' + REFUSED_ID,
     p + '        title: "Vibes"',
-    p + '        message: "{{ (hub.content.error if hub.content is mapping else hub.content) | default(\'The hub did not take it.\', true) }}"',
+    p + '        message: "{{ \'The hub did not answer.\' if hub is not defined else (hub.content.error if hub.content is mapping and hub.content.error else (\'Another look is still being set. Try again in a moment.\' if hub.content is mapping and hub.content.result == \'busy\' else (\'No light answered.\' if hub.content is mapping and hub.content.result == \'failed\' else (hub.content | default(\'The hub did not take it.\', true))))) }}"',
     p + '  else:',
     p + '    - action: persistent_notification.dismiss',
     p + '      data:',
@@ -455,8 +459,8 @@ function roomPackageYaml(opt) {
       '        availability: "{{ has_value(\'sensor.vibes_room\') }}"',
       '        state: "{{ ' + item + ".get('id', 'none') }}\"",
       '        attributes:',
-      '          name: "{{ ' + item + ".get('name', '') }}\"",
-      '          es: "{{ ' + item + ".get('es', '') }}\""
+      '          look_name: "{{ ' + item + ".get('name', '') }}\"",
+      '          look_es: "{{ ' + item + ".get('es', '') }}\""
     );
   }
   out.push('  - switch:');
@@ -718,8 +722,8 @@ function looksView(lang) {
   for (let n = 1; n <= FAV_SLOTS; n++) {
     favCards.push({
       type: 'tile', entity: 'sensor.vibes_favourite_' + n, name: word('fav', lang) + ' ' + n, icon: 'mdi:star',
-      state_content: lang === 'es' ? 'es' : 'name', tap_action: tapScript('vibes_favourite_slot_' + n),
-      visibility: [{ condition: 'state', entity: 'sensor.vibes_favourite_' + n, state_not: 'none' }]
+      state_content: lang === 'es' ? 'look_es' : 'look_name', tap_action: tapScript('vibes_favourite_slot_' + n),
+      visibility: [{ condition: 'state', entity: 'sensor.vibes_favourite_' + n, state_not: 'none' }, { condition: 'state', entity: 'sensor.vibes_favourite_' + n, state_not: 'unavailable' }]
     });
   }
   sections.push({
