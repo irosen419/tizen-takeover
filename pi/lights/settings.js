@@ -29,6 +29,14 @@
  *             Default false. The Lights follow switch on the TV's Now
  *             Playing page sets it and switches music lights with it
  *             (store.followSwitch, POST /lights/follow).
+ *   ear       what Follow music listens to while follow is on: 'pi' (the
+ *             default: the Pi's own music drives the lamp and bars, and the
+ *             wall through wall sync) or 'room' (the lights' own mics: the
+ *             lamp and bars run Govee's music mode, set once through Govee's
+ *             cloud as the hidden preset looks.ROOM_MIC, and the board's sound
+ *             effect hears the room with its mic; the engine stays off and
+ *             Spotify starting switches nothing on). Kept while follow is off,
+ *             so the next on picks up the same ear.
  *   followPaused  true while follow is on but paused: the lamp or bars were
  *             set another way (music lights gave way, a preset was picked, an
  *             Ambience scene with them), so the next Spotify start leaves
@@ -69,7 +77,7 @@ const paletteIds = () => PALETTES.palettes.map((p) => p.id);
 const paletteById = (id) => PALETTES.palettes.find((p) => p.id === id) || PALETTES.palettes.find((p) => p.id === PALETTES.default);
 
 function defaults() {
-  return { on: false, palette: PALETTES.default, vibrancy: 'medium', beat: 'medium', quietMin: DEFAULT_QUIET_MIN, offReason: '', gaveWay: [], look: '', lookAt: 0, wall: false, wallBy: '', meter: false, follow: false, followPaused: false, rev: 0 };
+  return { on: false, palette: PALETTES.default, vibrancy: 'medium', beat: 'medium', quietMin: DEFAULT_QUIET_MIN, offReason: '', gaveWay: [], look: '', lookAt: 0, wall: false, wallBy: '', meter: false, follow: false, ear: 'pi', followPaused: false, rev: 0 };
 }
 
 function bad(message) {
@@ -96,6 +104,7 @@ function clean(s) {
     wallBy: s.wall === true && s.wallBy === 'follow' ? 'follow' : '',
     meter: s.meter === true,
     follow: s.follow === true,
+    ear: s.ear === 'room' ? 'room' : 'pi',
     followPaused: s.follow === true && s.followPaused === true,
     rev: Number.isInteger(s.rev) && s.rev >= 0 ? s.rev : 0
   };

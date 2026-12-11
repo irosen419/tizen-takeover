@@ -88,7 +88,8 @@ function createStore(opt) {
   const extraLooks = typeof o.extraLooks === 'function' ? o.extraLooks : () => [];
   // o.meterMap: () => Crescendo's wall map (crescendo.mapFromWall) or null (Moods builds it).
   const meterMap = typeof o.meterMap === 'function' ? o.meterMap : () => null;
-  const lookById = (id) => (id === partsLib.ID ? partsLib.toLook(parts) : null) || allLooks().find((l) => l.id === id) || (extraLooks() || []).find((l) => l && l.id === id) || null;
+  const ROOM = looksLib.ROOM_MIC.id;
+  const lookById = (id) => (id === partsLib.ID ? partsLib.toLook(parts) : null) || (id === ROOM ? looksLib.ROOM_MIC : null) || allLooks().find((l) => l.id === id) || (extraLooks() || []).find((l) => l && l.id === id) || null;
 
   function saveLooks() {
     try {
@@ -144,6 +145,7 @@ function createStore(opt) {
       on: s.look,
       music: s.on,
       follow: s.follow,
+      ear: s.ear,
       followPaused: s.followPaused,
       parts: partsView()
     };
@@ -225,7 +227,11 @@ function createStore(opt) {
     if (c.wall !== undefined) extra.wallBy = '';
     // Follow switched on again (./hub lights follow on, the mailbox): no longer paused.
     if (c.follow === true) extra.followPaused = false;
+    // Follow off while its Room mic preset shows: that preset ends too (the engine switches the lamp and bars off).
+    if (c.follow === false && s.look === ROOM && c.look === undefined) extra.look = '';
     const one = Object.keys(c).length === 1;
+    // Follow on by itself (./hub lights follow on, the mailbox) with Room mic as its ear: the whole switch, so Room mic's preset comes on too.
+    if (c.follow === true && one && s.ear === 'room') return followSwitch(true);
     const was = s.on;
     setAll(Object.assign(c, extra), by === 'mood' ? 'mood' : 'you');
     if (!was && s.on) onRev = s.rev;
@@ -243,7 +249,7 @@ function createStore(opt) {
   // with follow on, music lights switch on, as ./hub lights on would.
   // Returns true when it switched them on.
   function followStart() {
-    if (!s.follow || s.on) return false;
+    if (!s.follow || s.on || s.ear === 'room') return false;   // Room mic: the lights hear the room, not the Pi
     if (s.followPaused) {
       log('music lights: Spotify started, Lights follow is paused (the lights were set another way), left off');
       return false;
@@ -258,15 +264,30 @@ function createStore(opt) {
   // CLI): on = follow on and music lights on now (the engine waits for a
   // beat, and the next Spotify start switches them on again after a quiet
   // stop); off = follow off and music lights off. Nothing else turns on.
-  function followSwitch(on) {
+  //
+  // ear (with on): 'pi' (the default, as before) or 'room' (Room mic: music
+  // lights off and the hidden preset looks.ROOM_MIC on, so the lamp and bars
+  // run Govee's music mode; the engine paints it as any preset). Left out:
+  // the ear follow had last. Off with Room mic showing ends that preset; the
+  // engine then switches the lamp and bars off.
+  function followSwitch(on, ear) {
     if (typeof on !== 'boolean') throw Object.assign(new Error('send { "on": true } or { "on": false }'), { status: 400 });
+    if (ear !== undefined && ear !== 'pi' && ear !== 'room') throw Object.assign(new Error('"ear" is "pi" or "room"'), { status: 400 });
     const was = s.on;
-    const f = { follow: on, followPaused: false };
-    if (on && !s.on) Object.assign(f, { on: true, offReason: '', gaveWay: [] });
-    if (!on && s.on) Object.assign(f, { on: false, offReason: 'you', gaveWay: [] });
+    const e = on ? (ear || s.ear) : s.ear;
+    const f = { follow: on, ear: e, followPaused: false };
+    if (on && e === 'room') {
+      // A preset that ends music lights at once (offReason 'look'): nothing put back first.
+      Object.assign(f, { look: ROOM, lookAt: s.rev + 1 });
+      if (s.on) Object.assign(f, { on: false, offReason: 'look', gaveWay: [] });
+    } else {
+      if (on && !s.on) Object.assign(f, { on: true, offReason: '', gaveWay: [] });
+      if (!on && s.on) Object.assign(f, { on: false, offReason: 'you', gaveWay: [] });
+      if (s.look === ROOM) f.look = '';
+    }
     setAll(f, 'Lights follow switch');
     if (!was && s.on) onRev = s.rev;
-    log('music lights: follow switched ' + (on ? 'on' : 'off') + ' on a screen' + (was !== s.on ? ', music lights ' + (s.on ? 'on' : 'off') : ''));
+    log('music lights: follow switched ' + (on ? 'on (' + (e === 'room' ? 'Room mic' : 'Pi music') + ')' : 'off') + ' on a screen' + (was !== s.on ? ', music lights ' + (s.on ? 'on' : 'off') : ''));
     return status();
   }
 
@@ -427,11 +448,11 @@ function createStore(opt) {
   function roomView() {
     const fresh = !!engine && now() - engineAt < ENGINE_STALE_MS;
     const look = s.look ? lookById(s.look) : null;
-    const moodLook = !!s.look && (held.lookBy === 'mood' || !allLooks().some((l) => l.id === s.look));
+    const moodLook = !!s.look && s.look !== ROOM && (held.lookBy === 'mood' || !allLooks().some((l) => l.id === s.look));
     return {
       on: s.on, look: s.look, lookName: look ? look.name : '', lookBy: moodLook ? 'mood' : 'preset',
       by: s.on ? held.onBy : held.lookBy, onAt: held.onAt, lookAt: held.lookAt, at: s.on ? held.onAt : s.look ? held.lookAt : held.offAt,
-      offReason: s.offReason, gaveWay: s.gaveWay.slice(), follow: s.follow, followPaused: s.followPaused,
+      offReason: s.offReason, gaveWay: s.gaveWay.slice(), follow: s.follow, ear: s.ear, followPaused: s.followPaused,
       engine: fresh ? { running: true, state: engine.state, look: engine.look, lights: engine.lights.slice(), at: engineAt } : { running: false, at: engineAt }
     };
   }

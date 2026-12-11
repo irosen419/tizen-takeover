@@ -14,6 +14,14 @@
  *        app goes through the cloud, so the cloud knows it even when the
  *        engine's next frame lit the light again (power()).
  *
+ * Music mode (Follow music: Room mic): the light's own mic drives it. In the
+ * list it is type devices.capabilities.music_setting, instance "musicMode",
+ * a STRUCT whose fields name the modes (musicMode: [{ name, value }]),
+ * sensitivity (0-100), and on some lights autoColor and rgb. music(k) sends
+ * the first of MUSIC_PREFER the light has (else its first), sensitivity
+ * 100, and, where the light takes one, a fixed warm amber (Ian's rule for
+ * music lights: warm, no colour cycling) with autoColor off.
+ *
  * The device ids and option values come from that list at run time, never
  * from the repo. Lights are matched by model (govee.LIGHTS sku). The key is
  * GOVEE_API_KEY in pi/.env. Govee allows about 10 control calls a minute per
@@ -35,7 +43,9 @@ const MIN_GAP_MS = 6500;
 const LIST_EVERY_MS = 10 * 60 * 1000;
 const NAME_MAX = 60;
 const SLOW_DOWN_MS = 10 * 60 * 1000;    // after a 429, power() asks nothing for 10 minutes
-const POWER_PER_DAY = 4000;             // power() reads a day at most, so snapshots keep their share of Govee's ~10,000
+const POWER_PER_DAY = 4000;
+const MUSIC_PREFER = ['rhythm', 'calm', 'energic', 'spectrum', 'rolling'];
+const MUSIC_RGB = (255 << 16) + (120 << 8) + 0;   // the project's standard amber, 255,120,0             // power() reads a day at most, so snapshots keep their share of Govee's ~10,000
 
 function defaultHttp(method, path, body, key) {
   return new Promise((resolve, reject) => {
@@ -75,10 +85,33 @@ function readDevices(reply) {
       device: d.device,
       sku: d.sku,
       snapshots: opts.filter((o) => o && typeof o.name === 'string' && o.value !== undefined)
-        .map((o) => ({ name: o.name.slice(0, NAME_MAX), value: o.value }))
+        .map((o) => ({ name: o.name.slice(0, NAME_MAX), value: o.value })),
+      music: readMusic(caps)
     };
   });
   return out;
+}
+
+// The music mode capability: { modes: [{ name, value }], fields: { sensitivity, autoColor, rgb } } or null.
+function readMusic(caps) {
+  const c = caps.find((x) => x && x.type === 'devices.capabilities.music_setting' && x.instance === 'musicMode');
+  const fields = c && c.parameters && Array.isArray(c.parameters.fields) ? c.parameters.fields : [];
+  const f = (n) => fields.find((x) => x && x.fieldName === n);
+  const mm = f('musicMode');
+  const modes = mm && Array.isArray(mm.options) ? mm.options.filter((o) => o && typeof o.name === 'string' && o.value !== undefined)
+    .map((o) => ({ name: o.name.slice(0, NAME_MAX), value: o.value })) : [];
+  if (!modes.length) return null;
+  return { modes: modes, fields: { sensitivity: !!f('sensitivity'), autoColor: !!f('autoColor'), rgb: !!f('rgb') } };
+}
+
+// The value music() sends for a light's music capability (see the top).
+function musicValue(m) {
+  let pick = null;
+  for (let i = 0; i < MUSIC_PREFER.length && !pick; i++) pick = m.modes.find((x) => same(x.name, MUSIC_PREFER[i])) || null;
+  const v = { musicMode: (pick || m.modes[0]).value };
+  if (m.fields.sensitivity) v.sensitivity = 100;
+  if (m.fields.rgb) { v.rgb = MUSIC_RGB; if (m.fields.autoColor) v.autoColor = 0; }
+  return v;
 }
 
 // From a device state reply: true (on), false (off) or null (offline, unknown).
@@ -159,6 +192,33 @@ function createCloud(opt) {
     }
   }
 
+  // Govee's music mode on one light (Follow music: Room mic). Resolves true,
+  // or false with a log line. Same queue and gap as fire().
+  async function music(k, still) {
+    if (!key) { log('music lights: Room mic needs GOVEE_API_KEY in pi/.env'); return false; }
+    const ticket = {};
+    queued[k] = ticket;
+    let d = await list(false);
+    if (!(d[k] && d[k].music)) d = await list(true);
+    const m = d[k] && d[k].music;
+    if (!m) { log('music lights: the ' + govee.LIGHTS[k].name.toLowerCase() + ' has no music mode in Govee\'s cloud'); return false; }
+    const gap = (lastCall[k] || -Infinity) + MIN_GAP_MS - now();
+    if (gap > 0) await wait(gap);
+    if (queued[k] !== ticket) return false;
+    if (typeof still === 'function' && !still()) return false;
+    lastCall[k] = now();
+    try {
+      await request('POST', '/router/api/v1/device/control', {
+        requestId: crypto.randomBytes(8).toString('hex'),
+        payload: { sku: d[k].sku, device: d[k].device, capability: { type: 'devices.capabilities.music_setting', instance: 'musicMode', value: musicValue(m) } }
+      });
+      return true;
+    } catch (e) {
+      log('music lights: Govee did not take music mode for the ' + govee.LIGHTS[k].name.toLowerCase() + ' (' + e.message + ')');
+      return false;
+    }
+  }
+
   // Is this light on, as Govee's cloud knows it? true, false, or null (no
   // key, unknown light, offline, an error, or slowing down after a 429).
   let quietUntil = -Infinity;
@@ -182,7 +242,7 @@ function createCloud(opt) {
     }
   }
 
-  return { configured: !!key, list: list, snapshotNames: snapshotNames, fire: fire, power: power };
+  return { configured: !!key, list: list, snapshotNames: snapshotNames, fire: fire, music: music, power: power };
 }
 
-module.exports = { HOST: HOST, MIN_GAP_MS: MIN_GAP_MS, LIST_EVERY_MS: LIST_EVERY_MS, NAME_MAX: NAME_MAX, SLOW_DOWN_MS: SLOW_DOWN_MS, POWER_PER_DAY: POWER_PER_DAY, readDevices: readDevices, readPower: readPower, createCloud: createCloud };
+module.exports = { HOST: HOST, MIN_GAP_MS: MIN_GAP_MS, LIST_EVERY_MS: LIST_EVERY_MS, NAME_MAX: NAME_MAX, SLOW_DOWN_MS: SLOW_DOWN_MS, POWER_PER_DAY: POWER_PER_DAY, MUSIC_PREFER: MUSIC_PREFER, MUSIC_RGB: MUSIC_RGB, readDevices: readDevices, readMusic: readMusic, musicValue: musicValue, readPower: readPower, createCloud: createCloud };
