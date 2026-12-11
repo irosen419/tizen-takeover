@@ -556,6 +556,8 @@ function createRoomLooks(deps) {
       parts: PARTS.map((p) => ({ id: p, name: LABELS[p].name, es: LABELS[p].es })),
       include: Object.assign({}, include),
       favs: favs.slice(),
+      // The favourites' names, for Home Assistant's four favourite slots (dev/vibes-ha.js).
+      favNames: favs.map((id) => { const l = lookById(id); return { id: id, name: l ? l.name : id, es: l ? l.es : id }; }),
       can: can(),
       last: last ? Object.assign({}, last, { parts: Object.assign({}, last.parts) }) : null,
       // The Room switch: on or off, and the look On would put back.

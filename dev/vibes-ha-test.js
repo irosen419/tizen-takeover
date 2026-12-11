@@ -71,7 +71,8 @@ check('every sensor a file names is one a package makes: Home Assistant ids a RE
   // A REST sensor's entity id is its name, lower case, every run of other characters one underscore.
   const made = {};
   files.forEach((y) => {
-    const re = /^ {4}sensor:\n((?: {6}.*\n|\s*\n)*)/gm;
+    // REST sensors (under rest:, 4 spaces) and template sensors (under template:, 2 spaces).
+    const re = /^ {2,4}(?:- )?sensor:\n((?: {6}.*\n|\s*\n)*)/gm;
     let m;
     while ((m = re.exec(y))) {
       (m[1].match(/^ {6}- name: "([^"]+)"$/gm) || []).forEach((l) => {
@@ -80,7 +81,7 @@ check('every sensor a file names is one a package makes: Home Assistant ids a RE
       });
     }
   });
-  assert.deepStrictEqual(Object.keys(made).sort(), ['sensor.vibes_now', 'sensor.vibes_parts', 'sensor.vibes_room']);
+  assert.deepStrictEqual(Object.keys(made).sort(), ['sensor.vibes_favourite_1', 'sensor.vibes_favourite_2', 'sensor.vibes_favourite_3', 'sensor.vibes_favourite_4', 'sensor.vibes_now', 'sensor.vibes_parts', 'sensor.vibes_room']);
   const used = {};
   files.forEach((y) => (y.match(/sensor\.[a-z0-9_]+/g) || []).forEach((id) => { used[id] = true; }));
   Object.keys(used).forEach((id) => assert.ok(made[id], id + ' is named but no package makes it'));
@@ -127,14 +128,14 @@ check('whole room package: sensor.vibes_room, script.vibes_night_light and the h
   });
   // One script per look in the catalog (from pi/roomlooks.js), the favourite script, plus on and off per switch (four parts and the Room switch), each followed by a fresh read.
   const rl0 = require('../pi/roomlooks');
-  const n = rl0.LOOKS.length + 1 + 10;
+  const n = rl0.LOOKS.length + 1 + ha.FAV_SLOTS + 10;
   // The Room switch (Ian 12-10): off = every part off, on = the last look back; its state from the sensor's power attribute.
   assert.ok(y.indexOf('        unique_id: vibes_room_power\n') >= 0);
   assert.ok(y.indexOf('data: {"power": true}') >= 0 && y.indexOf('data: {"power": false}') >= 0);
   assert.ok(y.indexOf("state: \"{{ state_attr('sensor.vibes_room', 'power') == 'on' }}\"") >= 0);
   assert.deepStrictEqual(rl0.checkCommand({ power: 'false' }), { power: false });
   // Favourites: an attribute (not the list of looks: too big for the recorder) and a script with the look as a field.
-  assert.ok(y.indexOf('        json_attributes: [favs, parts, include, can, last, power, next]\n') >= 0);
+  assert.ok(y.indexOf('        json_attributes: [favs, favNames, parts, include, can, last, power, next]\n') >= 0);
   assert.ok(y.indexOf('  vibes_favourite:\n') >= 0 && y.indexOf('data: {"fav": "{{ look }}", "on": "{{ \'true\' if (favourite | default(true)) else \'false\' }}"}') >= 0);
   rl0.LOOKS.forEach((l) => assert.ok(y.indexOf('                value: ' + l.id + '\n') >= 0, 'favourite option ' + l.id));
   assert.deepStrictEqual(rl0.checkCommand({ fav: 'chill', on: 'true' }), { fav: 'chill', on: true });
@@ -189,6 +190,69 @@ check('whole room card: stock cards, the script and the four switches; nothing p
   assert.strictEqual((c.match(/^        name: "/gm) || []).length, all.length);
   const t = ha.roomPackageYaml({}) + c;
   assert.ok(!/\d+\.\d+\.\d+\.\d+|https?:\/\/|light\.|Bearer/.test(t));
+});
+
+check('favourite slots: four sensors from favNames and four scripts that run the nth favourite, nothing when empty', () => {
+  const y = ha.roomPackageYaml({});
+  assert.strictEqual(ha.FAV_SLOTS, 4);
+  for (let n = 1; n <= 4; n++) {
+    assert.ok(y.indexOf('  vibes_favourite_slot_' + n + ':\n') >= 0, 'script ' + n);
+    assert.ok(y.indexOf("look: \"{{ (state_attr('sensor.vibes_room', 'favs') or [])[" + (n - 1) + "] | default('') }}\"") >= 0, 'look ' + n);
+    assert.ok(y.indexOf('        unique_id: vibes_favourite_' + n + '\n') >= 0, 'sensor ' + n);
+  }
+  assert.strictEqual((y.match(/value_template: "\{\{ look != '' \}\}"/g) || []).length, 4);
+  // The hub sends the names the slot sensors read.
+  assert.ok(/json_attributes: \[favs, favNames,/.test(y));
+  assert.deepStrictEqual(require('../pi/roomlooks').checkCommand({ look: 'chill' }), { look: 'chill' });
+});
+
+check('toYaml: nested lists and maps, strings always quoted', () => {
+  assert.strictEqual(ha.toYaml({ a: 1, b: 'x: "y"', c: [{ d: true, e: [1, 'z'] }], f: [] }),
+    'a: 1\nb: "x: \\"y\\""\nc:\n  - d: true\n    e:\n      - 1\n      - "z"\nf: []');
+});
+
+['en', 'es'].forEach((lang) => check('Vibes dashboard (' + lang + '): every look once, only what the packages make, stock cards, hub paths only', () => {
+  const y = ha.dashboardYaml(lang);
+  const rl = require('../pi/roomlooks');
+  rl.LOOKS.forEach((l) => assert.strictEqual((y.match(new RegExp('perform_action: "script\\.vibes_' + l.id.replace(/-/g, '_') + '"\\n', 'g')) || []).length, 1, l.id));
+  // Names in the dashboard's language.
+  rl.LOOKS.forEach((l) => assert.ok(y.indexOf('name: ' + JSON.stringify(lang === 'es' ? l.es : l.name) + '\n') >= 0, l.id + ' name'));
+  // Everything it names is made by the generated packages.
+  const pk = ha.packageYaml({}) + ha.partsPackageYaml({}) + ha.roomPackageYaml({});
+  const made = {};
+  (pk.match(/^ {2}([a-z0-9_]+):$/gm) || []).forEach((k) => { made['script.' + k.trim().slice(0, -1)] = true; });
+  (pk.match(/unique_id: ([a-z0-9_]+)/g) || []).forEach((u) => { const id = u.split(' ')[1]; ['sensor.', 'switch.', 'light.'].forEach((d) => { made[d + id] = true; }); });
+  const used = {};
+  (y.match(/\b(?:script|sensor|switch|light)\.[a-z0-9_]+/g) || []).forEach((e) => { used[e] = true; });
+  Object.keys(used).forEach((e) => assert.ok(made[e], e + ' is used but no package makes it'));
+  ['switch.vibes_room_power', 'script.vibes_everything_off', 'script.vibes_undo', 'light.vibes_bar_2', 'sensor.vibes_favourite_4'].forEach((e) => assert.ok(used[e], e));
+  // Sync E: never a Govee scene, a shell command or a device straight.
+  assert.ok(!/scene\.|shell_command|govee|light\.turn_on|rest_command/i.test(y.replace(/^#.*$/gm, '')));
+  // Stock cards only.
+  (y.match(/^\s+(?:- )?type: "([a-z-]+)"$/gm) || []).forEach((t) => {
+    const k = /"([a-z-]+)"/.exec(t)[1];
+    assert.ok(['sections', 'grid', 'heading', 'markdown', 'button', 'tile', 'toggle', 'light-brightness'].indexOf(k) >= 0, k);
+  });
+  assert.ok(!/\d+\.\d+\.\d+\.\d+|https?:\/\/|Bearer|!secret/.test(y));
+  // The colour groups as headings, in the dashboard's language.
+  ha.colourGroups().forEach((g) => assert.ok(y.indexOf('heading: ' + JSON.stringify(ha.word({ warm: 'warm', red: 'red', green: 'green', blue: 'blue', music: 'movesMusic' }[g.id], lang)) + '\n') >= 0, g.id));
+}));
+
+check('Spanish dashboard: the hub\'s own Spanish from app/i18n.js; no English words left on its cards', () => {
+  const es = ha.dashboardYaml('es');
+  assert.strictEqual(ha.word('allOff', 'es'), 'Apagar todo');
+  assert.strictEqual(ha.word('room', 'es'), 'Sala');
+  assert.strictEqual(ha.word('follow', 'es'), 'Seguir la música');
+  Object.keys(ha.WORDS).forEach((k) => assert.ok(ha.word(k, 'es'), k));
+  ['"Everything off"', '"Undo"', '"Room"', '"Looks"', '"Favourites"', 'Floor lamp and bars', 'Not in use', '"Wall"', '"Kitchen"'].forEach((w) => assert.strictEqual(es.replace(/^#.*$/gm, '').indexOf(w), -1, w));
+  assert.ok(es.indexOf('title: "Vibras"') >= 0);
+});
+
+check('--out writes the two dashboards', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vibes-ha-'));
+  cp.execFileSync(process.execPath, [path.join(__dirname, 'vibes-ha.js'), '--out', dir]);
+  assert.ok(fs.existsSync(path.join(dir, ha.DASH)) && fs.existsSync(path.join(dir, ha.DASH_ES)));
+  fs.rmSync(dir, { recursive: true, force: true });
 });
 
 console.log('\n' + passed + ' passed, ' + failed + ' failed');

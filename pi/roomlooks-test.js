@@ -101,6 +101,8 @@ check('favourites: on and off, kept in the file in catalog order, unknown ids dr
   a.setFav('octane', true);
   a.setFav('chill', true);
   assert.deepStrictEqual(a.view().favs, ['chill', 'octane']);
+  // Their names too, for Home Assistant's favourite slots.
+  assert.deepStrictEqual(a.view().favNames, [{ id: 'chill', name: 'Chill', es: rl.lookById('chill').es }, { id: 'octane', name: rl.lookById('octane').name, es: rl.lookById('octane').es }]);
   a.setFav('chill', true);   // already: nothing changes
   assert.throws(() => a.setFav('disco', true), /fav must be a look id/);
   assert.throws(() => a.setFav('chill', 'yes'), /on must be true or false/);
