@@ -25,6 +25,9 @@
  *   POST /pantry/screen-ops   the same ops from the TV (no token; the same trust as the TV's
  *                        POST /grocery/ops: home addresses, a listed Origin, OPTIONS answered).
  *                        The pantry is also a live resource ("pantry") in /live/state
+ *   GET  /budget/glance  the phone's budget widget (budgetglance.js): the daily goal, its streak
+ *                        (as Budget lab counts it), today's spend and room, the last 28 days
+ *                        under or over; touch door (home and Tailscale), nothing logged
  *   GET  /spanish/progress   Flashcards progress (spanish.js, SQLite data/spanish.db):
  *                        { ok, today, cards: { id: [box, due, misses] }, intro, reviewed }; touch door
  *                        (home and Tailscale: the TV, the wall tablet, the phone), OPTIONS answered
@@ -211,6 +214,7 @@ const gcal = require('./gcal');
 const awws = require('./awws');
 const reachLib = require('./reach');
 const budget = require('./budget');
+const budgetglance = require('./budgetglance');
 const mailbox = require('./mailbox');
 const spotify = require('./spotify');
 const soloistws = require('./soloistws');
@@ -246,7 +250,7 @@ const prefs = require('./prefs');
 const screenreport = require('./screenreport');
 const moodsLib = require('./moods/controller');
 
-const SERVER_VERSION = '0.92.0';
+const SERVER_VERSION = '0.93.0';
 const PROTOCOL = 1;
 
 const DEFAULT_PORT = 8097;
@@ -3209,6 +3213,14 @@ function start(options) {
         }
       }, PRODUCT_BODY_LIMIT);
     }
+    if (route === '/budget/glance') {
+      // The phone's Home Screen widget (budgetglance.js): the goal streak and
+      // today's room only. A plain read; nothing logged.
+      const b = state.resources.budget && state.resources.budget.data;
+      try { return sendJson(res, 200, budgetglance.glance(b, localToday(), calTz), cors); } catch (e) {
+        return sendJson(res, 503, { ok: false, error: 'the budget math is not on this Pi' }, cors);
+      }
+    }
     if (route === '/spanish/progress') {
       // A plain read; nothing logged.
       try { return sendJson(res, 200, needSpanish().progress(), cors); } catch (e) { return fail(res, e, cors); }
@@ -3620,7 +3632,7 @@ function start(options) {
   // all reach it through touch(): touchAllowed (a private or Tailscale address
   // and an allowed Host), originOk (no Origin, a listed screen origin or the
   // hub's own host), then the Moods rate limit (moods.screenAllowed) in moodsScreenSet.
-  const TOUCH_ROUTES = { '/moods/set': 1, '/touch/state': 1, '/grocery/ops': 1, '/touch/todo/ops': 1, '/pantry/ops': 1, '/pantry/screen-ops': 1, '/products/lookup': 1, '/products/save': 1, '/spanish/progress': 1, '/spanish/ops': 1 };
+  const TOUCH_ROUTES = { '/budget/glance': 1, '/moods/set': 1, '/touch/state': 1, '/grocery/ops': 1, '/touch/todo/ops': 1, '/pantry/ops': 1, '/pantry/screen-ops': 1, '/products/lookup': 1, '/products/save': 1, '/spanish/progress': 1, '/spanish/ops': 1 };
 
   function handler(door) {
     return (req, res) => {
