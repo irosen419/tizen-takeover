@@ -27,7 +27,7 @@ function labPath() {
 // Loaded on the first read, so a missing app/ folder never stops the hub:
 // the route answers 503 then.
 let LAB = null;
-function lab() {
+function labMath() {
   if (!LAB) LAB = require(labPath());
   return LAB;
 }
@@ -43,7 +43,7 @@ function dateIn(iso, tz) {
 // data: the stored budget snapshot (pace.goals attached), today: 'YYYY-MM-DD'
 // in the Pi's time zone, tz: that time zone.
 function glance(data, today, tz) {
-  const LAB = lab();
+  const LAB = labMath();
   const d = data && typeof data === 'object' ? data : {};
   const t = LAB.goalTrend(d.pace || null, today);
   const lab = d.lab && typeof d.lab === 'object' ? d.lab : null;
