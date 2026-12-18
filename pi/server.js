@@ -3217,7 +3217,9 @@ function start(options) {
       // The phone's Home Screen widget (budgetglance.js): the goal streak and
       // today's room only. A plain read; nothing logged.
       const b = state.resources.budget && state.resources.budget.data;
-      return sendJson(res, 200, budgetglance.glance(b, localToday(), calTz), cors);
+      try { return sendJson(res, 200, budgetglance.glance(b, localToday(), calTz), cors); } catch (e) {
+        return sendJson(res, 503, { ok: false, error: 'the budget math is not on this Pi' }, cors);
+      }
     }
     if (route === '/spanish/progress') {
       // A plain read; nothing logged.
