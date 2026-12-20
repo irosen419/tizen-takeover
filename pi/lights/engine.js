@@ -19,9 +19,11 @@
  *   the others are put back. A light switched off (Alexa, the Govee app)
  *   is kept off: while On the engine asks Home Assistant to poll the lights
  *   (at most every 10 s) and Govee's cloud for power (as for a moving preset,
- *   below), and on giving way sends that light "off" twice at once and once
- *   more half a second later, so a frame already on its way cannot light it
- *   again; it is not put back (the hub is told: gave-way with off)
+ *   below: switched on in the cloud at the start, one off read holds that
+ *   light's frames and it is read again soon), and on giving way sends
+ *   that light "off" twice at once and once more half a second later, so a
+ *   frame already on its way cannot light it again; it is not put back (the
+ *   hub is told: gave-way with off)
  *   a paired preset (looks.js)   painted once (or drifting slowly) while
  *   music lights are off; music lights On pause it, and when they stop the
  *   preset is painted again instead of putting back what was saved. A light
@@ -215,6 +217,7 @@ function createEngine(o) {
   let firstReply = true;                 // the hub's first answer since the engine started
   let resuming = Promise.resolve();      // a restart's read of the lights before a moving preset carries on
   let musicCloudOn = {};                 // music lights: lights the cloud has shown on since they started
+  let musicLeftOff = {};                 // music lights ended: lights they left off (gave way, put back off)
   let offAgain = null;                   // music lights gave way to a switch-off: { at, keys } to send "off" once more
   let restoringNow = false;              // a put-back (or a preset after music) is on its way
   const cloud = o.cloud || { configured: false, fire: async () => false, music: async () => false, snapshotNames: async () => ({}) };
@@ -393,6 +396,7 @@ function createEngine(o) {
     colorHold = {};
     sentColors = {};
     musicCloudOn = {};
+    musicLeftOff = {};
     cloudOffOnce = '';
     offAgain = null;
     keys.forEach((k) => remember(k, [[47, 181, 163]]));
@@ -411,8 +415,29 @@ function createEngine(o) {
         o.send(k, govee.brightness(START_BRIGHTNESS));
       });
       watchFrom = now() + WATCH_SETTLE_MS;
+      musicSeesOn(myGen);
     });
     startCapture();
+  }
+
+  // Music lights: switch the lights on in Govee's cloud too (as a moving
+  // preset does, cloudSeesOn). Frames go over the LAN, which the cloud never
+  // hears of, so without this it reads them off all along and Alexa's off
+  // could never be seen (cloudOff believes an off only after an on).
+  function musicSeesOn(myGen) {
+    if (!cloudCan() || typeof cloud.turn !== 'function') return;
+    const mine = () => gen === myGen && session.isOn() && session.state() !== 'stopping';
+    keys.forEach((k) => {
+      cloud.turn(k, true, mine).then((ok) => {
+        if (!ok) return;
+        if (mine()) { if (musicCloudOn[k] !== true) musicCloudOn[k] = { from: now() + CLOUD_SETTLE_MS }; return; }
+        // Music lights ended while the "on" was on its way, leaving this
+        // light off: the cloud's on may have landed after that, so off again.
+        if (session.isOn()) return;
+        const L = looking && looking.def[k];
+        if (L && !L.keep ? L.off : musicLeftOff[k]) { o.send(k, govee.turn(false)); o.send(k, govee.turn(false)); }
+      }).catch(() => {});
+    });
   }
 
   function startCapture() {
@@ -506,6 +531,9 @@ function createEngine(o) {
     const myGen = gen;
     keys.forEach((k) => {
       const c = cols[k];
+      // Read off once by the cloud: no frames until it is read again (a frame
+      // would light it, and the cloud would never see the off twice).
+      if (k === cloudOffOnce) { delete lastSent[k]; return; }
       const sig = JSON.stringify(c);
       if (lastSent[k] === sig) return;
       lastSent[k] = sig;
@@ -540,14 +568,15 @@ function createEngine(o) {
         // A light the preset leaves as it is (a Vibes parts look) is put back
         // from its saved state, else switched off: never left on a music frame.
         const kept = keys.filter((k) => lookDef[k] && lookDef[k].keep);
-        kept.filter((k) => !saved[k]).forEach((k) => o.send(k, govee.turn(false)));
+        kept.filter((k) => !saved[k]).forEach((k) => { musicLeftOff[k] = true; o.send(k, govee.turn(false)); });
         return Promise.all(kept.filter((k) => saved[k]).map((k) => ha.restore(k, saved[k]))).then(() => 0);
       }
       const list = putBack.filter((k) => saved[k]);
       const missing = putBack.filter((k) => !saved[k]);
       // Without a saved state (no Home Assistant) the light is switched off,
       // as the demo did, rather than left on the last music color.
-      missing.forEach((k) => o.send(k, govee.turn(false)));
+      missing.forEach((k) => { musicLeftOff[k] = true; o.send(k, govee.turn(false)); });
+      list.forEach((k) => { if (saved[k].on === false) musicLeftOff[k] = true; });
       if (!putBack.length) return 0;
       return Promise.all(list.map((k) => ha.restore(k, saved[k]))).then((r) => {
         const n = r.filter(Boolean).length;
@@ -907,7 +936,7 @@ function createEngine(o) {
     const off = (offs || []).filter((k) => changed.indexOf(k) >= 0);
     log('music lights: gave way (' + changed.map((k) => govee.LIGHTS[k].name.toLowerCase() + ': ' + (why[k] || 'changed')).join(', ') + ')');
     if (off.length) {
-      off.forEach((k) => { o.send(k, govee.turn(false)); o.send(k, govee.turn(false)); });
+      off.forEach((k) => { musicLeftOff[k] = true; o.send(k, govee.turn(false)); o.send(k, govee.turn(false)); });
       offAgain = { at: now() + OFF_AGAIN_MS, keys: off.slice() };
       log('music lights: ' + names(off) + ' left off');
     }
