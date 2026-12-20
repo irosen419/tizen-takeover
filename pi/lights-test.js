@@ -1306,6 +1306,55 @@ async function main() {
     assert.strictEqual(turnsOff(g, 'lamp'), 0);
   });
 
+  await check('engine: a held light whose second cloud read has no answer gets its frames again (never left frozen)', async () => {
+    const g = realCloud();
+    hubLook(g, { look: 'magenta-wave' });
+    await tick(g, 1200);
+    g.t.now += engineLib.WATCH_SETTLE_MS;
+    await watchFor(g, 20000);
+    const n = g.cloudCalls.length;
+    g.power.lamp = false;
+    let t = 0;
+    while (g.cloudCalls.slice(n).every((c) => c.k !== 'lamp') && t < 40000) { await tick(g, engineLib.WATCH_EVERY_MS); await g.e.watch(); t += engineLib.WATCH_EVERY_MS; }
+    g.power.lamp = null;                     // offline, slowing down or the day's reads used up
+    const t0 = g.t.now;
+    await watchFor(g, 10000);
+    assert.ok(g.e.looking(), 'the preset carries on');
+    assert.ok(ptReals(g, 'lamp', t0 + engineLib.CLOUD_CONFIRM_MS).length > 0, 'frames to the lamp again');
+    assert.strictEqual(turnsOff(g, 'lamp'), 0);
+  });
+
+  await check('engine: off reads begun soon after the cloud took the preset\'s "on" (the cloud catching up) are not believed', async () => {
+    const power = { lamp: false, bars: false };
+    const g = cloudRig(power, 'off', { turn: async () => true }, true);   // took it, but still reads off for now
+    hubLook(g, { look: 'magenta-wave' });
+    await tick(g, 1200);
+    g.t.now += engineLib.WATCH_SETTLE_MS;
+    const t0 = g.t.now;
+    await watchFor(g, engineLib.CLOUD_SETTLE_MS - engineLib.WATCH_SETTLE_MS - 1200);
+    assert.ok(g.cloudCalls.length >= 1, 'the cloud was read');
+    power.lamp = true;
+    power.bars = true;
+    await watchFor(g, 30000);
+    assert.ok(g.e.looking(), 'the preset carries on');
+    assert.ok(ptReals(g, 'lamp', t0).length > 0 && ptReals(g, 'bars', t0).length > 0, 'frames kept going');
+    assert.strictEqual(turnsOff(g, 'lamp') + turnsOff(g, 'bars'), 0);
+  });
+
+  await check('engine: the cloud\'s "on" landing after a newer look switched that light off sends it off again', async () => {
+    const power = { lamp: false, bars: false };
+    let land = null;
+    const g = cloudRig(power, 'off', { turn: (k, on, still) => new Promise((r) => { if (k === 'lamp') land = () => r(true); else r(false); }) }, true);
+    hubLook(g, { look: 'magenta-wave' });
+    await tick(g, 200);
+    hubLook(g, { look: 'lamp-off' }, looksLib.check({ id: 'lamp-off', name: 'Lamp off', lamp: { off: true }, bars: { brightness: 40, color: [255, 120, 0] } }));
+    const n = turnsOff(g, 'lamp');            // the new look's own off
+    assert.ok(n >= 1);
+    land();
+    await tick(g, 200);
+    assert.ok(turnsOff(g, 'lamp') > n, 'the lamp is sent off again');
+  });
+
   await check('engine: a still preset switches nothing on in the cloud; a preset stopped before the cloud call drops it', async () => {
     const g = realCloud();
     hubLook(g, { look: 'magenta-dusk' });

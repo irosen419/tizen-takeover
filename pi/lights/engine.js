@@ -96,6 +96,7 @@ const START_BRIGHTNESS = 55;            // the demo's device brightness
 const LOOK_SEND_MS = [250, 1000];       // a preset's colors go out twice (UDP can drop one)
 const CLOUD_POWER_EVERY_MS = 15000;     // a moving preset: one light's power read from Govee's cloud, taking turns (at most 5,760 a day)
 const CLOUD_CONFIRM_MS = 3000;          // a light read off once: read again this soon (it gets no frames meanwhile)
+const CLOUD_SETTLE_MS = 10000;          // after the cloud took a light's "on": an off read begun sooner is not believed
 const AFTER_OFF_MS = 60000;             // after a switch-off stopped a preset: watch the other light this long
 const CLOUD_IDLE_EVERY_MS = 5 * 60000;  // the cloud answered nothing CLOUD_NULLS times in a row: ask this seldom
 const CLOUD_NULLS = 4;
@@ -610,7 +611,11 @@ function createEngine(o) {
     keys.forEach((k) => {
       if (!lit(mine.def, k) || !first[k].colors) return;   // a snapshot or music light: the cloud sent it
       cloud.turn(k, true, () => looking === mine).then((ok) => {
-        if (ok && looking === mine) mine.cloudOn[k] = true;
+        if (!ok) return;
+        if (looking === mine) { if (mine.cloudOn[k] !== true) mine.cloudOn[k] = { from: now() + CLOUD_SETTLE_MS }; return; }
+        // A newer look switched this light off while the "on" was on its
+        // way: the cloud's on may have landed after it, so off again.
+        if (looking && looking.def[k] && looking.def[k].off) { o.send(k, govee.turn(false)); o.send(k, govee.turn(false)); }
       }).catch(() => {});
     });
   }
@@ -757,19 +762,26 @@ function createEngine(o) {
 
   // One light's power from Govee's cloud, taking turns, at most every
   // CLOUD_POWER_EVERY_MS. Returns that light when it is off after the cloud
-  // showed it on (an off from outside: the engine itself only goes through
-  // the cloud for snapshots), else ''.
+  // showed it on (an off from outside: the engine itself only switches a
+  // light on there, cloudSeesOn), else ''. seenOn[k]: true (read on), or
+  // { from } (the cloud took the engine's "on": off reads begun before
+  // from may be the cloud catching up, and are not believed).
   async function cloudOff(seenOn, list) {
     const confirming = !!cloudOffOnce && list.indexOf(cloudOffOnce) >= 0;
     const every = confirming ? CLOUD_CONFIRM_MS : cloudNulls >= CLOUD_NULLS ? CLOUD_IDLE_EVERY_MS : CLOUD_POWER_EVERY_MS;
     if (!cloudCan() || !list.length || now() - cloudAt < every) return '';
-    cloudAt = now();
+    const askedAt = now();
+    cloudAt = askedAt;
     // A light read off once is read again next; else take turns.
     const k = list.indexOf(cloudOffOnce) >= 0 ? cloudOffOnce : list[cloudTurn++ % list.length];
     const on = await cloud.power(k);
     cloudNulls = on === null ? cloudNulls + 1 : 0;
-    if (on === true) { seenOn[k] = true; if (cloudOffOnce === k) cloudOffOnce = ''; }
+    // On, or no answer (offline, slowing down, the day's reads used up): a
+    // held light gets its frames again rather than stay frozen.
+    if (on !== false && cloudOffOnce === k) cloudOffOnce = '';
+    if (on === true) seenOn[k] = true;
     if (on !== false || !seenOn[k]) return '';
+    if (seenOn[k] !== true && askedAt < seenOn[k].from) return '';
     if (cloudOffOnce !== k) { cloudOffOnce = k; return ''; }   // once could be the cloud catching up late
     cloudOffOnce = '';
     return k;
@@ -1131,6 +1143,7 @@ module.exports = {
   WATCH_SETTLE_MS: WATCH_SETTLE_MS,
   CLOUD_POWER_EVERY_MS: CLOUD_POWER_EVERY_MS,
   CLOUD_CONFIRM_MS: CLOUD_CONFIRM_MS,
+  CLOUD_SETTLE_MS: CLOUD_SETTLE_MS,
   AFTER_OFF_MS: AFTER_OFF_MS,
   HA_REFRESH_EVERY_MS: HA_REFRESH_EVERY_MS,
   OFF_AGAIN_MS: OFF_AGAIN_MS,
