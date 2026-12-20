@@ -435,6 +435,7 @@ function createEngine(o) {
         // light off: the cloud's on may have landed after that, so off again.
         if (session.isOn()) return;
         const L = looking && looking.def[k];
+        if (looking && lit(looking.def, k)) return;      // a preset painted since lights it
         if (L && !L.keep ? L.off : musicLeftOff[k]) { o.send(k, govee.turn(false)); o.send(k, govee.turn(false)); }
       }).catch(() => {});
     });
@@ -569,6 +570,7 @@ function createEngine(o) {
         // from its saved state, else switched off: never left on a music frame.
         const kept = keys.filter((k) => lookDef[k] && lookDef[k].keep);
         kept.filter((k) => !saved[k]).forEach((k) => { musicLeftOff[k] = true; o.send(k, govee.turn(false)); });
+        kept.forEach((k) => { if (saved[k] && saved[k].on === false) musicLeftOff[k] = true; });
         return Promise.all(kept.filter((k) => saved[k]).map((k) => ha.restore(k, saved[k]))).then(() => 0);
       }
       const list = putBack.filter((k) => saved[k]);
@@ -803,14 +805,20 @@ function createEngine(o) {
     cloudAt = askedAt;
     // A light read off once is read again next; else take turns.
     const k = list.indexOf(cloudOffOnce) >= 0 ? cloudOffOnce : list[cloudTurn++ % list.length];
+    const g0 = gen;
     const on = await cloud.power(k);
     cloudNulls = on === null ? cloudNulls + 1 : 0;
+    // Music lights or a preset started or stopped while it was asked: the
+    // answer belongs to what showed before (it must not hold a light now).
+    if (gen !== g0) return '';
     // On, or no answer (offline, slowing down, the day's reads used up): a
     // held light gets its frames again rather than stay frozen.
     if (on !== false && cloudOffOnce === k) cloudOffOnce = '';
     if (on === true) seenOn[k] = true;
-    if (on !== false || !seenOn[k]) return '';
-    if (seenOn[k] !== true && askedAt < seenOn[k].from) return '';
+    if (on !== false) return '';
+    // Off, but the cloud never showed (or took) it on, or took the "on" only
+    // just now: not believed, and a held light gets its frames again.
+    if (!seenOn[k] || (seenOn[k] !== true && askedAt < seenOn[k].from)) { if (cloudOffOnce === k) cloudOffOnce = ''; return ''; }
     if (cloudOffOnce !== k) { cloudOffOnce = k; return ''; }   // once could be the cloud catching up late
     cloudOffOnce = '';
     return k;

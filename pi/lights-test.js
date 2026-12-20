@@ -1512,6 +1512,46 @@ async function main() {
     assert.strictEqual(turnsOff(g, 'lamp'), 0);
   });
 
+  await check('engine: music lights: a held lamp whose second cloud read has no answer gets its frames again (never left frozen)', async () => {
+    const g = realCloud('off');
+    await musicOn(g);
+    await watchFor(g, 30000);
+    const n = g.cloudCalls.length;
+    g.power.lamp = false;
+    let t = 0;
+    while (g.cloudCalls.slice(n).every((c) => c.k !== 'lamp') && t < 40000) { await tick(g, engineLib.WATCH_EVERY_MS); await g.e.watch(); t += engineLib.WATCH_EVERY_MS; }
+    g.power.lamp = null;                     // offline, slowing down or the day's reads used up
+    const t0 = g.t.now;
+    await watchFor(g, 10000);
+    assert.notStrictEqual(g.e.session.state(), 'off', 'music lights carry on');
+    assert.ok(ptReals(g, 'lamp', t0 + engineLib.CLOUD_CONFIRM_MS).length > 0, 'frames to the lamp again');
+    assert.strictEqual(turnsOff(g, 'lamp'), 0);
+  });
+
+  await check('engine: a preset\'s cloud read answering after music lights started holds no light for them', async () => {
+    const power = { lamp: true, bars: true };
+    let answer = null;
+    let slow = false;
+    const g = cloudRig(power, 'off', { turn: async () => true, power: async (k) => { g.cloudCalls.push({ k: k, t: g.t.now }); return slow ? new Promise((r) => { answer = () => r(false); }) : power[k]; } }, true);
+    hubLook(g, { look: 'magenta-wave' });
+    await tick(g, 1200);
+    g.t.now += engineLib.WATCH_SETTLE_MS;
+    await watchFor(g, 40000);                // both read on
+    assert.ok(g.e.looking());
+    slow = true;
+    let w = null;
+    for (let i = 0; i < 10 && !answer; i++) { await tick(g, engineLib.WATCH_EVERY_MS); w = g.e.watch(); await new Promise((r) => setImmediate(r)); }
+    await new Promise((r) => setImmediate(r));
+    assert.ok(answer, 'the cloud was asked');
+    hubLook(g, { look: '', on: true });      // music lights on meanwhile
+    answer();
+    await w;
+    await g.e.settled();
+    const t0 = g.t.now;
+    for (let i = 0; i < 20; i++) { g.t.now += 100; g.e.idle(); }
+    assert.ok(ptReals(g, 'lamp', t0 + 1).length > 0 && ptReals(g, 'bars', t0 + 1).length > 0, 'frames to both lights');
+  });
+
   await check('engine: music lights: off reads begun soon after the cloud took the "on" (the cloud catching up) are not believed', async () => {
     const power = { lamp: false, bars: false };
     const g = cloudRig(power, 'off', { turn: async () => true }, true);   // took it, but still reads off for now
