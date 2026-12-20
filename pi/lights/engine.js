@@ -31,8 +31,13 @@
  *   again, so while one moves the engine asks Home Assistant to poll the
  *   lights (Home Assistant takes it at most every 10 s) and Govee's cloud
  *   (GOVEE_API_KEY) whether each light is on, one light every
- *   CLOUD_POWER_EVERY_MS (an off must read twice in a row); so it can take
- *   up to about a minute.
+ *   CLOUD_POWER_EVERY_MS. An off must read twice in a row: after the first,
+ *   that light gets no frames (they would light it again and the cloud
+ *   would see it on) and is read again CLOUD_CONFIRM_MS later; on again, its
+ *   frames carry on. So it can take up to about half a minute. The cloud
+ *   only knows a light is on when the cloud switched it on, so at the start
+ *   a moving preset switches its LAN-painted lights on there too
+ *   (cloud.turn); without that, Alexa's off could never be seen.
  *   after a restart (a deploy, a reboot) a moving preset reads the lights
  *   first (Home Assistant, else Govee's cloud): one seen off means the preset
  *   was switched off while the engine was away, so it is not carried on and
@@ -90,6 +95,8 @@ const CAPTURE_RETRY_MS = 30000;
 const START_BRIGHTNESS = 55;            // the demo's device brightness
 const LOOK_SEND_MS = [250, 1000];       // a preset's colors go out twice (UDP can drop one)
 const CLOUD_POWER_EVERY_MS = 15000;     // a moving preset: one light's power read from Govee's cloud, taking turns (at most 5,760 a day)
+const CLOUD_CONFIRM_MS = 3000;          // a light read off once: read again this soon (it gets no frames meanwhile)
+const CLOUD_SETTLE_MS = 10000;          // after the cloud took a light's "on": an off read begun sooner is not believed
 const AFTER_OFF_MS = 60000;             // after a switch-off stopped a preset: watch the other light this long
 const CLOUD_IDLE_EVERY_MS = 5 * 60000;  // the cloud answered nothing CLOUD_NULLS times in a row: ask this seldom
 const CLOUD_NULLS = 4;
@@ -567,8 +574,9 @@ function createEngine(o) {
     afterOff = null;
     offAgain = null;
     cloudOffOnce = '';
-    if (resume) return;
     const mine = looking;
+    cloudSeesOn(mine, first);
+    if (resume) return;
     keys.forEach((k) => {
       // The Vibes parts look (parts.js): a light switched off, or left as it is.
       if (first[k].keep) return;
@@ -591,6 +599,24 @@ function createEngine(o) {
       // Leaves any scene or music mode (a lit section, not a bar shown dark).
       o.send(k, govee.colorwc(first[k].colors.find((c) => Math.max(c[0], c[1], c[2]) > 0) || first[k].colors[0]));
       o.send(k, govee.brightness(first[k].brightness));
+    });
+  }
+
+  // A moving preset: switch its LAN-painted lights on in Govee's cloud too.
+  // The cloud only learns a light is on from its own commands (frames over
+  // the LAN do not tell it), and an off is only believed after the cloud has
+  // seen that light on. A light the cloud took is counted as seen on.
+  function cloudSeesOn(mine, first) {
+    if (mine.def.motion === 'still' || !cloudCan() || typeof cloud.turn !== 'function') return;
+    keys.forEach((k) => {
+      if (!lit(mine.def, k) || !first[k].colors) return;   // a snapshot or music light: the cloud sent it
+      cloud.turn(k, true, () => looking === mine).then((ok) => {
+        if (!ok) return;
+        if (looking === mine) { if (mine.cloudOn[k] !== true) mine.cloudOn[k] = { from: now() + CLOUD_SETTLE_MS }; return; }
+        // A newer look switched this light off while the "on" was on its
+        // way: the cloud's on may have landed after it, so off again.
+        if (looking && looking.def[k] && looking.def[k].off) { o.send(k, govee.turn(false)); o.send(k, govee.turn(false)); }
+      }).catch(() => {});
     });
   }
 
@@ -650,6 +676,9 @@ function createEngine(o) {
     const r = looksLib.resolve(looking.def, now() - looking.start);
     keys.forEach((k) => {
       if (!r[k].colors) return;                      // a snapshot light
+      // Read off once by the cloud: no frames until it is read again (a frame
+      // would light it, and the cloud would never see the off twice).
+      if (k === cloudOffOnce) { delete looking.last[k]; return; }
       const sig = JSON.stringify(r[k].colors);
       if (!force && looking.last[k] === sig) return;
       looking.last[k] = sig;
@@ -733,18 +762,26 @@ function createEngine(o) {
 
   // One light's power from Govee's cloud, taking turns, at most every
   // CLOUD_POWER_EVERY_MS. Returns that light when it is off after the cloud
-  // showed it on (an off from outside: the engine itself only goes through
-  // the cloud for snapshots), else ''.
+  // showed it on (an off from outside: the engine itself only switches a
+  // light on there, cloudSeesOn), else ''. seenOn[k]: true (read on), or
+  // { from } (the cloud took the engine's "on": off reads begun before
+  // from may be the cloud catching up, and are not believed).
   async function cloudOff(seenOn, list) {
-    const every = cloudNulls >= CLOUD_NULLS ? CLOUD_IDLE_EVERY_MS : CLOUD_POWER_EVERY_MS;
+    const confirming = !!cloudOffOnce && list.indexOf(cloudOffOnce) >= 0;
+    const every = confirming ? CLOUD_CONFIRM_MS : cloudNulls >= CLOUD_NULLS ? CLOUD_IDLE_EVERY_MS : CLOUD_POWER_EVERY_MS;
     if (!cloudCan() || !list.length || now() - cloudAt < every) return '';
-    cloudAt = now();
+    const askedAt = now();
+    cloudAt = askedAt;
     // A light read off once is read again next; else take turns.
     const k = list.indexOf(cloudOffOnce) >= 0 ? cloudOffOnce : list[cloudTurn++ % list.length];
     const on = await cloud.power(k);
     cloudNulls = on === null ? cloudNulls + 1 : 0;
-    if (on === true) { seenOn[k] = true; if (cloudOffOnce === k) cloudOffOnce = ''; }
+    // On, or no answer (offline, slowing down, the day's reads used up): a
+    // held light gets its frames again rather than stay frozen.
+    if (on !== false && cloudOffOnce === k) cloudOffOnce = '';
+    if (on === true) seenOn[k] = true;
     if (on !== false || !seenOn[k]) return '';
+    if (seenOn[k] !== true && askedAt < seenOn[k].from) return '';
     if (cloudOffOnce !== k) { cloudOffOnce = k; return ''; }   // once could be the cloud catching up late
     cloudOffOnce = '';
     return k;
@@ -1105,6 +1142,8 @@ module.exports = {
   WATCH_EVERY_MS: WATCH_EVERY_MS,
   WATCH_SETTLE_MS: WATCH_SETTLE_MS,
   CLOUD_POWER_EVERY_MS: CLOUD_POWER_EVERY_MS,
+  CLOUD_CONFIRM_MS: CLOUD_CONFIRM_MS,
+  CLOUD_SETTLE_MS: CLOUD_SETTLE_MS,
   AFTER_OFF_MS: AFTER_OFF_MS,
   HA_REFRESH_EVERY_MS: HA_REFRESH_EVERY_MS,
   OFF_AGAIN_MS: OFF_AGAIN_MS,

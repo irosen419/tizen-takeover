@@ -9,6 +9,10 @@
  *        "snapshot" ({ name, value })
  *   POST /router/api/v1/device/control   { sku, device, capability: { type,
  *        instance: "snapshot", value } }
+ *   POST /router/api/v1/device/control   { ..., capability: { type:
+ *        "devices.capabilities.on_off", instance: "powerSwitch", value: 1 } }:
+ *        a moving preset's LAN-painted light switched on in the cloud too, so
+ *        the cloud has seen it on and can see Alexa's off later (turn()).
  *   POST /router/api/v1/device/state     { sku, device }: is the light on
  *        (powerSwitch), as the cloud knows it. An off from Alexa or the Govee
  *        app goes through the cloud, so the cloud knows it even when the
@@ -219,6 +223,34 @@ function createCloud(opt) {
     }
   }
 
+  // Switch one light on or off through the cloud, so the cloud's own idea of
+  // its power matches (a light lit only over the LAN can still read off
+  // there). Resolves true, or false with a log line. Its own queue (a waiting
+  // snapshot is not replaced), the same 6.5 s gap per light.
+  async function turn(k, on, still) {
+    if (!key) return false;
+    const q = 'turn:' + k;
+    const ticket = {};
+    queued[q] = ticket;
+    const d = await list(false);
+    if (!d[k]) return false;
+    const gap = (lastCall[k] || -Infinity) + MIN_GAP_MS - now();
+    if (gap > 0) await wait(gap);
+    if (queued[q] !== ticket) return false;
+    if (typeof still === 'function' && !still()) return false;
+    lastCall[k] = now();
+    try {
+      await request('POST', '/router/api/v1/device/control', {
+        requestId: crypto.randomBytes(8).toString('hex'),
+        payload: { sku: d[k].sku, device: d[k].device, capability: { type: 'devices.capabilities.on_off', instance: 'powerSwitch', value: on ? 1 : 0 } }
+      });
+      return true;
+    } catch (e) {
+      log('music lights: Govee did not take ' + (on ? 'on' : 'off') + ' for the ' + govee.LIGHTS[k].name.toLowerCase() + ' (' + e.message + ')');
+      return false;
+    }
+  }
+
   // Is this light on, as Govee's cloud knows it? true, false, or null (no
   // key, unknown light, offline, an error, or slowing down after a 429).
   let quietUntil = -Infinity;
@@ -242,7 +274,7 @@ function createCloud(opt) {
     }
   }
 
-  return { configured: !!key, list: list, snapshotNames: snapshotNames, fire: fire, music: music, power: power };
+  return { configured: !!key, list: list, snapshotNames: snapshotNames, fire: fire, music: music, turn: turn, power: power };
 }
 
 module.exports = { HOST: HOST, MIN_GAP_MS: MIN_GAP_MS, LIST_EVERY_MS: LIST_EVERY_MS, NAME_MAX: NAME_MAX, SLOW_DOWN_MS: SLOW_DOWN_MS, POWER_PER_DAY: POWER_PER_DAY, MUSIC_PREFER: MUSIC_PREFER, MUSIC_RGB: MUSIC_RGB, readDevices: readDevices, readMusic: readMusic, musicValue: musicValue, readPower: readPower, createCloud: createCloud };

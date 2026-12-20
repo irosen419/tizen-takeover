@@ -1891,7 +1891,7 @@ function lightsLookLines(st) {
 function lightsLookText(st, id) {
   const s = st.settings;
   const e = st.engine || {};
-  if (!id) return 'No preset on; the lights stay as they are.';
+  if (!id) return 'Preset off; the lights stay as they are.';
   let t = lightsLookName(st, id) + ' on the lamp and light bars' + (s.offReason === 'look' ? '; music lights stopped.' : '.');
   if (!e.running) t += ' The music lights engine is not running, so nothing changes yet (systemctl --user status music-lights).';
   return t;

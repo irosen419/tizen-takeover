@@ -1112,7 +1112,9 @@ async function main() {
   });
 
   // An engine whose Govee cloud says whether each light is on (power).
-  const cloudRig = (power, haWatch) => {
+  // extra: more of the cloud (turn); relight: a frame (ptReal) lights the
+  // light again, as Home Assistant reads it (the real lamp does that).
+  const cloudRig = (power, haWatch, extra, relight) => {
     const g = rig();
     if (haWatch) g.ha.watch = haWatch;
     g.cloudCalls = [];
@@ -1122,9 +1124,10 @@ async function main() {
         const msg = JSON.parse(buf.toString()).msg;
         g.sent.push({ k: k, t: g.t.now, msg: msg });
         if (g.ha.states[k] && msg.cmd === 'brightness') g.ha.states[k] = { on: true, available: true, brightness: Math.round(msg.data.value * 2.55), colorMode: 'rgb', rgb: [47, 181, 163], kelvin: null, effect: null };
+        if (relight && g.ha.states[k] && msg.cmd === 'ptReal') g.ha.states[k] = Object.assign({}, g.ha.states[k], { on: true });
       },
       ha: g.ha, now: () => g.t.now, log: (s) => g.logs.push(s), capture: null, delayMs: 0,
-      cloud: { configured: true, fire: async () => true, snapshotNames: async () => ({}), power: async (k) => { g.cloudCalls.push({ k: k, t: g.t.now }); return power[k]; } }
+      cloud: Object.assign({ configured: true, fire: async () => true, snapshotNames: async () => ({}), power: async (k) => { g.cloudCalls.push({ k: k, t: g.t.now }); return power[k]; } }, extra || {})
     });
     return g;
   };
@@ -1224,6 +1227,143 @@ async function main() {
     s.ha.states.lamp = Object.assign({}, s.ha.states.lamp, { on: false });
     assert.deepStrictEqual(await s.e.watch(), ['lamp']);
     assert.strictEqual(s.e.looking(), null);
+  });
+
+  // Govee's cloud as it really is: it knows only what went through it (the
+  // preset's LAN frames never tell it), so it starts out reading off.
+  const realCloud = (haWatch) => {
+    const power = { lamp: false, bars: false };
+    const turns = [];
+    const g = cloudRig(power, haWatch, { turn: async (k, on, still) => { turns.push({ k: k, on: on, still: still }); if (still && !still()) return false; power[k] = on; return true; } }, true);
+    g.power = power;
+    g.turns = turns;
+    return g;
+  };
+
+  await check('engine: Alexa\'s off during a moving preset: the cloud is told on at the start, one off read holds the lamp\'s frames, a second read soon after stops the preset and leaves the lamp off', async () => {
+    const g = realCloud();
+    hubLook(g, { look: 'magenta-wave' });
+    await tick(g, 1200);
+    assert.deepStrictEqual(g.turns.map((x) => x.k + ':' + x.on).sort(), ['bars:true', 'lamp:true'], 'both LAN-painted lights switched on in the cloud');
+    g.t.now += engineLib.WATCH_SETTLE_MS;
+    await watchFor(g, 20000);
+    assert.ok(g.e.looking(), 'still on');
+    g.power.lamp = false;                    // Alexa: the floor lamp off (through Govee's cloud)
+    g.ha.states.lamp = Object.assign({}, g.ha.states.lamp, { on: false });
+    const t0 = g.t.now;
+    let heldAt = -1;
+    for (let t = 0; t < 40000 && g.e.looking(); t += engineLib.WATCH_EVERY_MS) {
+      await tick(g, engineLib.WATCH_EVERY_MS);
+      await g.e.watch();
+      if (heldAt < 0 && g.cloudCalls.some((c) => c.k === 'lamp' && c.t >= t0)) heldAt = g.t.now;
+    }
+    assert.strictEqual(g.e.looking(), null, 'preset stopped');
+    assert.ok(g.t.now - t0 <= 2 * engineLib.CLOUD_POWER_EVERY_MS + engineLib.CLOUD_CONFIRM_MS + engineLib.WATCH_EVERY_MS, 'stopped within ' + (g.t.now - t0) + ' ms');
+    const reads = g.cloudCalls.filter((c) => c.k === 'lamp' && c.t >= t0);
+    assert.strictEqual(reads.length, 2, 'two reads of the lamp');
+    assert.ok(reads[1].t - reads[0].t <= engineLib.CLOUD_CONFIRM_MS + engineLib.WATCH_EVERY_MS, 'the second read came soon: ' + (reads[1].t - reads[0].t) + ' ms');
+    assert.strictEqual(ptReals(g, 'lamp', reads[0].t + 1).length, 0, 'no frames to the lamp after the first off read');
+    assert.ok(ptReals(g, 'bars', reads[0].t + 1).length > 0, 'the bars kept moving meanwhile');
+    assert.ok(turnsOff(g, 'lamp', t0) >= 1, 'the lamp is sent off');
+    assert.strictEqual(turnsOff(g, 'bars', t0), 0, 'the bars are left alone');
+    assert.ok(g.logs.indexOf('music lights: preset stopped (floor lamp switched off another way); left off') >= 0, g.logs.join(' | '));
+    assert.deepStrictEqual(g.e.report().events.find((x) => x.type === 'look-changed').off, ['lamp']);
+    const t1 = g.t.now + 1;                  // a frame sent in the same moment as the stop is not after it
+    await tick(g, 5000);
+    assert.strictEqual(ptReals(g, 'lamp', t1).length + ptReals(g, 'bars', t1).length, 0, 'no more frames');
+  });
+
+  await check('engine: a moving preset\'s frames light Home Assistant\'s lamp again, but the held frames let its poll see the off too', async () => {
+    const g = realCloud('on');
+    hubLook(g, { look: 'magenta-wave' });
+    await tick(g, 1200);
+    g.t.now += engineLib.WATCH_SETTLE_MS;
+    await watchFor(g, 20000);
+    g.power.lamp = false;
+    g.ha.states.lamp = Object.assign({}, g.ha.states.lamp, { on: false });
+    await tick(g, 200);                      // the next frames light it again
+    assert.strictEqual(g.ha.states.lamp.on, true, 'Home Assistant reads it on again');
+    await watchFor(g, 40000);
+    assert.strictEqual(g.e.looking(), null, 'preset stopped');
+    assert.ok(turnsOff(g, 'lamp') >= 1);
+  });
+
+  await check('engine: one off read from a cloud catching up late holds the light only a moment; on again, its frames carry on', async () => {
+    const g = realCloud();
+    hubLook(g, { look: 'magenta-wave' });
+    await tick(g, 1200);
+    g.t.now += engineLib.WATCH_SETTLE_MS;
+    await watchFor(g, 20000);
+    const n = g.cloudCalls.length;
+    g.power.lamp = false;
+    let t = 0;
+    while (g.cloudCalls.slice(n).every((c) => c.k !== 'lamp') && t < 40000) { await tick(g, engineLib.WATCH_EVERY_MS); await g.e.watch(); t += engineLib.WATCH_EVERY_MS; }
+    g.power.lamp = true;                     // the next read: on after all
+    const t0 = g.t.now;
+    await watchFor(g, 10000);
+    assert.ok(g.e.looking(), 'the preset carries on');
+    assert.ok(ptReals(g, 'lamp', t0 + engineLib.CLOUD_CONFIRM_MS).length > 0, 'frames to the lamp again');
+    assert.strictEqual(turnsOff(g, 'lamp'), 0);
+  });
+
+  await check('engine: a held light whose second cloud read has no answer gets its frames again (never left frozen)', async () => {
+    const g = realCloud();
+    hubLook(g, { look: 'magenta-wave' });
+    await tick(g, 1200);
+    g.t.now += engineLib.WATCH_SETTLE_MS;
+    await watchFor(g, 20000);
+    const n = g.cloudCalls.length;
+    g.power.lamp = false;
+    let t = 0;
+    while (g.cloudCalls.slice(n).every((c) => c.k !== 'lamp') && t < 40000) { await tick(g, engineLib.WATCH_EVERY_MS); await g.e.watch(); t += engineLib.WATCH_EVERY_MS; }
+    g.power.lamp = null;                     // offline, slowing down or the day's reads used up
+    const t0 = g.t.now;
+    await watchFor(g, 10000);
+    assert.ok(g.e.looking(), 'the preset carries on');
+    assert.ok(ptReals(g, 'lamp', t0 + engineLib.CLOUD_CONFIRM_MS).length > 0, 'frames to the lamp again');
+    assert.strictEqual(turnsOff(g, 'lamp'), 0);
+  });
+
+  await check('engine: off reads begun soon after the cloud took the preset\'s "on" (the cloud catching up) are not believed', async () => {
+    const power = { lamp: false, bars: false };
+    const g = cloudRig(power, 'off', { turn: async () => true }, true);   // took it, but still reads off for now
+    hubLook(g, { look: 'magenta-wave' });
+    await tick(g, 1200);
+    g.t.now += engineLib.WATCH_SETTLE_MS;
+    const t0 = g.t.now;
+    await watchFor(g, engineLib.CLOUD_SETTLE_MS - engineLib.WATCH_SETTLE_MS - 1200);
+    assert.ok(g.cloudCalls.length >= 1, 'the cloud was read');
+    power.lamp = true;
+    power.bars = true;
+    await watchFor(g, 30000);
+    assert.ok(g.e.looking(), 'the preset carries on');
+    assert.ok(ptReals(g, 'lamp', t0).length > 0 && ptReals(g, 'bars', t0).length > 0, 'frames kept going');
+    assert.strictEqual(turnsOff(g, 'lamp') + turnsOff(g, 'bars'), 0);
+  });
+
+  await check('engine: the cloud\'s "on" landing after a newer look switched that light off sends it off again', async () => {
+    const power = { lamp: false, bars: false };
+    let land = null;
+    const g = cloudRig(power, 'off', { turn: (k, on, still) => new Promise((r) => { if (k === 'lamp') land = () => r(true); else r(false); }) }, true);
+    hubLook(g, { look: 'magenta-wave' });
+    await tick(g, 200);
+    hubLook(g, { look: 'lamp-off' }, looksLib.check({ id: 'lamp-off', name: 'Lamp off', lamp: { off: true }, bars: { brightness: 40, color: [255, 120, 0] } }));
+    const n = turnsOff(g, 'lamp');            // the new look's own off
+    assert.ok(n >= 1);
+    land();
+    await tick(g, 200);
+    assert.ok(turnsOff(g, 'lamp') > n, 'the lamp is sent off again');
+  });
+
+  await check('engine: a still preset switches nothing on in the cloud; a preset stopped before the cloud call drops it', async () => {
+    const g = realCloud();
+    hubLook(g, { look: 'magenta-dusk' });
+    await tick(g, 1200);
+    assert.deepStrictEqual(g.turns, [], 'still: nothing');
+    const m = realCloud();
+    hubLook(m, { look: 'magenta-wave' });
+    hubLook(m, { look: '' });
+    assert.ok(m.turns.length === 2 && m.turns.every((x) => x.still() === false), 'stopped: the cloud calls are dropped');
   });
 
   await check('engine: music lights switched on after a switch-off stopped a preset end the after-off watch', async () => {
@@ -1761,6 +1901,24 @@ async function main() {
     { sku: 'H6056', device: 'CC:DD', capabilities: [MUSIC_CAP([{ name: 'Spectrum', value: 6 }, { name: 'Rolling', value: 4 }])] }
   ] };
 
+  await check('cloud: turn() switches one light on in the cloud (powerSwitch), its own queue, 6.5 s apart from that light\'s last call', async () => {
+    const calls = [];
+    const t = { now: 100000 };
+    const waits = [];
+    const c = cloudLib.createCloud({
+      key: 'k', now: () => t.now, log: () => {},
+      wait: (ms) => { waits.push(ms); t.now += ms; return Promise.resolve(); },
+      http: async (m, p, b) => { calls.push({ m: m, p: p, b: b }); return m === 'GET' ? DEVICES : { code: 200 }; }
+    });
+    assert.strictEqual(await c.turn('lamp', true), true);
+    const ctl = calls.find((x) => x.m === 'POST');
+    assert.deepStrictEqual(ctl.b.payload, { sku: 'H6076', device: 'AA:BB', capability: { type: 'devices.capabilities.on_off', instance: 'powerSwitch', value: 1 } });
+    assert.strictEqual(await c.fire('lamp', 'Chill magenta and blue'), true);
+    assert.ok(waits[0] >= 6000, 'waited ' + waits[0]);
+    assert.strictEqual(await c.turn('lamp', true, () => false), false, 'dropped when the preset stopped');
+    assert.strictEqual(await cloudLib.createCloud({ key: '', log: () => {} }).turn('lamp', true), false);
+  });
+
   await check('cloud: Room mic\'s music mode: Rhythm first (else the light\'s first mode), sensitivity 100, warm amber with autoColor off where the light takes a colour; none: false', async () => {
     const calls = [];
     const t = { now: 100000 };
@@ -1882,7 +2040,7 @@ async function main() {
     };
     assert.match((await mail('lights.presets')).message, /octane {2}Octane/);
     assert.match((await mail('lights.preset', { id: 'rainforest' })).message, /^Rainforest on the lamp and light bars/);
-    assert.strictEqual((await mail('lights.preset', { id: 'off' })).message, 'No preset on; the lights stay as they are.');
+    assert.strictEqual((await mail('lights.preset', { id: 'off' })).message, 'Preset off; the lights stay as they are.');
     assert.throws(() => mailbox.checkEnvelope('lp-test-2', Buffer.from(JSON.stringify({ id: 'lp-test-2', created: new Date().toISOString(), cmd: 'lights.preset', args: {} })), Date.now()), /id/);
   });
 
