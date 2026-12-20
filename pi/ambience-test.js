@@ -445,7 +445,10 @@ async function main() {
     assert.ok(['ok', 'partial'].indexOf(r.json.result) >= 0, r.text);
     assert.ok(r.json.vibes && r.json.vibes.undo && r.json.vibes.undo.until > Date.now(), 'Undo is offered');
     await hub.ambience.poll();
-    assert.deepStrictEqual((await hub.data()).data.lights.filter((l) => l.on).map((l) => l.id), [], 'every room light off');
+    // Real lights go off; plugs (switches such as the Grow Lights) are left alone.
+    const after = (await hub.data()).data.lights;
+    assert.deepStrictEqual(after.filter((l) => l.on && l.kind !== 'switch').map((l) => l.id), [], 'every room light off');
+    assert.deepStrictEqual(after.filter((l) => l.kind === 'switch').map((l) => l.on), [true], 'the plug left on');
     assert.strictEqual(m.wledState().on, false, 'the wall off');
     // The live resource follows a moment later.
     await new Promise((res) => setTimeout(res, 300));
