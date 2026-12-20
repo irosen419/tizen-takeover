@@ -1472,6 +1472,123 @@ async function main() {
     assert.deepStrictEqual(g.ha.refreshes, [], 'Home Assistant noticing is off: no polls asked for');
   });
 
+  await check('engine: Alexa\'s off during music lights: the cloud is told on at the start, one off read holds the lamp\'s frames, a second read soon after gives way and leaves the lamp off', async () => {
+    const g = realCloud('off');              // the cloud alone (Home Assistant noticing off)
+    await musicOn(g);
+    assert.deepStrictEqual(g.turns.map((x) => x.k + ':' + x.on).sort(), ['bars:true', 'lamp:true'], 'both lights switched on in the cloud');
+    await watchFor(g, 30000);
+    assert.notStrictEqual(g.e.session.state(), 'off', 'both read on: still on');
+    g.power.lamp = false;                    // Alexa: the floor lamp off (through Govee's cloud)
+    const t0 = g.t.now;
+    for (let t = 0; t < 45000 && g.e.session.state() !== 'off'; t += engineLib.WATCH_EVERY_MS) { await tick(g, engineLib.WATCH_EVERY_MS); await g.e.watch(); }
+    assert.strictEqual(g.e.session.state(), 'off', 'gave way');
+    await tick(g, 1000);
+    assert.ok(g.t.now - t0 <= 2 * engineLib.CLOUD_POWER_EVERY_MS + engineLib.CLOUD_CONFIRM_MS + engineLib.WATCH_EVERY_MS, 'within ' + (g.t.now - t0) + ' ms');
+    const reads = g.cloudCalls.filter((c) => c.k === 'lamp' && c.t >= t0);
+    assert.strictEqual(reads.length, 2, 'two reads of the lamp');
+    assert.ok(reads[1].t - reads[0].t <= engineLib.CLOUD_CONFIRM_MS + engineLib.WATCH_EVERY_MS, 'the second read came soon: ' + (reads[1].t - reads[0].t) + ' ms');
+    assert.strictEqual(ptReals(g, 'lamp', reads[0].t + 1).length, 0, 'no frames to the lamp after the first off read');
+    assert.ok(ptReals(g, 'bars', reads[0].t + 1).length > 0, 'the bars kept following meanwhile');
+    assert.ok(turnsOff(g, 'lamp', t0) >= 3, 'the lamp is sent off (twice, then once more)');
+    assert.strictEqual(turnsOff(g, 'bars', t0), 0, 'the bars are put back, not switched off');
+    const ev = g.e.report().events.find((x) => x.type === 'gave-way');
+    assert.deepStrictEqual([ev.lights, ev.off], [['lamp'], ['lamp']]);
+    assert.ok(g.logs.indexOf('music lights: gave way (floor lamp: power)') >= 0, g.logs.join(' | '));
+  });
+
+  await check('engine: music lights: one off read from a cloud catching up late holds the lamp only a moment; on again, its frames carry on', async () => {
+    const g = realCloud('off');
+    await musicOn(g);
+    await watchFor(g, 30000);
+    const n = g.cloudCalls.length;
+    g.power.lamp = false;
+    let t = 0;
+    while (g.cloudCalls.slice(n).every((c) => c.k !== 'lamp') && t < 40000) { await tick(g, engineLib.WATCH_EVERY_MS); await g.e.watch(); t += engineLib.WATCH_EVERY_MS; }
+    g.power.lamp = true;                     // the next read: on after all
+    const t0 = g.t.now;
+    await watchFor(g, 10000);
+    assert.notStrictEqual(g.e.session.state(), 'off', 'music lights carry on');
+    assert.ok(ptReals(g, 'lamp', t0 + engineLib.CLOUD_CONFIRM_MS).length > 0, 'frames to the lamp again');
+    assert.strictEqual(turnsOff(g, 'lamp'), 0);
+  });
+
+  await check('engine: music lights: a held lamp whose second cloud read has no answer gets its frames again (never left frozen)', async () => {
+    const g = realCloud('off');
+    await musicOn(g);
+    await watchFor(g, 30000);
+    const n = g.cloudCalls.length;
+    g.power.lamp = false;
+    let t = 0;
+    while (g.cloudCalls.slice(n).every((c) => c.k !== 'lamp') && t < 40000) { await tick(g, engineLib.WATCH_EVERY_MS); await g.e.watch(); t += engineLib.WATCH_EVERY_MS; }
+    g.power.lamp = null;                     // offline, slowing down or the day's reads used up
+    const t0 = g.t.now;
+    await watchFor(g, 10000);
+    assert.notStrictEqual(g.e.session.state(), 'off', 'music lights carry on');
+    assert.ok(ptReals(g, 'lamp', t0 + engineLib.CLOUD_CONFIRM_MS).length > 0, 'frames to the lamp again');
+    assert.strictEqual(turnsOff(g, 'lamp'), 0);
+  });
+
+  await check('engine: a preset\'s cloud read answering after music lights started holds no light for them', async () => {
+    const power = { lamp: true, bars: true };
+    let answer = null;
+    let slow = false;
+    const g = cloudRig(power, 'off', { turn: async () => true, power: async (k) => { g.cloudCalls.push({ k: k, t: g.t.now }); return slow ? new Promise((r) => { answer = () => r(false); }) : power[k]; } }, true);
+    hubLook(g, { look: 'magenta-wave' });
+    await tick(g, 1200);
+    g.t.now += engineLib.WATCH_SETTLE_MS;
+    await watchFor(g, 40000);                // both read on
+    assert.ok(g.e.looking());
+    slow = true;
+    let w = null;
+    for (let i = 0; i < 10 && !answer; i++) { await tick(g, engineLib.WATCH_EVERY_MS); w = g.e.watch(); await new Promise((r) => setImmediate(r)); }
+    await new Promise((r) => setImmediate(r));
+    assert.ok(answer, 'the cloud was asked');
+    hubLook(g, { look: '', on: true });      // music lights on meanwhile
+    answer();
+    await w;
+    await g.e.settled();
+    const t0 = g.t.now;
+    for (let i = 0; i < 20; i++) { g.t.now += 100; g.e.idle(); }
+    assert.ok(ptReals(g, 'lamp', t0 + 1).length > 0 && ptReals(g, 'bars', t0 + 1).length > 0, 'frames to both lights');
+  });
+
+  await check('engine: music lights: off reads begun soon after the cloud took the "on" (the cloud catching up) are not believed', async () => {
+    const power = { lamp: false, bars: false };
+    const g = cloudRig(power, 'off', { turn: async () => true }, true);   // took it, but still reads off for now
+    await musicOn(g);
+    const t0 = g.t.now;
+    await watchFor(g, engineLib.CLOUD_SETTLE_MS - engineLib.WATCH_SETTLE_MS - 1000);
+    assert.ok(g.cloudCalls.length >= 1, 'the cloud was read');
+    power.lamp = true;
+    power.bars = true;
+    await watchFor(g, 30000);
+    assert.notStrictEqual(g.e.session.state(), 'off', 'music lights carry on');
+    assert.ok(ptReals(g, 'lamp', t0).length > 0 && ptReals(g, 'bars', t0).length > 0, 'frames kept going');
+    assert.strictEqual(turnsOff(g, 'lamp') + turnsOff(g, 'bars'), 0);
+  });
+
+  await check('engine: music lights: the cloud\'s "on" landing after they gave way with the lamp left off sends it off again; the bars put back are left alone; a stopped start drops its cloud calls', async () => {
+    const power = { lamp: false, bars: false };
+    const land = {};
+    const asked = [];
+    const g = cloudRig(power, undefined, { turn: (k, on, still) => new Promise((r) => { asked.push(still); land[k] = () => r(true); }) }, false);
+    g.ha.states.bars = Object.assign({}, LAMP_BEFORE);  // the bars were on before (put back on)
+    await musicOn(g);
+    assert.deepStrictEqual(Object.keys(land).sort(), ['bars', 'lamp']);
+    assert.deepStrictEqual(await g.e.watch(), []);       // notes how they are
+    g.ha.states.lamp = Object.assign({}, g.ha.states.lamp, { on: false });   // Alexa: lamp off (Home Assistant sees it)
+    assert.deepStrictEqual(await g.e.watch(), ['lamp']);
+    await tick(g, 1000);
+    assert.ok(asked.every((still) => still() === false), 'gave way: still() says stop');
+    const nl = turnsOff(g, 'lamp');
+    const nb = turnsOff(g, 'bars');
+    land.lamp();
+    land.bars();
+    await tick(g, 200);
+    assert.ok(turnsOff(g, 'lamp') > nl, 'the lamp is sent off again');
+    assert.strictEqual(turnsOff(g, 'bars'), nb, 'the bars (put back on) are left alone');
+  });
+
   await check('cloud: a failed device list is not read again for a minute; power reads stop at the daily cap', async () => {
     const t = { now: 100000 };
     let gets = 0;
