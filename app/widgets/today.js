@@ -805,10 +805,14 @@
     svgEl('circle', { cx: c, cy: c, r: R + 10, 'class': 'sund-face' }, svg);
     // Sunrise and sunset where the sun really is then (its hour angle), so
     // the sun meets the horizon at sunrise whatever the clock says.
-    var rp = dialPoint(c, R, sunAngle(s.today.rise, here)), sp = dialPoint(c, R, sunAngle(s.today.set, here));
+    var ra = sunAngle(s.today.rise, here), sa = sunAngle(s.today.set, here);
+    var rp = dialPoint(c, R, ra), sp = dialPoint(c, R, sa);
     var rx = rp[0].toFixed(1), ry = rp[1].toFixed(1), sx = sp[0].toFixed(1), sy = sp[1].toFixed(1);
-    svgEl('path', { d: 'M ' + sx + ' ' + sy + ' A ' + R + ' ' + R + ' 0 1 1 ' + rx + ' ' + ry, 'class': 'sund-night' }, svg);
-    svgEl('path', { d: 'M ' + rx + ' ' + ry + ' A ' + R + ' ' + R + ' 0 0 1 ' + sx + ' ' + sy, 'class': 'sund-day' }, svg);
+    // A summer day is more than half the ring: the day arc is then the
+    // long way round and the night the short one.
+    var longDay = ((sa - ra) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) > Math.PI;
+    svgEl('path', { d: 'M ' + sx + ' ' + sy + ' A ' + R + ' ' + R + ' 0 ' + (longDay ? 0 : 1) + ' 1 ' + rx + ' ' + ry, 'class': 'sund-night' }, svg);
+    svgEl('path', { d: 'M ' + rx + ' ' + ry + ' A ' + R + ' ' + R + ' 0 ' + (longDay ? 1 : 0) + ' 1 ' + sx + ' ' + sy, 'class': 'sund-day' }, svg);
     svgEl('line', { x1: (rp[0] - 10).toFixed(1), y1: ry, x2: (sp[0] + 10).toFixed(1), y2: sy, 'class': 'sund-horizon' }, svg);
     for (var h = 0; h < 24; h++) {
       var big = h % 6 === 0, a = (h - 12) * Math.PI / 12;

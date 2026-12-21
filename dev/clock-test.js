@@ -828,7 +828,8 @@ async function checkSunDial() {
 // The dial by the sky, not the clock: right now, wherever the test runs,
 // the sun and the moon sit at their hour angles, sunrise and sunset
 // either side of due south, (due south at the top,
-// clockwise), worked out here on their own, and the 12/24-hour choice
+// clockwise; the same formulas as the dial, so this checks how the dial
+// uses them), and the 12/24-hour choice
 // moves neither.
 function skyH(ms, lat, lon, body) {
   const rad = (x) => x * Math.PI / 180, deg = (x) => x * 180 / Math.PI;
@@ -872,6 +873,22 @@ async function checkSunDialSky() {
     // same amount (within a degree or so: the sun's declination drifts).
     assert(t.rise < 0 && t.set > 0 && Math.abs(t.rise + t.set) < 1.5, hours + 'h: sunrise at ' + t.rise.toFixed(1) + ', sunset at ' + t.set.toFixed(1));
     seen[hours] = t;
+    noErrors(page);
+    await page.context().close();
+  }
+  // Half a year on, so one of the two is a long (summer) day: the day arc
+  // runs along the ring over the top and the night arc under the bottom.
+  for (const at of [Date.now(), Date.now() + 182 * 86400000]) {
+    const page = await openHub({ face: 'sun', hours: '12', layout: [3, 2], at });
+    const arcs = await page.evaluate(() => {
+      const svg = document.querySelector('.cell[data-widget="today"] .sund-svg');
+      const mid = (cls) => { const p = svg.querySelector(cls); const q = p.getPointAtLength(p.getTotalLength() / 2); return { x: q.x, y: q.y }; };
+      return { day: mid('.sund-day'), night: mid('.sund-night') };
+    });
+    const r = (q) => Math.sqrt((q.x - 100) * (q.x - 100) + (q.y - 100) * (q.y - 100));
+    const name = new Date(at).toISOString().slice(0, 10);
+    assert(Math.abs(r(arcs.day) - 80) < 1 && arcs.day.y < 30, name + ': day arc off the ring ' + JSON.stringify(arcs.day));
+    assert(Math.abs(r(arcs.night) - 80) < 1 && arcs.night.y > 170, name + ': night arc off the ring ' + JSON.stringify(arcs.night));
     noErrors(page);
     await page.context().close();
   }
