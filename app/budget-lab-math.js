@@ -18,7 +18,7 @@
  *   HUB_BUDGET_LAB_MATH.makePref / readPref  the saved cap, as a keep amount
  *   HUB_BUDGET_LAB_MATH.holdStep(ms, mode)   the step for a held key
  *   HUB_BUDGET_LAB_MATH.runwayLine(runway)   the headroom step line
- *   HUB_BUDGET_LAB_MATH.goalTrend(pace, today)
+ *   HUB_BUDGET_LAB_MATH.goalTrend(pace, today, live)
  *                                            spending against the daily
  *                                            goal (pace.goals, by date), the
  *                                            averages and the 31 day series;
