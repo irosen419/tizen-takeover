@@ -755,9 +755,9 @@
   /* ---------- the 24-hour Sun dial (3x2 and bigger) ---------- */
 
   // The whole day on a dial: noon at the top, midnight at the bottom,
-  // morning on the left (east). The day (sunrise to sunset) is the warm
-  // part of the ring, the night the cool part, the dashed line between
-  // sunrise and sunset the horizon. The sun and the moon sit where they
+  // morning on the left (east), all by the sun, not the clock. The day
+  // (sunrise to sunset) is the warm part of the ring, the night the cool
+  // part, the dashed line between sunrise and sunset the horizon. The sun and the moon sit where they
   // really are (their hour angles: due south at the top), faint when
   // below the horizon. Beside it: the date, the next sunrise or sunset and
   // the next moonrise or moonset.
@@ -795,17 +795,17 @@
 
   function dialPoint(c, r, a) { return [c + r * Math.sin(a), c - r * Math.cos(a)]; }
 
-  // The angle (radians from the top, clockwise) of a clock time.
-  function dialAngle(ms) {
-    var d = new Date(ms);
-    return ((d.getHours() + d.getMinutes() / 60 + d.getSeconds() / 3600) - 12) * Math.PI / 12;
-  }
+  // The sun's angle on the dial at ms (radians from the top, clockwise):
+  // its hour angle, 0 when it is due south.
+  function sunAngle(ms, here) { return rad(skyPlace(ms, sunRaDec(j2000(ms)), here).H); }
 
   function drawDial(parent, ms, s, moon, phase) {
     var c = 100, R = 80, here = place();
     var svg = svgEl('svg', { viewBox: '8 8 184 184', 'class': 'sund-svg', focusable: 'false', 'aria-hidden': 'true' }, parent);
     svgEl('circle', { cx: c, cy: c, r: R + 10, 'class': 'sund-face' }, svg);
-    var rp = dialPoint(c, R, dialAngle(s.today.rise)), sp = dialPoint(c, R, dialAngle(s.today.set));
+    // Sunrise and sunset where the sun really is then (its hour angle), so
+    // the sun meets the horizon at sunrise whatever the clock says.
+    var rp = dialPoint(c, R, sunAngle(s.today.rise, here)), sp = dialPoint(c, R, sunAngle(s.today.set, here));
     var rx = rp[0].toFixed(1), ry = rp[1].toFixed(1), sx = sp[0].toFixed(1), sy = sp[1].toFixed(1);
     svgEl('path', { d: 'M ' + sx + ' ' + sy + ' A ' + R + ' ' + R + ' 0 1 1 ' + rx + ' ' + ry, 'class': 'sund-night' }, svg);
     svgEl('path', { d: 'M ' + rx + ' ' + ry + ' A ' + R + ' ' + R + ' 0 0 1 ' + sx + ' ' + sy, 'class': 'sund-day' }, svg);
@@ -824,7 +824,6 @@
     // so the top is due south (the sun there at solar noon, not 12:00 on
     // the clock) and the bottom due north. The clock's zone, summer time
     // and 12/24-hour choice don't move them.
-    var sunH = skyPlace(ms, sunRaDec(j2000(ms)), here).H;
     var mp = dialPoint(c, R, rad(moon.H));
     var mx = +mp[0].toFixed(1), my = +mp[1].toFixed(1);
     var mg = svgEl('g', { 'class': 'sund-moon' + (moon.alt > 0.125 ? '' : ' is-down') }, svg);
@@ -832,7 +831,7 @@
     svgEl('circle', { cx: mx, cy: my, r: 9, 'class': 'moon-dark' }, mg);
     var lit = moonLit(mx, my, 9, phase);
     if (lit) svgEl('path', { d: lit, 'class': 'moon-lit' }, mg);
-    var up = dialPoint(c, R, rad(sunH));
+    var up = dialPoint(c, R, sunAngle(ms, here));
     var sg = svgEl('g', { 'class': 'sund-sun' + (s.day ? '' : ' is-down') }, svg);
     svgEl('circle', { cx: up[0].toFixed(1), cy: up[1].toFixed(1), r: 17, 'class': 'sun-glow' }, sg);
     svgEl('circle', { cx: up[0].toFixed(1), cy: up[1].toFixed(1), r: 8.5, 'class': 'sun-disc' }, sg);
