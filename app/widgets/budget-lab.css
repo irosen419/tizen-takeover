@@ -123,6 +123,23 @@
 /* Guest mode: the plain look (green when under, hollow before a goal). */
 .hub-guest .bl-gpip.is-zero { background: transparent; border-color: var(--bu-hair); box-shadow: none; }
 .hub-guest .bl-gpip.is-zero.is-under { background: var(--bu-ok); border-color: var(--bu-ok); }
+/* Today, still in progress: a ring (green under so far, coral once over)
+   that breathes slowly, so it never reads as a finished day. */
+.bl-gpip.is-live {
+  background: transparent;
+  border-width: 0.14rem;
+  -webkit-animation: bl-live 2.4s ease-in-out infinite alternate;
+  animation: bl-live 2.4s ease-in-out infinite alternate;
+}
+.bl-gpip.is-live.is-under { background: transparent; border-color: var(--bu-ok); }
+.bl-gpip.is-live.is-over { background: var(--bu-neg); border-color: var(--bu-neg); }
+@-webkit-keyframes bl-live { from { opacity: 1; } to { opacity: 0.55; } }
+@keyframes bl-live { from { opacity: 1; } to { opacity: 0.55; } }
+@media (prefers-reduced-motion: reduce) {
+  .bl-gpip.is-live { -webkit-animation: none; animation: none; }
+}
+.bl-stay.is-neg,
+.bl-gsum-stay.is-neg { color: var(--bu-neg); }
 .bl-grun {
   margin-top: 0.25rem;
   font-size: 0.95rem;

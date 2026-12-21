@@ -7,8 +7,9 @@
  * Checks:
  *   - Budget lab tile: the day dots for Nov 4 and Nov 12 (and only those)
  *     are gold (is-zero), still green underneath (is-under);
- *   - today never gets a mark: with today's figure at $0 in the data, no
- *     dot, star or bar is drawn for it (every window ends yesterday);
+ *   - today is never gold: with today's figure at $0 in the data, no star
+ *     or bar is drawn for it, and its Budget lab dot is the live ring
+ *     (lab.spentToday so far), not a finished $0 day;
  *   - Spending tile and Trend page: a gold star per $0 day in place of the
  *     old dot, its lowest point just above the baseline, never below it;
  *   - Budget lab panel graph: a gold star per $0 day, no bar for it;
@@ -72,10 +73,12 @@ async function main() {
         const p = await page.evaluate(pips);
         assert(p.length === 14, 'dots: ' + p.length);
         const z = p.map((d, i) => /is-zero/.test(d.cls) ? i : -1).filter((i) => i >= 0);
-        // 14 dots, Nov 2 to Nov 15: Nov 4 is index 2, Nov 12 index 10.
-        assert(z.join() === '2,10', 'gold at ' + z.join());
-        assert(/is-under/.test(p[2].cls) && /is-under/.test(p[10].cls), 'still judged under');
-        gold = p[2].bg;
+        // 14 dots, Nov 3 to Nov 15 and today live: Nov 4 is index 1, Nov 12 index 9.
+        assert(z.join() === '1,9', 'gold at ' + z.join());
+        assert(/is-under/.test(p[1].cls) && /is-under/.test(p[9].cls), 'still judged under');
+        // Today ($0 so far) is a live ring, never gold: the day is not over.
+        assert(/is-live/.test(p[13].cls) && !/is-zero/.test(p[13].cls), 'today: ' + p[13].cls);
+        gold = p[1].bg;
         assert(gold !== p[0].bg && gold !== p[4].bg, 'gold same as green or coral: ' + gold);
         assert(!H.errorsOf(page).length, H.errorsOf(page).join(' | '));
       } finally { await page.ctx.close(); }
@@ -123,10 +126,10 @@ async function main() {
         await H.sleep(1200);
         assert(await page.evaluate(() => document.documentElement.classList.contains('hub-guest')), 'no hub-guest class');
         const p = await page.evaluate(pips);
-        assert(p[2].bg === p[0].bg && p[2].bg !== gold, 'guest dot: ' + p[2].bg);
+        assert(p[1].bg === p[0].bg && p[1].bg !== gold, 'guest dot: ' + p[1].bg);
         await page.evaluate(() => window.HUB_GUEST.set(false));
         assert(!(await page.evaluate(() => document.documentElement.classList.contains('hub-guest'))), 'class left on');
-        assert((await page.evaluate(pips))[2].bg === gold, 'gold back after Guest off');
+        assert((await page.evaluate(pips))[1].bg === gold, 'gold back after Guest off');
       } finally { await page.ctx.close(); }
       page = await open(env, 'spending', 4, 3, { guest: true });
       try {
