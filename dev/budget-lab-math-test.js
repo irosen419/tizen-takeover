@@ -751,7 +751,7 @@ check('goal: none set gives no goal row; a goal at the cent is under; missing da
   const p = pace(list);
   p.goals = [{ from: '2026-10-01', goal: 60 }];
   const t = L.goalTrend(p, TODAY);
-  same(t.goalDays, { under: 13, of: 13 });
+  same(t.goalDays, { under: 13, of: 13, live: false });
   same(t.streak, { count: 30, open: true });
   assert.strictEqual(t.series[28].spent, null);
   assert.strictEqual(t.series[28].over, null);
@@ -764,6 +764,36 @@ check('goal: none set gives no goal row; a goal at the cent is under; missing da
   const bad = pace(list);
   bad.goals = [null, { from: 'soon', goal: 5 }, { from: '2026-11-01', goal: 0 }];
   assert.strictEqual(L.goalTrend(bad, TODAY).goal, null);
+});
+
+check('goal: today live is today plus 13 days back, never counted as a finished day', () => {
+  // 50 every day (under 60) except Nov 10 (75, over).
+  const p = pace(spendDays((i) => (i === 6 ? 75 : 50)));
+  p.goals = [{ from: '2026-10-01', goal: 60 }];
+  const base = L.goalTrend(p, TODAY);
+  same(base.goalDays, { under: 13, of: 14, live: false });
+  assert.strictEqual(base.today, null);
+  // Live today, under so far: the window drops its oldest day (Nov 3) for today.
+  const t = L.goalTrend(p, TODAY, { date: TODAY, spent: 23.456 });
+  same(t.today, { date: TODAY, spent: 23.46, goal: 60, over: false, left: 36.54 });
+  same(t.goalDays, { under: 12, of: 13, live: true });
+  same(t.streak, base.streak, 'the streak still ends yesterday');
+  assert.strictEqual(t.avg7, base.avg7, 'averages never include today');
+  same(t.series, base.series, 'the series still ends yesterday');
+  // Over already (strict to the cent), and exactly at the goal is under.
+  const over = L.goalTrend(p, TODAY, { date: TODAY, spent: 81 });
+  same(over.today, { date: TODAY, spent: 81, goal: 60, over: true, left: -21 });
+  assert.strictEqual(L.goalTrend(p, TODAY, { date: TODAY, spent: 60.01 }).today.over, true);
+  assert.strictEqual(L.goalTrend(p, TODAY, { date: TODAY, spent: 60 }).today.over, false);
+  same(over.streak, base.streak, 'over today does not break the streak until the day ends');
+  // Stale (worked out on an earlier day), bad figures or no goal: no live day.
+  assert.strictEqual(L.goalTrend(p, TODAY, { date: '2026-11-16', spent: 10 }).today, null);
+  assert.strictEqual(L.goalTrend(p, TODAY, { date: TODAY, spent: 'x' }).today, null);
+  assert.strictEqual(L.goalTrend(p, TODAY, { date: TODAY, spent: NaN }).today, null);
+  assert.strictEqual(L.goalTrend(pace(spendDays(() => 50)), TODAY, { date: TODAY, spent: 10 }).today, null);
+  same(L.goalTrend(p, TODAY, null).goalDays, base.goalDays);
+  // compute passes it through.
+  assert.strictEqual(L.compute({ pace: p, today: TODAY, live: { date: TODAY, spent: 5 } }).trend.today.left, 55);
 });
 
 check('trend: 7 day vs 30 day average, steady within 3%, null without a longer history', () => {

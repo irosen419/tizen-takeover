@@ -1843,13 +1843,22 @@
     stateText: function (key) { return STRINGS.states[key] || STRINGS.states.waiting; },
     asOf: function () { return shown() ? asOfText() : ''; },
     stale: function () { return !!staleAt(); },
-    today: function () {
-      var d = new Date(today() * DAY);
-      var m = d.getUTCMonth() + 1;
-      var n = d.getUTCDate();
-      return d.getUTCFullYear() + '-' + (m < 10 ? '0' : '') + m + '-' + (n < 10 ? '0' : '') + n;
+    today: function () { return isoDay(today()); },
+    // The TV date ('YYYY-MM-DD', the Pi's time zone) of an ISO time, or ''.
+    dayOf: function (iso) {
+      var ms = parseIso(iso);
+      if (isNaN(ms)) return '';
+      var w = wall(ms);
+      return isoDay(Math.round(Date.UTC(w[0], w[1] - 1, w[2]) / DAY));
     }
   };
+
+  function isoDay(n) {
+    var d = new Date(n * DAY);
+    var m = d.getUTCMonth() + 1;
+    var x = d.getUTCDate();
+    return d.getUTCFullYear() + '-' + (m < 10 ? '0' : '') + m + '-' + (x < 10 ? '0' : '') + x;
+  }
 
   // For dev/money-test.js. Not used by the hub.
   window.HUB_BUDGET_TEST = {
