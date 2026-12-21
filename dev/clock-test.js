@@ -775,8 +775,8 @@ async function checkSunSpanish() {
   }
 }
 
-// The 24-hour dial (3x2 and bigger): noon at the top, the sun at the
-// time, the moon where it is, the next sunrise or sunset and moonrise or
+// The 24-hour dial (3x2 and bigger): noon at the top, the sun and
+// the moon where they are, the next sunrise or sunset and moonrise or
 // moonset beside it, in English and Spanish, with room for +25%.
 async function checkSunDial() {
   const cases = [
@@ -825,6 +825,55 @@ async function checkSunDial() {
   }
 }
 
+// The dial by the sky, not the clock: right now, wherever the test runs,
+// the sun and the moon sit at their hour angles (due south at the top,
+// clockwise), worked out here on their own, and the 12/24-hour choice
+// moves neither.
+function skyH(ms, lat, lon, body) {
+  const rad = (x) => x * Math.PI / 180, deg = (x) => x * 180 / Math.PI;
+  const d = ms / 86400000 - 10957.5, e = rad(23.439);
+  let ra;
+  if (body === 'sun') {
+    const g = rad(357.528 + 0.9856003 * d);
+    const lam = rad(280.460 + 0.9856474 * d + 1.915 * Math.sin(g) + 0.020 * Math.sin(2 * g));
+    ra = deg(Math.atan2(Math.cos(e) * Math.sin(lam), Math.cos(lam)));
+  } else {
+    const M = rad(134.963 + 13.064993 * d), F = rad(93.272 + 13.229350 * d);
+    const D = rad(297.850 + 12.190749 * d), Ms = rad(357.529 + 0.98560028 * d);
+    const lo = rad(218.316 + 13.176396 * d + 6.289 * Math.sin(M) + 1.274 * Math.sin(2 * D - M) + 0.658 * Math.sin(2 * D) - 0.186 * Math.sin(Ms));
+    const la = rad(5.128 * Math.sin(F));
+    ra = deg(Math.atan2(Math.sin(lo) * Math.cos(e) - Math.tan(la) * Math.sin(e), Math.cos(lo)));
+  }
+  const st = 280.46061837 + 360.98564736629 * d + lon;
+  return ((st - ra) % 360 + 540) % 360 - 180;
+}
+
+async function checkSunDialSky() {
+  const seen = {};
+  for (const hours of ['12', '24']) {
+    const page = await openHub({ face: 'sun', hours, layout: [3, 2] });
+    const t = await page.evaluate(() => {
+      const b = document.querySelector('.cell[data-widget="today"] .tile-body');
+      const ring = b.querySelector('.sund-svg').getBoundingClientRect();
+      const mx = ring.left + ring.width / 2, my = ring.top + ring.height / 2;
+      // Degrees clockwise from the top of the dial.
+      const ang = (n) => { const r = n.getBoundingClientRect(); return Math.atan2(r.left + r.width / 2 - mx, my - (r.top + r.height / 2)) * 180 / Math.PI; };
+      const wl = (window.HUB_CONFIG.widgets.weather || {}).location || {};
+      return { ms: Date.now(), lat: wl.latitude, lon: wl.longitude, sun: ang(b.querySelector('.sund-sun .sun-disc')), moon: ang(b.querySelector('.sund-moon .moon-dark')) };
+    });
+    const lat = typeof t.lat === 'number' ? t.lat : 32.78, lon = typeof t.lon === 'number' ? t.lon : -96.78;
+    const off = (a, b) => Math.abs(((a - b) % 360 + 540) % 360 - 180);
+    const sunH = skyH(t.ms, lat, lon, 'sun'), moonH = skyH(t.ms, lat, lon, 'moon');
+    assert(off(t.sun, sunH) < 1.5, hours + 'h: sun at ' + t.sun.toFixed(1) + ' deg, hour angle ' + sunH.toFixed(1));
+    assert(off(t.moon, moonH) < 1.5, hours + 'h: moon at ' + t.moon.toFixed(1) + ' deg, hour angle ' + moonH.toFixed(1));
+    seen[hours] = t;
+    noErrors(page);
+    await page.context().close();
+  }
+  // A minute apart at most, so at most a quarter degree.
+  assert(Math.abs(seen['12'].sun - seen['24'].sun) < 1, '12h and 24h put the sun in different places');
+}
+
 async function checkSunSizes() {
   // Every size: the arc inside the tile, no text cut.
   for (const [w, h] of SIZES) {
@@ -870,7 +919,8 @@ async function main() {
   await check('9. Language on the page: English and Español, remembered, fits +25% in the panel and full screen', checkLanguage);
   await check('11. Sun path: day and night on the tile and the page, sunrise and sunset, the moon', checkSunPath);
   await check('12. Sun path in Spanish: tile, page and full screen, nothing cut', checkSunSpanish);
-  await check('12b. Sun dial at 3x2: the sun at the time, the moon where it is, sunrise and moonrise, English and Spanish', checkSunDial);
+  await check('12b. Sun dial at 3x2: the sun and the moon where they are, sunrise and moonrise, English and Spanish', checkSunDial);
+  await check('12c. Sun dial by the sky: the sun and the moon at their hour angles right now, the same in 12 and 24 hours', checkSunDialSky);
   await check('13. Sun path at ' + SIZES.length + ' tile sizes: the arc inside, nothing cut', checkSunSizes);
   if (SHOTS) await check('10. Clip of the face switch', clip);
 }
