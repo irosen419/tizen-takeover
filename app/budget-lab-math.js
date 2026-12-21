@@ -18,7 +18,7 @@
  *   HUB_BUDGET_LAB_MATH.makePref / readPref  the saved cap, as a keep amount
  *   HUB_BUDGET_LAB_MATH.holdStep(ms, mode)   the step for a held key
  *   HUB_BUDGET_LAB_MATH.runwayLine(runway)   the headroom step line
- *   HUB_BUDGET_LAB_MATH.goalTrend(pace, today)
+ *   HUB_BUDGET_LAB_MATH.goalTrend(pace, today, live)
  *                                            spending against the daily
  *                                            goal (pace.goals, by date), the
  *                                            averages and the 31 day series;
@@ -40,7 +40,7 @@
  * lab.autopayRoom and result.autopay is { firstShort, date } (the whole dollars
  * short on the 1st, and lab.autopayDate); otherwise result.autopay is null.
  *
- * compute({ lab, merchants, pace, room, cardDay, session, pref, today }):
+ * compute({ lab, merchants, pace, room, cardDay, session, pref, today, live }):
  *   lab, merchants, pace, room, cardDay  the snapshot's sections (any absent)
  *   session   { mode: 'cap' | 'keep', cap: null (calculated) | dollars,
  *               keep: dollars | null, cuts: { label: dollars } }
@@ -48,6 +48,8 @@
  *             with none, the daily goal in force (pace.goals) stands in as
  *             the saved cap: result.saved.fromGoal is true then
  *   today     'YYYY-MM-DD' on the TV; the streak ends the day before it
+ *   live      { date, spent }: today's spending so far (lab.spentToday) and
+ *             the TV date of the lab's asOf; shown as result.trend.today
  * It never throws on broken data; result.ok is false with result.reason
  * 'noLab' (no lab section: no payday or no checking) or 'cardDayToday'
  * (D = 0: no equation, result.cardDayToday has the outcome), and the
@@ -364,14 +366,27 @@
   //              missing), goal (that day's, or null), over (null when not judged) }
   //   hi         the graph's top: the biggest day or goal, whichever is more
   //   yesterday  { spent, goal, over } or null
-  function goalTrend(pace, today) {
+  //   today      the day in progress, or null: { date, spent, goal, over,
+  //              left (goal less spent, cents, below zero when over) } from
+  //              live ({ date, spent }: lab.spentToday and the date of the
+  //              lab's asOf), only when live.date is today and a goal is in
+  //              force. Never judged as a finished day: with it the 14 day
+  //              window is today plus 13 days back and goalDays counts only
+  //              those 13 (goalDays.live true); the streak still ends
+  //              yesterday, and the averages and series never include it.
+  function goalTrend(pace, today, live) {
     var days = readPace(pace, today);
     var goals = readGoals(pace);
     var end = today && !isNaN(parseDate(today)) ? addDays(today, -1) : (days.length ? days[days.length - 1].date : null);
     var g = today && !isNaN(parseDate(today)) ? goalFor(goals, today) : (goals.length ? goals[goals.length - 1].goal : null);
     var out = { goal: g, goals: goals, goalDays: null, streak: null, avg7: null, avg30: null, n7: 0, n30: 0,
-      trend: null, series: [], hi: g || 0, yesterday: null };
+      trend: null, series: [], hi: g || 0, yesterday: null, today: null };
     if (!end) return out;
+    if (g !== null && live && isNum(live.spent) && live.date === today) {
+      var ls = toCents(Math.max(0, live.spent));
+      out.today = { date: today, spent: ls, goal: g, over: overBy(ls, g), left: toCents(g - ls) };
+    }
+    var win = out.today ? GOAL_WINDOW - 1 : GOAL_WINDOW;
     var byDate = {};
     for (var i = 0; i < days.length; i++) byDate[days[i].date] = days[i].spent;
     var tEnd = parseDate(end);
@@ -391,7 +406,7 @@
       if (spent > out.hi) out.hi = spent;
       if (back < AVG_SHORT) a7.push(spent);
       if (back < AVG_LONG) a30.push(spent);
-      if (back < GOAL_WINDOW && dg !== null) { of++; if (!overBy(spent, dg)) under++; }
+      if (back < win && dg !== null) { of++; if (!overBy(spent, dg)) under++; }
     }
     out.avg7 = mean(a7);
     out.avg30 = mean(a30);
@@ -408,7 +423,7 @@
       out.yesterday = { spent: toCents(last.spent), goal: yg, over: yg === null ? null : overBy(last.spent, yg) };
     }
     if (g !== null || goals.length) {
-      out.goalDays = { under: under, of: of };
+      out.goalDays = { under: under, of: of, live: !!out.today };
       var count = 0;
       var broken = false;
       for (i = days.length - 1; i >= 0; i--) {
@@ -480,7 +495,7 @@
       reason: null,
       streak: streakOf(input.pace, input.today),
       yesterday: yesterdayOf(input.pace, input.today),
-      trend: goalTrend(input.pace, input.today),
+      trend: goalTrend(input.pace, input.today, input.live),
       week: null,
       merchants: [],
       move: null

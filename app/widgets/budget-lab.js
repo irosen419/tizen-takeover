@@ -307,6 +307,15 @@
     weekNote: 'Each day is judged against the caps it had that day; a later change never rewrites it.',
     goalOverY: 'Over {goal} yesterday ({spent})',
     goalOverYShort: 'Over yesterday',
+    // Today in progress (spent so far, the budget app sends it hourly)
+    goalUnderLive: 'Under your {goal} cap: {n} of the last {of} days + today',
+    goalUnderLiveShort: 'Under {goal}: {n} of {of} + today',
+    goalUnderLiveTiny: '{n}/{of} + today',
+    todayStay: 'Today {spent} so far: {left} left to make it {n} in a row',
+    todayLeft: 'Today {spent} so far: {left} left under {goal}',
+    todayLeftShort: 'Today {spent} \u00B7 {left} left',
+    todayOver: 'Over {goal} today ({spent} so far)',
+    todayOverShort: 'Over today ({spent})',
     graphHead: 'Daily spending, last 31 days',
     graphHeadShort: 'Daily spending',
     graphGoal: '{goal} your cap',
@@ -501,7 +510,17 @@
     var m = MATH();
     if (!d || !m || (!d.lab && !d.pace)) return null;
     return m.compute({ lab: d.lab, merchants: d.merchants, pace: d.pace, room: d.room, cardDay: d.cardDay,
-      session: LAB.session, pref: null, today: B().today() });
+      session: LAB.session, pref: null, today: B().today(), live: liveOf(d) });
+  }
+
+  // Today's spending so far (lab.spentToday, pending included; the budget app
+  // sends it hourly) with the TV date it was worked out on: the math module
+  // shows it only when that date is today, never as a finished day.
+  function liveOf(d) {
+    var lab = d && d.lab;
+    var b = B();
+    if (!lab || typeof lab.spentToday !== 'number' || !b || typeof b.dayOf !== 'function') return null;
+    return { date: b.dayOf(lab.asOf || d.sentAt), spent: lab.spentToday };
   }
 
   // Why there is nothing to show: a key of budget.js's states.
@@ -752,8 +771,21 @@
     var run = [];
     var tone = '';
     var n = t.streak ? t.streak.count : 0;
+    var td = t.today;
     var stay = n ? [fill(STRINGS.goalStay, { goal: g, n: n + 1 }), fill(STRINGS.goalStayShort, { goal: g, n: n + 1 }), fill(STRINGS.goalStartShort, { goal: g })]
       : [fill(STRINGS.goalStart, { goal: g }), fill(STRINGS.goalStartShort, { goal: g })];
+    var stayTone = '';
+    if (td) {
+      // Today so far: what is left of the goal (rounded down, never a cent
+      // more than there is), or already over it.
+      var tm = { goal: g, n: n + 1, spent: near(td.spent), left: cash(Math.max(0, Math.floor(td.left))) };
+      if (td.over) {
+        stay = [fill(STRINGS.todayOver, tm), fill(STRINGS.todayOverShort, tm)];
+        stayTone = 'is-neg';
+      } else {
+        stay = [fill(n ? STRINGS.todayStay : STRINGS.todayLeft, tm), fill(STRINGS.todayLeftShort, tm)];
+      }
+    }
     if (n) {
       var rm = { goal: g, n: n };
       run = n === 1 ? [fill(STRINGS.goalRun1, rm), fill(STRINGS.goalRunShort, rm)] : [fill(STRINGS.goalRun, rm), fill(STRINGS.goalRunShort, rm)];
@@ -764,17 +796,22 @@
     }
     // Set today: nothing judged yet, so the box says what the cap is and what today starts.
     var fresh = !gd.of;
+    var live = !!gd.live;
     var forms = fresh ? [fill(STRINGS.goalFresh, { goal: g })]
-      : [fill(STRINGS.goalUnder, map), fill(STRINGS.goalUnderShort, map), fill(STRINGS.goalUnderTiny, map)];
+      : live ? [fill(STRINGS.goalUnderLive, map), fill(STRINGS.goalUnderLiveShort, map), fill(STRINGS.goalUnderLiveTiny, map)]
+        : [fill(STRINGS.goalUnder, map), fill(STRINGS.goalUnderShort, map), fill(STRINGS.goalUnderTiny, map)];
     var pips = [];
-    for (var i = t.series.length - 14; i < t.series.length; i++) {
+    // 14 dots: the last 14 finished days, or with today live the last 13 and today.
+    for (var i = t.series.length - (live ? 13 : 14); i < t.series.length; i++) {
       var d = t.series[i];
       var pc = d && d.over === true ? 'is-over' : d && d.over === false ? 'is-under' : '';
       // A finished day with nothing spent: gold (the series ends yesterday).
       if (d && d.spent !== null && d.spent <= 0) pc += (pc ? ' ' : '') + 'is-zero';
       pips.push(pc);
     }
-    return { goal: g, forms: forms, fresh: fresh, tiny: fresh ? forms[0] : fill(STRINGS.goalUnderTiny, map), run: run, tone: tone, pips: pips, stay: stay };
+    // Today: a live ring, green while under so far, coral once over.
+    if (live && td) pips.push('is-live ' + (td.over ? 'is-over' : 'is-under'));
+    return { goal: g, forms: forms, fresh: fresh, tiny: fresh ? forms[0] : fill(live ? STRINGS.goalUnderLiveTiny : STRINGS.goalUnderTiny, map), run: run, tone: tone, pips: pips, stay: stay, stayTone: stayTone };
   }
 
   // The tile's goal box: "Under your $60 goal: 9 of last 14 days", a dot a
@@ -789,7 +826,7 @@
     for (var i = 0; i < v.pips.length; i++) el('span', 'bl-gpip' + (v.pips[i] ? ' ' + v.pips[i] : ''), pips);
     box.pipsEl = pips;
     if (v.run.length) box.runEl = el('div', 'bl-grun' + (v.tone ? ' ' + v.tone : ''), box);
-    box.stayEl = el('div', 'bl-stay', box);
+    box.stayEl = el('div', 'bl-stay' + (v.stayTone ? ' ' + v.stayTone : ''), box);
     return box;
   }
 
@@ -1432,7 +1469,7 @@
     var v = goalView(r);
     if (!v) return;
     var sum = el('div', 'bl-gsum', col);
-    var stay = el('div', 'bl-gsum-stay', sum, v.stay[0]);
+    var stay = el('div', 'bl-gsum-stay' + (v.stayTone ? ' ' + v.stayTone : ''), sum, v.stay[0]);
     if (tooTall(stay, 2)) stay.textContent = v.stay[1];
   }
 
